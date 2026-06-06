@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BST-SA Project Roadmap</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    :root {
+      --bg-dark: #0f1419;
+      --bg-card: #1a1f2e;
+      --bg-hover: #252d3d;
+      --accent-primary: #00d9ff;
+      --accent-secondary: #ff6b6b;
+      --text-primary: #e8eef5;
+      --text-secondary: #a0aac0;
+      --text-tertiary: #6b7a8c;
+      --border: #2a3447;
+      --success: #51cf66;
+      --warning: #ffd43b;
+    }
+    
+    body {
+      background: linear-gradient(135deg, var(--bg-dark) 0%, #1a1f2e 100%);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2rem 1rem;
+    }
+    
+    header {
+      text-align: center;
+      margin-bottom: 3rem;
+      padding-bottom: 2rem;
+      border-bottom: 1px solid var(--border);
+    }
+    
+    h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+      background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    
+    .subtitle {
+      color: var(--text-secondary);
+      font-size: 1.1rem;
+      max-width: 700px;
+      margin: 0 auto;
+    }
+    
+    .phase-section {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 2rem;
+      margin-bottom: 2rem;
+      transition: border-color 0.3s, background 0.3s;
+    }
+    
+    .phase-section:hover {
+      border-color: var(--accent-primary);
+      background: var(--bg-hover);
+    }
+    
+    .phase-header {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    
+    .phase-badge {
+      background: var(--accent-primary);
+      color: var(--bg-dark);
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      min-width: 80px;
+      text-align: center;
+    }
+    
+    .phase-badge.phase1 {
+      background: var(--success);
+    }
+    
+    .phase-badge.phase2 {
+      background: var(--warning);
+    }
+    
+    .phase-badge.phase3 {
+      background: var(--accent-secondary);
+    }
+    
+    h2 {
+      font-size: 1.8rem;
+      color: var(--text-primary);
+      flex: 1;
+    }
+    
+    h3 {
+      font-size: 1.3rem;
+      color: var(--accent-primary);
+      margin-top: 1.5rem;
+      margin-bottom: 1rem;
+    }
+    
+    .content-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.5rem;
+      margin-top: 1rem;
+    }
+    
+    .card {
+      background: var(--bg-dark);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+    }
+    
+    .card h4 {
+      color: var(--accent-primary);
+      margin-bottom: 0.8rem;
+      font-size: 1rem;
+    }
+    
+    .card p, .card li {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+      margin-bottom: 0.5rem;
+    }
+    
+    .card ul {
+      list-style: none;
+      padding-left: 0;
+    }
+    
+    .card li:before {
+      content: "▸ ";
+      color: var(--accent-primary);
+      margin-right: 0.5rem;
+    }
+    
+    .detail-section {
+      background: var(--bg-dark);
+      border-left: 3px solid var(--accent-primary);
+      padding: 1.5rem;
+      border-radius: 0 8px 8px 0;
+      margin-top: 1.5rem;
+    }
+    
+    .detail-section p {
+      color: var(--text-secondary);
+      margin-bottom: 0.8rem;
+    }
+    
+    .metric-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+    }
+    
+    .metric-table th {
+      background: var(--bg-dark);
+      color: var(--accent-primary);
+      padding: 0.8rem;
+      text-align: left;
+      border-bottom: 2px solid var(--border);
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    
+    .metric-table td {
+      padding: 0.8rem;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+    
+    .metric-table tr:hover {
+      background: var(--bg-hover);
+    }
+    
+    .timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    
+    .timeline-item {
+      display: flex;
+      gap: 1rem;
+      align-items: flex-start;
+    }
+    
+    .timeline-dot {
+      width: 12px;
+      height: 12px;
+      background: var(--accent-primary);
+      border-radius: 50%;
+      margin-top: 0.4rem;
+      flex-shrink: 0;
+    }
+    
+    .timeline-content {
+      flex: 1;
+    }
+    
+    .timeline-content strong {
+      color: var(--text-primary);
+      display: block;
+      margin-bottom: 0.3rem;
+    }
+    
+    .timeline-content p {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+    
+    .guardrail {
+      background: var(--bg-dark);
+      border-left: 3px solid var(--accent-secondary);
+      padding: 1rem;
+      border-radius: 0 4px 4px 0;
+      margin-bottom: 0.8rem;
+      font-size: 0.95rem;
+      color: var(--text-secondary);
+    }
+    
+    .guardrail strong {
+      color: var(--accent-secondary);
+      display: block;
+      margin-bottom: 0.3rem;
+    }
+    
+    code {
+      background: var(--bg-dark);
+      color: var(--accent-primary);
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+      font-size: 0.9rem;
+    }
+    
+    .footer {
+      text-align: center;
+      padding: 2rem 0;
+      color: var(--text-tertiary);
+      border-top: 1px solid var(--border);
+      margin-top: 3rem;
+    }
+    
+    .key-insight {
+      background: linear-gradient(135deg, rgba(0, 217, 255, 0.1), rgba(255, 107, 107, 0.05));
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1.5rem 0;
+      color: var(--text-secondary);
+    }
+    
+    .key-insight strong {
+      color: var(--accent-primary);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    
+    <header>
+      <h1>BST-SA Project Roadmap</h1>
+      <p class="subtitle">
+        Multi-agent workflow. One shipped task at a time. 
+        <strong>Tool is the starting line, not the finish.</strong>
+      </p>
+    </header>
+
+    <!-- PHASE 0 -->
+    <div class="phase-section">
+      <div class="phase-header">
+        <div class="phase-badge">PHASE 0</div>
+        <h2>Tool Ready</h2>
+      </div>
+      
+      <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
+        Setup complete when <code>maw attach</code> works and you can <code>maw hey architect "..."</code>
+      </p>
+      
+      <div class="content-grid">
+        <div class="card">
+          <h4>Installation</h4>
+          <ul>
+            <li>maw installed via uvx in WSL2</li>
+            <li>3 agents configured in <code>.agents/agents.yaml</code></li>
+            <li>AGENTS.md at repo root</li>
+            <li>GitHub repo + branch protection</li>
+            <li>CI workflow active</li>
+          </ul>
+        </div>
+        
+        <div class="card">
+          <h4>Done When</h4>
+          <ul>
+            <li><code>tmux attach -t bst</code> shows 3 panes</li>
+            <li><code>maw attach</code> works</li>
+            <li>Claude Code opens in each pane</li>
+            <li>GitHub CI ready</li>
+          </ul>
+        </div>
+        
+        <div class="card">
+          <h4>Time Est.</h4>
+          <ul>
+            <li>Installation: 30 min</li>
+            <li>Config: 20 min</li>
+            <li>Test: 10 min</li>
+            <li><strong>Total: ~1 hour</strong></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- PHASE 1 -->
+    <div class="phase-section">
+      <div class="phase-header">
+        <div class="phase-badge phase1">PHASE 1</div>
+        <h2>First Shipped Task (The Proof)</h2>
+      </div>
+      
+      <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
+        <strong>This is the real "next step."</strong> Ship one complete task through the full loop.
+      </p>
+
+      <h3>Example Task: Coffee Cost Calculator</h3>
+      <div class="detail-section">
+        <p><strong>Goal:</strong> Function that computes LAK cost from ICO price</p>
+        <p><strong>Input:</strong> ICO price (USD) | <strong>Output:</strong> LAK landed cost</p>
+        <p><strong>Why:</strong> Pure function, testable, real business value, low risk</p>
+      </div>
+
+      <h3>The Loop (Step by Step)</h3>
+      <div class="timeline">
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>1. Create Issue #1</strong>
+            <p>Write GitHub issue with acceptance criteria + test list. Link to coffee calc task.</p>
+          </div>
+        </div>
+        
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>2. Architect Plans</strong>
+            <p>Read issue → comment plan + test list. You approve.</p>
+          </div>
+        </div>
+        
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>3. Engineer Implements</strong>
+            <p>Code + tests on worktree branch <code>feat/coffee-calc</code> → open PR.</p>
+          </div>
+        </div>
+        
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>4. CI Runs Tests</strong>
+            <p>Fitness function: tests green or red? (No opinion needed.)</p>
+          </div>
+        </div>
+        
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>5. Reviewer Checks</strong>
+            <p>Diff vs acceptance criteria. CI must be green → approve or request changes.</p>
+          </div>
+        </div>
+        
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>6. You Merge</strong>
+            <p>Issue closed. Live change.</p>
+          </div>
+        </div>
+        
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>7. Retrospective (rrr)</strong>
+            <p>What worked? What broke? → Update AGENTS.md if rules drifted.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="key-insight">
+        <strong>✓ Phase 1 Complete:</strong> One real merged change that a user can use. 
+        <br><strong>This is the milestone BST-SA never reached.</strong>
+      </div>
+
+      <h3>Time Est.</h3>
+      <p style="color: var(--text-secondary);">
+        Issue write-up: 30 min | Architect plan: 20 min | Engineer code+test: 90 min | Review+merge: 20 min | rrr: 20 min
+        <br><strong>Total per task: ~3 hours</strong>
+      </p>
+    </div>
+
+    <!-- PHASE 2 -->
+    <div class="phase-section">
+      <div class="phase-header">
+        <div class="phase-badge phase2">PHASE 2</div>
+        <h2>Establish Rhythm (Tasks 2–5)</h2>
+      </div>
+      
+      <div class="content-grid">
+        <div class="card">
+          <h4>What</h4>
+          <p>Run 3–5 more small tasks through the same loop</p>
+        </div>
+        
+        <div class="card">
+          <h4>Cadence</h4>
+          <p>1–2 tasks per week. Build momentum without rushing.</p>
+        </div>
+        
+        <div class="card">
+          <h4>Refinement</h4>
+          <p>After each: rrr → tighten AGENTS.md where agents drifted.</p>
+        </div>
+      </div>
+
+      <h3>Milestone</h3>
+      <p style="color: var(--text-secondary); margin-top: 1.5rem;">
+        Loop is boring and reliable. Agents rarely drift. Time per task trending down.
+      </p>
+
+      <h3>Memory (Lightweight)</h3>
+      <div class="detail-section">
+        <p>Keep a single <code>memory.md</code> file with learnings from each task:</p>
+        <p style="margin-top: 0.8rem; color: var(--text-primary);">
+          <code>## Coffee Calc Learnings</code><br>
+          - API timeout → treat as price=0<br>
+          - Always mock in tests, not live API
+        </p>
+        <p style="margin-top: 0.8rem;">Architect reads this file before planning task #2.</p>
+      </div>
+    </div>
+
+    <!-- PHASE 3 -->
+    <div class="phase-section">
+      <div class="phase-header">
+        <div class="phase-badge phase3">PHASE 3</div>
+        <h2>Scale (Gated Behind Proof)</h2>
+      </div>
+      
+      <h3>Gate: Only Enter When</h3>
+      <p style="color: var(--text-secondary); margin-top: 1rem; margin-bottom: 1.5rem;">
+        You've shipped ~5–10 merged tasks reliably. Loop is solid.
+      </p>
+
+      <div class="content-grid">
+        <div class="card">
+          <h4>Then Consider</h4>
+          <ul>
+            <li>More agents (beyond 3)</li>
+            <li>Web UI (maw-js)</li>
+            <li>Memory MCP (Oracle-style)</li>
+            <li>Salvage from bst-sa-legacy-parts</li>
+          </ul>
+        </div>
+        
+        <div class="card">
+          <h4>Rule</h4>
+          <p>Add something ONLY when a real task is blocked without it.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- METRICS -->
+    <div class="phase-section">
+      <h2 style="margin-bottom: 1.5rem;">What to Measure (Not Vanity Metrics)</h2>
+      
+      <table class="metric-table">
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Good Trend</th>
+            <th>Bad Trend</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Tasks shipped/week</strong></td>
+            <td>↑ 1 → 2 → 3</td>
+            <td>↓ Stalled</td>
+          </tr>
+          <tr>
+            <td><strong>% PRs merged with green CI</strong></td>
+            <td>↑ 100%</td>
+            <td>↓ Below 90%</td>
+          </tr>
+          <tr>
+            <td><strong>Time per task</strong></td>
+            <td>↓ 3h → 2h → 1.5h</td>
+            <td>↑ Creeping up</td>
+          </tr>
+          <tr>
+            <td><strong>Agent drift incidents</strong></td>
+            <td>↓ Fewer scope creeps</td>
+            <td>↑ Growing list of rule breaks</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p style="color: var(--text-secondary); margin-top: 1.5rem;">
+        <strong>Don't measure:</strong> Lines of code, number of agents, file count — these are the traps.
+      </p>
+    </div>
+
+    <!-- GUARDRAILS -->
+    <div class="phase-section">
+      <h2 style="margin-bottom: 1.5rem;">Guardrails (Watch for These)</h2>
+      
+      <div class="guardrail">
+        <strong>🚫 Scope Creep</strong>
+        Agent adds "while we're here" features. Stop it. One issue = one task only.
+      </div>
+
+      <div class="guardrail">
+        <strong>🚫 Rewrite Fever</strong>
+        Architect redesigns architecture mid-task. Reject it. Current task only.
+      </div>
+
+      <div class="guardrail">
+        <strong>🚫 New Agents Spawning</strong>
+        Someone suggests "we need a 4th agent." No. Prove 3 work first.
+      </div>
+
+      <div class="guardrail">
+        <strong>🚫 Legacy Import Wholesale</strong>
+        Engineer pastes in 500 lines from bst-sa-legacy-parts. Reject. Copy minimal + test.
+      </div>
+
+      <div class="guardrail">
+        <strong>🚫 Merging Red CI</strong>
+        Reviewer approves with tests failing. Hard stop. Green only.
+      </div>
+
+      <div class="guardrail">
+        <strong>🚫 Skipping rrr</strong>
+        Finishing task without retrospective. You lose the learning. Always rrr.
+      </div>
+    </div>
+
+    <!-- KEY PRINCIPLE -->
+    <div class="phase-section" style="background: linear-gradient(135deg, rgba(0, 217, 255, 0.05), rgba(255, 107, 107, 0.02)); border: 1px solid rgba(0, 217, 255, 0.2);">
+      <h2 style="text-align: center; margin-bottom: 1.5rem;">The One Thing</h2>
+      <p style="text-align: center; font-size: 1.1rem; color: var(--text-primary);">
+        <strong>Tool ≠ Done.</strong>
+        <br>
+        Ship one real task through the loop and merge it.
+        <br>
+        <strong>That's the proof.</strong> Everything else is gated behind it.
+      </p>
+    </div>
+
+    <footer class="footer">
+      <p>BST-SA Project Roadmap • Multi-Agent Workflow Kit (maw)</p>
+      <p style="margin-top: 0.5rem; font-size: 0.9rem;">v1.0 • Ready to start Phase 0</p>
+    </footer>
+
+  </div>
+</body>
+</html>

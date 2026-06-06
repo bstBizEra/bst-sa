@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# uv / virtualenv
+.venv/
+venv/
+
+# direnv (maw writes .envrc; keep it local, don't commit secrets)
+.envrc
+.direnv/
+
+# maw worktrees / local state
+.agents/worktrees/
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Env files
+.env
+.env.*
+!.env.example

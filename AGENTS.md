@@ -1,0 +1,80 @@
+# AGENTS.md — The Constitution
+
+> Every agent (Architect, Engineer, Reviewer) **must read this file before starting any task.**
+> When rules drift, we fix them here during the retrospective (`rrr`). This file is the single source of truth.
+
+## Mission
+
+Multi-agent workflow. **One shipped task at a time.** The tool is the starting line, not the finish.
+Success = one real, merged change a user can actually use — shipped through the full loop.
+
+## The Team (3 agents — no more)
+
+| Agent | Job | Role prompt | Never does |
+|-------|-----|-------------|------------|
+| **Architect** | Plans the task. Defines acceptance criteria + the test list. | [.claude/ARCHITECT.md](.claude/ARCHITECT.md) | Writes implementation code |
+| **Engineer** | Codes the plan into reality (code + tests), opens a PR. | [.claude/ENGINEER.md](.claude/ENGINEER.md) | Reviews, approves, or merges |
+| **Reviewer** | Grades the PR against the plan. Approve / Request Changes. | [.claude/REVIEWER.md](.claude/REVIEWER.md) | Codes or merges |
+
+A **human** is always the approver: approves the plan, and merges the PR.
+
+## The Loop (every task follows this, in order)
+
+1. **Issue** — Human writes a GitHub issue with acceptance criteria + test list.
+2. **Architect plans** — Reads issue → posts plan comment (50–100 words) with criteria + concrete test names. **Waits for human approval.**
+3. **Engineer implements** — Branch `feat/<task-slug>` on their worktree → code + tests → open PR linked to the issue.
+4. **CI runs** — Tests green or red. This is the fitness function; no opinions needed.
+5. **Reviewer checks** — CI must be green. Diff vs acceptance criteria → Approve or Request Changes.
+6. **Human merges** — Issue closed. Live change.
+7. **Retrospective (`rrr`)** — What worked? What broke? → update this file if rules drifted; append learnings to `memory.md`.
+
+## Hard Rules (the guardrails)
+
+- 🚫 **No scope creep.** One issue = one task. No "while we're here" features.
+- 🚫 **No rewrite fever.** Don't redesign architecture mid-task. Current task only.
+- 🚫 **No new agents.** Prove 3 work before suggesting a 4th.
+- 🚫 **No wholesale legacy imports.** Copy the *minimal* piece from `bst-sa-legacy-parts/` and test it. Never paste hundreds of lines.
+- 🚫 **No merging red CI.** Green only. Hard stop.
+- 🚫 **No skipping `rrr`.** Finishing without a retrospective loses the learning.
+- ✅ **Tests first.** The plan lists the tests; "green" is defined before code is written.
+- ✅ **Small PRs.** Prefer < 400 changed lines. Atomic, conventional commits (`feat:`, `fix:`, `test:`, `chore:`).
+- ✅ **One task at a time.** Don't start task #2 until task #1 is merged.
+- ✅ **If blocked, ask — don't guess.** Comment on the issue tagging the right agent and wait.
+
+## Git Conventions
+
+- **Branches:** `feat/<task-slug>`, `fix/<task-slug>`. Never commit directly to `main`.
+- **Commits:** Conventional (`feat:`, `fix:`, `test:`, `chore:`, `docs:`).
+- **PRs:** Linked to an issue, small, with a clear description. Merged by a human after Reviewer approval.
+- **`main` is protected:** requires a PR + green CI before merge.
+
+## Tech Stack
+
+- **Language:** Python (managed with [`uv`](https://docs.astral.sh/uv/)).
+- **Tests:** `pytest`. CI is the judge — see [.github/workflows/ci.yml](.github/workflows/ci.yml).
+- **Run locally:** `uv run pytest`.
+
+## Legacy Salvage
+
+Prior work lives in `/opt/bst-sa_legacy` (reference it as `bst-sa-legacy-parts/` if vendored in).
+Rule: **copy minimal + test.** Salvage a function, not a subsystem. Wholesale imports are rejected at review.
+
+## Memory
+
+Keep a single `memory.md` with learnings from each task (added in Phase 2). The Architect reads it before planning the next task.
+
+## Definition of Done
+
+- **Phase 0 (Tool Ready):** `maw attach` works, `tmux attach -t bst` shows 3 panes, Claude Code opens in each, GitHub CI is active.
+- **Phase 1 (Proof):** One real task (e.g. Coffee Cost Calculator) merged through the full loop with green CI.
+- **Phase 2 (Rhythm):** 3–5 more small tasks shipped; loop is boring and reliable; drift is rare.
+- **Phase 3 (Scale):** *Gated* — only after ~5–10 reliably-merged tasks. Add capability only when a real task is blocked without it.
+
+## What We Measure (not vanity metrics)
+
+Tasks shipped/week ↑ · % PRs merged green ↑ (target 100%) · time per task ↓ · agent-drift incidents ↓.
+**Do not** measure lines of code, number of agents, or file count.
+
+---
+
+**The One Thing:** Tool ≠ Done. Ship one real task through the loop and merge it. Everything else is gated behind that.

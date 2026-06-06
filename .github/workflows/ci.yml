@@ -1,0 +1,50 @@
+name: CI
+
+# The fitness function. Tests green or red — no opinions needed.
+# A PR cannot merge into main with red CI (enforced by branch protection).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        # Tolerate an empty Phase 0 repo (no pyproject.toml yet).
+        run: |
+          if [ -f pyproject.toml ]; then
+            uv sync --all-extras --dev
+          else
+            echo "No pyproject.toml yet (Phase 0) — installing pytest standalone."
+            uv venv
+            uv pip install pytest
+          fi
+
+      - name: Run tests
+        # Exit code 5 = "no tests collected" → OK during Phase 0.
+        # Any real test failure (exit 1) fails the job.
+        run: |
+          set +e
+          uv run pytest -q
+          code=$?
+          if [ "$code" -eq 5 ]; then
+            echo "No tests collected yet — passing (Phase 0)."
+            exit 0
+          fi
+          exit $code
