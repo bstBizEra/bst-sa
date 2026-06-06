@@ -76,7 +76,7 @@ def calculate_lac_cost(price_usd: float, exchange_rate: float = 25.0) -> float:
         raise ValueError("Price must be non-negative")
     if price_usd == 0:
         return 0.0
-    return (price_usd * exchange_rate * 1.5)
+    return price_usd * exchange_rate * 1.15  # 15% fee
 
 def test_normal_case():
     assert calculate_lac_cost(100) > 0

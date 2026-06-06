@@ -56,7 +56,7 @@ Output: lac_cost (float)
 ```
 ## Plan
 
-Compute LAK landed cost = (price_usd * exchange_rate * 1.5) + fee.
+Compute LAK landed cost = price_usd * exchange_rate * LANDED_MULTIPLIER  (LANDED_MULTIPLIER = 1.15, the 15% fee).
 
 **Acceptance Criteria:**
 - Function returns float ≥ 0

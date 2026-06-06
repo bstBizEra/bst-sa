@@ -22,11 +22,10 @@ def calculate_lak_cost(price_usd: float, exchange_rate: float | None = None) -> 
 
 `lak_cost = price_usd × exchange_rate × LANDED_MULTIPLIER`
 
-where `LANDED_MULTIPLIER = 1.5` (covers fees + markup), defined as a named constant.
+where `LANDED_MULTIPLIER = 1.15` (the 15% fee), defined as a named constant.
 
-> ⚠️ **Author confirm before launch:** the role-prompt examples describe this two ways — "15% fee"
-> in prose but `* 1.5` (i.e. +50%) in the code sample. I've specced **×1.5** to match the code.
-> If the real markup is 15% (×1.15), say so and I'll flip the constant + the `test_normal_case` expectation.
+> ✅ **Resolved:** the markup is **15% (×1.15)**, held in the single named constant `LANDED_MULTIPLIER`.
+> Prose and code now agree. If the real landed uplift ever differs, change it in one place (the constant) + `test_normal_case`.
 
 ## Acceptance Criteria
 
@@ -38,7 +37,7 @@ where `LANDED_MULTIPLIER = 1.5` (covers fees + markup), defined as a named const
 
 ## Tests Required
 
-- [ ] `test_normal_case` — `price_usd=100` → `lak_cost > 0` (and equals `100 × rate × 1.5`).
+- [ ] `test_normal_case` — `price_usd=100` → `lak_cost > 0` (and equals `100 × rate × 1.15`).
 - [ ] `test_zero_price` — `price_usd=0` → returns `0.0` (no crash).
 - [ ] `test_negative_price` — `price_usd=-10` → raises `ValueError`.
 - [ ] `test_api_timeout` — exchange-rate lookup raises `TimeoutError` → falls back to last-known rate, returns `> 0`.
