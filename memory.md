@@ -5,7 +5,7 @@
 
 ## Status
 
-No tasks merged yet. Phase 0 (tooling) done. Phase 1 start order is **topological: #3 → #2 → #1 → #4 → #5** (#3 and #2 are leaves with no upstream deps; #1 depends on both). **Start the Architect on #3**, not #1.
+Phase 1 in progress (2/5 merged). Topological order: **#3 ✓ → #2 ✓ → #1 (next, depends on both upstreams) → #4 → #5**. Phase 0 (tooling) done. The Architect can now plan #1 against real imports from `bst_sa` (no more upstream mocks).
 
 ## Locked design decisions (don't re-litigate)
 
@@ -39,3 +39,13 @@ _(append after each merge — e.g.)_
 - What broke:
 - Rule change (if any) → AGENTS.md:
 -->
+
+## #3 Exchange-Rate Provider (merged 2026-06-06, PR #6)
+- **What worked:** Plan resolved every ambiguity up front (USD→LAK only, injected `fetcher`, `LAST_KNOWN_RATE` fallback on any exception / `TimeoutError` / non-positive / `None`, never a network call in tests). Engineer implemented exactly, CI green on the first push, Reviewer had nothing to flag.
+- **What broke:** `gh pr merge --delete-branch` fails local cleanup while the Engineer's worktree is still checked out on the feat branch (occurred on both #6 and #7) — needed a manual "switch off feat branch → `-D` local → `push --delete` remote" nudge.
+- **Rule change → AGENTS.md:** none. Engineer operational note: after opening the PR, switch the worktree back to `agents/<n>` so post-merge `--delete-branch` succeeds.
+
+## #2 ICO Price Normalizer (merged 2026-06-06, PR #7)
+- **What worked:** Engineer caught a math inconsistency in the plan before writing code (`2.2046` vs `2.2046226218` exceeded the stated `abs=1e-6`). Architect made the call (Option 1: tighten expected to the exact value, keep tolerance) in one comment — no PR cycle wasted, Engineer pushed immediately after.
+- **What broke:** My plan asserted an expected float plus a tolerance that couldn't both hold against the locked formula — Architect didn't plug the formula in before posting.
+- **Rule change → AGENTS.md:** none yet. Architect soft-rule (log here, promote if it recurs): when the plan states an expected numeric value with a tolerance, compute the formula once before posting and confirm the gap is strictly inside the tolerance.
