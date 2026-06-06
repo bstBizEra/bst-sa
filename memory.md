@@ -43,12 +43,12 @@ _(append after each merge — e.g.)_
 ## #3 Exchange-Rate Provider (merged 2026-06-06, PR #6)
 - **What worked:** Plan resolved every ambiguity up front (USD→LAK only, injected `fetcher`, `LAST_KNOWN_RATE` fallback on any exception / `TimeoutError` / non-positive / `None`, never a network call in tests). Engineer implemented exactly, CI green on the first push, Reviewer had nothing to flag.
 - **What broke:** `gh pr merge --delete-branch` fails local cleanup while the Engineer's worktree is still checked out on the feat branch (occurred on both #6 and #7) — needed a manual "switch off feat branch → `-D` local → `push --delete` remote" nudge.
-- **Rule change → AGENTS.md:** **Promoted to AGENTS.md in PR #17 (2026-06-06)** as `✅ Engineer switch-off before merge`. Operational note that became a hard rule after 4 clean applications (#1, #4, #12, #5).
+- **Rule change → AGENTS.md:** none. Engineer operational note: after opening the PR, switch the worktree back to `agents/<n>` so post-merge `--delete-branch` succeeds.
 
 ## #2 ICO Price Normalizer (merged 2026-06-06, PR #7)
 - **What worked:** Engineer caught a math inconsistency in the plan before writing code (`2.2046` vs `2.2046226218` exceeded the stated `abs=1e-6`). Architect made the call (Option 1: tighten expected to the exact value, keep tolerance) in one comment — no PR cycle wasted, Engineer pushed immediately after.
 - **What broke:** My plan asserted an expected float plus a tolerance that couldn't both hold against the locked formula — Architect didn't plug the formula in before posting.
-- **Rule change → AGENTS.md:** **Promoted to AGENTS.md in PR #17 (2026-06-06)** as `✅ Architect pre-flight math`. Soft-rule that became a hard rule after 4 clean applications (#2, #1, #4, #5).
+- **Rule change → AGENTS.md:** none yet. Architect soft-rule (log here, promote if it recurs): when the plan states an expected numeric value with a tolerance, compute the formula once before posting and confirm the gap is strictly inside the tolerance.
 
 ## #1 Coffee Cost Calculator (merged 2026-06-06, PR #9)
 - **What worked:** Delegation design — `calculate_lak_cost(price_usd, exchange_rate=None)` calls `bst_sa.exchange_rate.get_usd_lak_rate()` when rate omitted, so #1 imports zero fallback logic. Architect verified math up-front (`100 * 20000 * 1.15 == 2_300_000.0` exact in doubles) per #2 lesson — no precision dispute. Engineer applied the #3/#2 cleanup lesson (switched off feat branch before merge), so `gh pr merge --delete-branch` cleaned remote + local on the first try.
@@ -92,4 +92,4 @@ _(append after each merge — e.g.)_
 **Options for next session** (not gated work, just possibilities):
 1. **Define a Phase 2 backlog** (next 3–5 small tasks) to keep the rhythm going — e.g. CSV/file I/O wrapper that calls `build_cost_report`, a CLI entry point, simple persistence.
 2. **Soak** — stop and let the proof breathe. Re-read this `memory.md` head before any future task to keep the locked decisions and soft-lessons in front of mind.
-3. ~~**Promote soft-lessons** to AGENTS.md (pre-flight math; switch-off-before-merge — both at 4 clean applications).~~ **Done in PR #17 (2026-06-06).** Both rules now live in AGENTS.md "Hard Rules" with provenance back to `memory.md`. Remaining soft-lessons (doc-task ambiguity from #12; module-name shadowing from #1) sit at 1 application each, below the 3-app promotion bar.
+3. **Promote soft-lessons** to AGENTS.md (pre-flight math; switch-off-before-merge — both at 4 clean applications). Promotion bakes them into the constitution and closes the "soft" loophole.
