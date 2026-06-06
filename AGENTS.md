@@ -43,8 +43,18 @@ A **human** is always the approver: approves the plan, and merges the PR.
 - 🛑 **Architect STOPs for human approval.** No Engineer coding starts until a human approves the Architect's plan on the issue. The Architect posts the plan, then stops.
 - 💬 **Reviewer verdict is a COMMENT, not a GitHub review.** All three agents share one GitHub account, so self-approval is blocked. The Reviewer posts `Approved ✓` / `Request Changes` as an issue/PR **comment**; a **human** merges. Never `gh pr merge` without explicit human instruction.
 - 🔄 **Sync before you start.** Pull latest `main` (`git pull origin main` / `maw sync`) before planning or coding, so you read the current `AGENTS.md` + `memory.md`.
-- ✅ **Architect pre-flight math.** When the plan asserts an expected numeric value with a tolerance (or with `==`), compute the formula once before posting and confirm the assertion holds against the locked formula. Catches expected-vs-tolerance mismatches at planning time, not at the Engineer/Reviewer boundary. *Promoted from a soft-rule with 4 clean applications across #2 → #1 → #4 → #5; see `memory.md` close-out for provenance.*
-- ✅ **Engineer switch-off before merge.** After opening the PR, switch your worktree back to `agents/<n>` (off the feat branch) so that the human's `gh pr merge --delete-branch` cleans both local and remote in one shot. *Promoted from a soft-rule with 4 clean applications across #1, #4, #12, #5; see `memory.md` close-out for provenance.*
+- ✅ **Architect pre-flight math.** When the plan asserts an expected numeric value with a tolerance (or with `==`), compute the formula once before posting and confirm the assertion holds against the locked formula. Catches expected-vs-tolerance mismatches at planning time, not at the Engineer/Reviewer boundary. *Promoted from a soft-rule under § Rule Promotion Trigger (a): 4 clean applications across #2 → #1 → #4 → #5; see `memory.md` close-out for provenance.*
+- ✅ **Engineer switch-off before merge.** After opening the PR, switch your worktree back to `agents/<n>` (off the feat branch) so that the human's `gh pr merge --delete-branch` cleans both local and remote in one shot. *Promoted from a soft-rule under § Rule Promotion Trigger (a): 4 clean applications across #1, #4, #12, #5; see `memory.md` close-out for provenance.*
+
+## Rule Promotion
+
+A learning lives in `memory.md` until it meets an **objective bar — ANY one of:**
+
+- (a) **≥3 clean applications** across distinct tasks, OR
+- (b) **a failure it prevents has recurred ≥2 times**, OR
+- (c) **skipping it caused a merged change to be reverted or hot-fixed.**
+
+Promote **only during `rrr`**, in a docs PR, **citing the trigger + provenance** (e.g. *"promoted under Trigger (a): 4 clean applications across #1 / #4 / #12 / #5"*). **Never edit `AGENTS.md` rules outside `rrr`. Never annotate-then-revert rule docs** — if a learning isn't promotion-worthy yet, it stays in `memory.md` (anti-churn guard).
 
 ## Git Conventions
 
