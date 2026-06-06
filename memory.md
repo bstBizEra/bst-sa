@@ -95,3 +95,17 @@ _(append after each merge — e.g.)_
 3. ~~**Promote soft-lessons** to AGENTS.md (pre-flight math; switch-off-before-merge — both at 4 clean applications).~~ **Done in PR #17 (2026-06-06).** Both rules now live in AGENTS.md "Hard Rules" with provenance back to `memory.md`. Remaining soft-lessons (doc-task ambiguity from #12; module-name shadowing from #1) sit at 1 application each, below the 3-app promotion bar.
 
 **Promotion bar formalized in #21:** the implicit "3-app" gate referenced above is now codified in `AGENTS.md` § Rule Promotion as one of three objective triggers — (a) ≥3 clean applications across distinct tasks, (b) prevented failure recurred ≥2 times, (c) skipping it caused a merged change to be reverted or hot-fixed. Both already-promoted rules (Architect pre-flight math; Engineer switch-off before merge) retroactively cite **Trigger (a)** with 4 applications each. Future promotions happen only during `rrr`, in a docs PR citing trigger + provenance — and rule docs are never annotated-then-reverted (anti-churn guard, distilled from the closed #19 → #20 cycle).
+
+### Open methodology questions (revisit during the next `rrr` after a real promotion attempt)
+
+The Rule Promotion bar in `AGENTS.md` is a strict improvement over gut feel, but it has known gaps. Logged here — not in `AGENTS.md` — because the methodology itself hasn't yet earned its own promotion bar (sample size = 1, the #19 → #20 churn). Revisit when concrete evidence pushes on any of these:
+
+- **"Clean application" is undefined.** Was the rule consciously applied, or just incidentally not violated? Counts are objective; the underlying event still depends on Reviewer judgment.
+- **"Distinct tasks" is fuzzy.** Both promoted rules cite 4 issues from the same coffee pipeline. Counting issue numbers ≠ counting distinct situations the rule was exercised in.
+- **3 / 2 / 1 thresholds across triggers (a) / (b) / (c) are unexplained.** They likely reflect "evidence value × cost," but the rationale isn't written down, so future agents can't judge when to relax or tighten.
+- **No demotion path.** Rules graduate up but never down. If a promoted rule turns out to be wrong or context-bound, there is no legal way to remove it.
+- **No generality check.** A learning could hit the bar while remaining task-specific. The triggers ask "how often?" not "would this apply outside the current pipeline?"
+- **No validator and no audit cadence.** Compliance depends entirely on Reviewer discipline; `AGENTS.md` will quietly bloat unless periodically reviewed. Legacy `bst_validator` was deliberately excluded (KISS); the tradeoff is logged here.
+- **Self-reference.** The methodology was adopted from a single observed failure (#19 → #20) without meeting its own ≥3 / ≥2 / revert bar. Unavoidable at the meta level, but worth flagging.
+
+First place to expect pressure: a learning that hits ≥3 clean applications but only on near-identical tasks — that's when "distinct" will need a concrete answer.
