@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from bst_sa.coffee_cost import LANDED_MULTIPLIER, calculate_lak_cost
-from bst_sa.exchange_rate import LAST_KNOWN_RATE
+from bst_coffee.coffee_cost import LANDED_MULTIPLIER, calculate_lak_cost
+from bst_coffee.exchange_rate import LAST_KNOWN_RATE
 
 
 def test_normal_case() -> None:
@@ -23,6 +23,6 @@ def test_negative_price() -> None:
 
 def test_api_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "bst_sa.exchange_rate.get_usd_lak_rate", lambda: LAST_KNOWN_RATE
+        "bst_coffee.exchange_rate.get_usd_lak_rate", lambda: LAST_KNOWN_RATE
     )
     assert calculate_lak_cost(100, exchange_rate=None) == 100 * LAST_KNOWN_RATE * LANDED_MULTIPLIER

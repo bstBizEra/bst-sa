@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from bst_sa import exchange_rate as _exchange_rate
+from bst_coffee import exchange_rate as _exchange_rate
 
 LANDED_MULTIPLIER: float = 1.15
 
@@ -12,7 +12,7 @@ def calculate_lak_cost(price_usd: float, exchange_rate: float | None = None) -> 
 
     ``price_usd`` must be non-negative (``ValueError`` otherwise). When
     ``exchange_rate`` is ``None``, delegate to
-    :func:`bst_sa.exchange_rate.get_usd_lak_rate` (which handles
+    :func:`bst_coffee.exchange_rate.get_usd_lak_rate` (which handles
     timeout / non-positive / ``None`` fallback to ``LAST_KNOWN_RATE``).
     Always returns ``float >= 0``.
     """

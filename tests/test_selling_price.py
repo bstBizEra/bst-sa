@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from bst_sa.selling_price import DEFAULT_MARGIN, suggest_retail_price
+from bst_coffee.selling_price import DEFAULT_MARGIN, suggest_retail_price
 
 
 def test_normal_case() -> None:

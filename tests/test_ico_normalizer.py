@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from bst_sa.ico_normalizer import LB_PER_KG, cents_per_lb_to_usd_per_kg
+from bst_coffee.ico_normalizer import LB_PER_KG, cents_per_lb_to_usd_per_kg
 
 
 def test_normal_case() -> None:
