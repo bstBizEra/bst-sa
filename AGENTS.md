@@ -40,6 +40,9 @@ A **human** is always the approver: approves the plan, and merges the PR.
 - ✅ **Small PRs.** Prefer < 400 changed lines. Atomic, conventional commits (`feat:`, `fix:`, `test:`, `chore:`).
 - ✅ **One task at a time.** Don't start task #2 until task #1 is merged.
 - ✅ **If blocked, ask — don't guess.** Comment on the issue tagging the right agent and wait.
+- 🛑 **Architect STOPs for human approval.** No Engineer coding starts until a human approves the Architect's plan on the issue. The Architect posts the plan, then stops.
+- 💬 **Reviewer verdict is a COMMENT, not a GitHub review.** All three agents share one GitHub account, so self-approval is blocked. The Reviewer posts `Approved ✓` / `Request Changes` as an issue/PR **comment**; a **human** merges. Never `gh pr merge` without explicit human instruction.
+- 🔄 **Sync before you start.** Pull latest `main` (`git pull origin main` / `maw sync`) before planning or coding, so you read the current `AGENTS.md` + `memory.md`.
 
 ## Git Conventions
 

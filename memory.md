@@ -5,7 +5,7 @@
 
 ## Status
 
-No tasks merged yet. Phase 0 (tooling) done; Phase 1 = Issue #1 (Coffee Cost Calculator).
+No tasks merged yet. Phase 0 (tooling) done. Phase 1 start order is **topological: #3 → #2 → #1 → #4 → #5** (#3 and #2 are leaves with no upstream deps; #1 depends on both). **Start the Architect on #3**, not #1.
 
 ## Locked design decisions (don't re-litigate)
 
@@ -24,6 +24,11 @@ No tasks merged yet. Phase 0 (tooling) done; Phase 1 = Issue #1 (Coffee Cost Cal
 
 - **Do #3 (Exchange-Rate Provider) early.** Once merged, #1 imports the real last-known fallback instead of mocking it — removes a mock and proves the timeout→fallback path end-to-end.
 - #2 feeds #1's USD input (unit normalization). #4 consumes #1's landed cost. #5 batches #1 over many rows.
+
+## Deferred — gated behind proof (Phase 3), do not adopt now
+
+- **`maw-js` (web UI):** stay on the Python `maw` CLI. Roadmap gates the Web UI to Phase 3 ("only after ~5–10 merged tasks"; "add only when a real task is blocked without it"). Nothing is blocked without it, and it pulls in a Bun toolchain. **Decision 2026-06-06: defer — do not fork/pin now.** Revisit post-proof; if adopted, pin an immutable SHA and read `src/` at that commit first.
+- **More agents / Memory MCP / wholesale legacy salvage:** same gate — Phase 3 only, and only when a real task is blocked without it.
 
 ## Per-task learnings
 
