@@ -109,3 +109,16 @@ The Rule Promotion bar in `AGENTS.md` is a strict improvement over gut feel, but
 - **Self-reference.** The methodology was adopted from a single observed failure (#19 → #20) without meeting its own ≥3 / ≥2 / revert bar. Unavoidable at the meta level, but worth flagging.
 
 First place to expect pressure: a learning that hits ≥3 clean applications but only on near-identical tasks — that's when "distinct" will need a concrete answer.
+
+## #21 Rule promotion methodology (merged 2026-06-06, PR #22 + follow-up PR #23)
+
+- **What worked:**
+  - First *methodology* task through the 3-agent loop end-to-end — the same loop that shipped 5 features + 1 refactor also shipped a docs-only governance rule. The loop generalizes beyond code.
+  - Both PRs landed docs-only, small, CI green, zero rollback (#22: `AGENTS.md` +12/−2 + `memory.md` +2/−0; #23: `memory.md` +14/−0). Cross-agent review (agent 2 approved #23 authored by agent 3) exercised the single-account discipline cleanly.
+  - **Self-application on day one:** the Reviewer-surfaced 7 gaps went to `memory.md` (#23), NOT `AGENTS.md` — exactly because the open questions don't meet the new Rule Promotion bar (sample size = 1). The methodology constrained its own follow-up.
+  - The anti-churn guard (no annotate-then-revert) was specifically tuned to the closed #19 → #20 failure pattern; landing it closes that loop.
+- **What broke:**
+  - Architect plan ran ~125 words, over the 50–100 cap in `ARCHITECT.md`. Engineer/Reviewer accepted, but a tighter plan would have been easier to read. Soft-lesson, 1 application.
+  - Sequencing: Reviewer approved PR #22 first, *then* did the deep methodology critique that produced PR #23. Cleaner order would have been deep critique → fold into the verdict → one bundled PR. No harm done here (open questions belong in `memory.md`, not blocking `AGENTS.md`), but the sequence is a soft-lesson, 1 application.
+- **Rule change → AGENTS.md:** **none.** Both soft-lessons above sit at 1 application — below all three Rule Promotion triggers (≥3 clean apps / ≥2 failure recurrences / one revert). Keep here.
+- **Methodology exercise count:** **0** real future promotion attempts have used the new bar yet (the act of landing it doesn't exercise it; only a future `memory.md` → `AGENTS.md` candidate does). First real test is the next time a soft-lesson approaches a candidate trigger.
