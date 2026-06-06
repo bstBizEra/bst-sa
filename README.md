@@ -26,6 +26,9 @@ bst-sa/
 ├── README.md                  # this file
 ├── AGENTS.md                  # the constitution — shared rules
 ├── roadmap.html               # visual roadmap (Phase 0 → 3)
+├── pyproject.toml             # uv project (distribution name: bst_coffee)
+├── src/bst_coffee/             # Python package (importable as `bst_coffee`)
+├── tests/                     # pytest suite
 ├── .claude/
 │   ├── ARCHITECT.md           # planner role prompt
 │   ├── ENGINEER.md            # implementer role prompt

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from bst_sa.exchange_rate import LAST_KNOWN_RATE, get_usd_lak_rate
+from bst_coffee.exchange_rate import LAST_KNOWN_RATE, get_usd_lak_rate
 
 
 def test_live_rate() -> None:
