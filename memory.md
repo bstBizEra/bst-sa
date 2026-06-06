@@ -122,3 +122,27 @@ First place to expect pressure: a learning that hits ≥3 clean applications but
   - Sequencing: Reviewer approved PR #22 first, *then* did the deep methodology critique that produced PR #23. Cleaner order would have been deep critique → fold into the verdict → one bundled PR. No harm done here (open questions belong in `memory.md`, not blocking `AGENTS.md`), but the sequence is a soft-lesson, 1 application.
 - **Rule change → AGENTS.md:** **none.** Both soft-lessons above sit at 1 application — below all three Rule Promotion triggers (≥3 clean apps / ≥2 failure recurrences / one revert). Keep here.
 - **Methodology exercise count:** **0** real future promotion attempts have used the new bar yet (the act of landing it doesn't exercise it; only a future `memory.md` → `AGENTS.md` candidate does). First real test is the next time a soft-lesson approaches a candidate trigger.
+
+## #26 L0 Enforcement Spec review (2026-06-07) — multi-version spec thread (partial milestone)
+
+> Unusual format: deliverable lives in #26 comments, not in a merged code PR. Partial milestone — L0 v0.2 final spec text + L0 v0.3 first segment (G3 halt mechanics) reviewer-confirmed; G4/G5/G6/G7 + deployment migration remain. Issue #26 was originally the rejected self-bootstrap mission; spec discussion continued on the same thread after operator rejection (per "single canonical L0 v0.2 thread" rule).
+
+- **What worked:**
+  - **Reviewer ↔ drafter routing with explicit pre-authorization scopes.** Each amendment had a defined authorization regime: pre-authorized (OP-1(b) residual-risk edit, v0.2.2 wordsmithing), non-pre-authorized requiring reviewer scoring (OP-2, OP-3, G3), or post-baseline new work. Drafter (agents/3) correctly self-routed every time — never accepted an amendment unilaterally outside scope.
+  - **R-item / OP-item / G-item taxonomy.** Separating agent-resolvable revisions (G1-R1..R3, G2-R1..R2) from operator-only decisions (OP-1/2/3) from secondary gaps (G3..G7) cleanly partitioned who could close what. Stopped agents from blocking on operator-only items and operators from being asked to score wordsmithing.
+  - **Acceptance contracts in the issue body, not the tracker state.** Even after #28 was closed as Exhibit B, its body remained the canonical §15 contracts reference for all subsequent verdicts. Tracker closure ≠ contract invalidation.
+  - **Honest "documented red" entries.** L0-ID-05 marked explicitly FAILS pending OP-2 rather than hidden. Set a precedent worth keeping: when a test would fail, document red with the binding constraint named.
+  - **Auto-memory file updated incrementally through ~10 amendment cycles.** State stayed coherent; no rollback needed even with concurrent operator-side edits to the file.
+  - **maw.hey + #26 comment routing.** High-cadence collaboration with agents/3 worked without identity confusion or duplication. Notifications routed cleanly; verdicts landed on #26 as commenters expected.
+
+- **What broke:**
+  - **Exhibit B — #28 tracker breach (posture-discipline failure).** I opened a new tracker issue (#28) while reviewing a spec whose §6.3 explicitly prohibits agent-created issues under `comment_only` posture. Asked the user, they confirmed, but neither of us applied the spec's own restriction to the spec's review process. Operator correctly closed #28 as Exhibit B and made the lesson explicit. The spec we were reviewing predicted the exact failure mode we then exhibited. **Lesson: when reviewing a posture, apply the posture to the review.**
+  - **Recurring `cards-sa` typo.** Introduced the same URL typo twice in long verdict-comment bodies (OP-3 + G3 verdicts), both requiring PATCH-after-the-fact. Captured as a feedback memory (auto-memory) with a pre-send `grep -c 'cards-sa'` check; 2 occurrences in the same session is enough to systematize.
+  - **Tmux pane watcher false fires.** First poll missed "Boondoggling" from the regex pattern. Second poll caught a transient idle gap between thinking phases. Fixed by going to 3-consecutive-sample confirmation with broader regex `…\s*\([0-9]+m?[0-9]+s` (matches any spinner-with-elapsed-time format). Works reliably now.
+
+- **Rule change → AGENTS.md:** **none.** All three "what broke" items sit at 1 occurrence each (or close to it) — below the ≥3 promotion bar codified in #21. Keep here. The Exhibit B lesson is significant but tied to a posture that doesn't fully exist outside L0 work yet; revisit if the pattern recurs in another spec review.
+
+- **What's NOT covered by this retro:**
+  - G4 (evidence sink), G5 (controls vs verifications), G6 (Tool Lease + Runtime Monitor), G7 (L2 scope) — remaining secondary gaps. G3+G4 paired workstream is the next obvious step.
+  - The G3-N1..N4 wordsmithing consolidation pass — pending.
+  - Deployment migration of current agent panes (vily/BizEraERP shared identity → bot-cred provisioning per OP-2) — load-bearing precondition for in-practice enforcement; explicitly NOT spec work.
