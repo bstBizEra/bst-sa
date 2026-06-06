@@ -5,7 +5,7 @@
 
 ## Status
 
-Phase 1 in progress (2/5 merged). Topological order: **#3 ✓ → #2 ✓ → #1 (next, depends on both upstreams) → #4 → #5**. Phase 0 (tooling) done. The Architect can now plan #1 against real imports from `bst_sa` (no more upstream mocks).
+**Phase 1 DoD met** — coffee pipeline 3/5 shipped (#3 ✓ #2 ✓ #1 ✓). **Phase 2 (Rhythm) begun**: #4 Selling-Price (next, consumes `calculate_lak_cost`) → #5 Batch Cost Report. Loop has been proven end-to-end three times; Phase 0 (tooling) done.
 
 ## Locked design decisions (don't re-litigate)
 
@@ -49,3 +49,8 @@ _(append after each merge — e.g.)_
 - **What worked:** Engineer caught a math inconsistency in the plan before writing code (`2.2046` vs `2.2046226218` exceeded the stated `abs=1e-6`). Architect made the call (Option 1: tighten expected to the exact value, keep tolerance) in one comment — no PR cycle wasted, Engineer pushed immediately after.
 - **What broke:** My plan asserted an expected float plus a tolerance that couldn't both hold against the locked formula — Architect didn't plug the formula in before posting.
 - **Rule change → AGENTS.md:** none yet. Architect soft-rule (log here, promote if it recurs): when the plan states an expected numeric value with a tolerance, compute the formula once before posting and confirm the gap is strictly inside the tolerance.
+
+## #1 Coffee Cost Calculator (merged 2026-06-06, PR #9)
+- **What worked:** Delegation design — `calculate_lak_cost(price_usd, exchange_rate=None)` calls `bst_sa.exchange_rate.get_usd_lak_rate()` when rate omitted, so #1 imports zero fallback logic. Architect verified math up-front (`100 * 20000 * 1.15 == 2_300_000.0` exact in doubles) per #2 lesson — no precision dispute. Engineer applied the #3/#2 cleanup lesson (switched off feat branch before merge), so `gh pr merge --delete-branch` cleaned remote + local on the first try.
+- **What broke:** Engineer hit a transient module-name shadow (function param `exchange_rate` vs imported `bst_sa.exchange_rate`) and resolved it themselves — caught at write time, never reached review. Nothing else.
+- **Rule change → AGENTS.md:** none. Both prior soft-rules (Architect pre-flight math; Engineer switch-off before merge) applied successfully in #1 — keep in `memory.md`; promote only if a future task forgets them again.
