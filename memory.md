@@ -5,7 +5,7 @@
 
 ## Status
 
-**Phase 2 (Rhythm) holding** — coffee pipeline 4/5 shipped (#3 ✓ #2 ✓ #1 ✓ #4 ✓). Cross-cutting refactor **#12** (rename package → `bst_coffee`, snake_case per PEP 8) also shipped via the full loop. **#5 Batch Cost Report** closes the pipeline; imports now under `bst_coffee.*`. Loop proven end-to-end 5 times (4 features + 1 refactor); Phase 0 (tooling) done.
+**Phase 1 ✅ + Phase 2 ✅ — coffee pipeline 5/5 shipped (#3 ✓ #2 ✓ #1 ✓ #4 ✓ #5 ✓) + cross-cutting refactor #12 (rename → `bst_coffee`, snake_case per PEP 8) ✓.** All 5 backlog issues + the TEAM EXPERIMENT merged through the full loop with green CI every time. 10 PRs total (5 features + 1 refactor + 4 rrr docs), all green, zero rollbacks. **Phase 3 (Scale) is gated** — nothing is currently blocked; per AGENTS.md, add capability only when a real task requires it. Backlog empty.
 
 ## Locked design decisions (don't re-litigate)
 
@@ -64,3 +64,32 @@ _(append after each merge — e.g.)_
 - **What worked:** Full loop survived a cross-cutting refactor with a mid-flight scope flip (camelCase → snake_case, PEP 8 override). Engineer pivoted via a second `git mv` + global find-replace; `git` collapsed the two-step rename into a single `src/{bst_sa => bst_coffee}/…` in history, blame preserved across all 4 modules. Architect raised the PEP 8 concern in the original plan — the human used it as the basis for the override. Reviewer ran the residue grep (`bst_sa\|bstCoffee` → 0 matches) independently. Switch-off-before-merge applied (3rd consecutive). 12 files / +14/-11 — textbook refactor diff.
 - **What broke:** Engineer interpreted "document it in README.md" liberally and added 3 doc lines (none required by strict reading of the issue, since README had zero `bst_sa` references). Reviewer approved as aligned with the experiment brief.
 - **Rule change → AGENTS.md:** none. Architect soft-lesson (log here): doc-touching tasks should explicitly state "add X lines" or "do NOT add lines if not needed" in the plan to remove ambiguity at the Engineer/Reviewer boundary.
+
+## #5 Batch Cost Report (merged 2026-06-06, PR #15)
+- **What worked:** Pure composition — `build_cost_report` delegates to `calculate_lak_cost` and never touches the formula, mirroring the #1-on-#3 delegation pattern. First task to import from `bst_coffee.*` post-#12. 5 named tests including a `copy.deepcopy` mutation check; `test_normal_batch` used exact `==` per the #2 precision lesson. Engineer ran the residue grep explicitly before pushing (`✅ no bst_sa imports`) — adopting the #12 verification habit unprompted. Switch-off-before-merge applied (4th consecutive). +75/-0 diff: pure addition, no edits to existing modules.
+- **What broke:** Nothing.
+- **Rule change → AGENTS.md:** none.
+
+## Phase 1/2 close-out (2026-06-06)
+
+**What shipped:** 5 feature PRs (#6, #7, #9, #11, #15) + 1 cross-cutting refactor (#13) + 4 rrr docs PRs (#8, #10, #14, this one) = **10 merged PRs, all green CI, zero rollbacks**. All 5 backlog issues (#1–#5) and the TEAM EXPERIMENT (#12) closed.
+
+**What the loop has proven:**
+- **3-agent (Architect / Engineer / Reviewer) workflow ships 50–200 line features through the full loop reliably** — each cycle (plan → human +1 → code → CI → review → human merge) lands in single-digit minutes once everyone is warm.
+- **Cross-cutting refactors are tractable in one PR** — the rename touched 12 files / +14/−11 lines / 0 logic delta.
+- **Mid-flight scope flips are recoverable without restarting** — camelCase → snake_case override on #12 cost only one extra `git mv` + find-replace.
+- **Pre-flight math discipline** (verify expected vs tolerance against the locked formula before posting the plan) and **switch-off-before-merge** (Engineer leaves the feat branch before `gh pr merge --delete-branch` so local + remote cleanup succeeds) both have **4 clean applications in a row** and no regressions — these soft-rules are now candidates for promotion to AGENTS.md.
+- **Single-account constraint is workable** — Reviewer's `Approved ✓` as a PR comment + human merge has been frictionless across 6 reviews.
+
+**What has NOT been proven yet:**
+- PRs > 400 lines (every PR here was small — refactor was the biggest at +14/−11).
+- Multi-day tasks (everything closed within the same session).
+- A real need for a 4th agent, a Memory MCP, or the `maw-js` Web UI — nothing was blocked without them.
+- Hot-fix / urgent-incident flow (no rollback happened to exercise it).
+
+**Phase 3 gate (per AGENTS.md):** "only after ~5–10 reliably-merged tasks. Add capability only when a real task is blocked without it." The *count* gate is satisfied (6 features + 1 refactor merged). The *blocking* gate is not: backlog is empty, nothing is on fire. **Phase 3 scale moves stay deferred** until a real task requires them.
+
+**Options for next session** (not gated work, just possibilities):
+1. **Define a Phase 2 backlog** (next 3–5 small tasks) to keep the rhythm going — e.g. CSV/file I/O wrapper that calls `build_cost_report`, a CLI entry point, simple persistence.
+2. **Soak** — stop and let the proof breathe. Re-read this `memory.md` head before any future task to keep the locked decisions and soft-lessons in front of mind.
+3. **Promote soft-lessons** to AGENTS.md (pre-flight math; switch-off-before-merge — both at 4 clean applications). Promotion bakes them into the constitution and closes the "soft" loophole.
