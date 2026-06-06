@@ -2,7 +2,7 @@
 
 ## Summary
 
-Expose the existing `bst_coffee` pipeline behind a real shell command. `bst-coffee report` chains #25 → `build_cost_report` → #26 to take a CSV of ICO prices and emit a CSV of LAK landed costs. First command in the `bst-coffee` CLI — sets the surface without committing to extra subcommands.
+Expose the existing `bst_coffee` pipeline behind a real shell command. `bst-coffee report` chains #26 → `build_cost_report` → #27 to take a CSV of ICO prices and emit a CSV of LAK landed costs. First command in the `bst-coffee` CLI — sets the surface without committing to extra subcommands.
 
 ## CLI shape
 
@@ -61,4 +61,4 @@ bst-coffee report --in INPUT.csv --out OUTPUT.csv [--rate FLOAT]
 
 ## Depends on
 
-- #25 (`read_price_rows`) and #26 (`write_price_rows`) merged.
+- #26 (`read_price_rows`) and #27 (`write_price_rows`) merged.

@@ -2,7 +2,7 @@
 
 ## Summary
 
-Write a `list[dict]` (typically the output of `build_cost_report`) to a CSV file. Sibling of #25; together they form the file-I/O wrapper the Phase 2 close-out hinted at. Pure I/O — no formula, no rate logic, no row construction.
+Write a `list[dict]` (typically the output of `build_cost_report`) to a CSV file. Sibling of #26; together they form the file-I/O wrapper the Phase 2 close-out hinted at. Pure I/O — no formula, no rate logic, no row construction.
 
 ## Input / Output
 
@@ -17,7 +17,7 @@ def write_price_rows(rows: list[dict], path: str | os.PathLike) -> None:
     ...
 ```
 
-Located in `src/bst_coffee/csv_io.py` (shared with #25).
+Located in `src/bst_coffee/csv_io.py` (shared with #26).
 
 ## Logic
 
@@ -31,13 +31,13 @@ Located in `src/bst_coffee/csv_io.py` (shared with #25).
 
 - [ ] After the call, the file exists at `path` and is parseable by `csv.DictReader`.
 - [ ] Header order is deterministic (keys-of-first-row-first, then new keys in first-seen order).
-- [ ] Round-trip with #25: `read_price_rows` over the written file returns rows deep-equal to the input (modulo `price_usd` re-parsed to `float`).
+- [ ] Round-trip with #26: `read_price_rows` over the written file returns rows deep-equal to the input (modulo `price_usd` re-parsed to `float`).
 - [ ] Empty `rows` → empty file (0 bytes).
 - [ ] Same input written twice produces byte-identical files.
 
 ## Tests Required
 
-- [ ] `test_round_trip_with_reader` — `write → read` is identity for a 3-row input (uses #25; depends on #25 merged).
+- [ ] `test_round_trip_with_reader` — `write → read` is identity for a 3-row input (uses #26; depends on #26 merged).
 - [ ] `test_extras_preserved` — extra string columns survive the round trip.
 - [ ] `test_empty_rows` — empty input → 0-byte file.
 - [ ] `test_deterministic_output` — same input written twice → byte-identical files.
@@ -45,11 +45,11 @@ Located in `src/bst_coffee/csv_io.py` (shared with #25).
 
 ## Out of Scope (no scope creep)
 
-- No CSV *reading* (#25).
-- No CLI (#27).
+- No CSV *reading* (#26).
+- No CLI (#28).
 - No directory creation — parent must exist.
 - No third-party libs — stdlib `csv` only.
 
 ## Definition of Done
 
-- All listed tests pass; round-trip test depends on #25. CI green. Reviewer confirms pure write-side. Human merges; issue closed.
+- All listed tests pass; round-trip test depends on #26. CI green. Reviewer confirms pure write-side. Human merges; issue closed.

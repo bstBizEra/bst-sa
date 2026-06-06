@@ -2,12 +2,12 @@
 
 ## Summary
 
-Read a CSV file into the `list[dict]` shape consumed by `bst_coffee.cost_report.build_cost_report`. Pure I/O wrapper — no formula, no rate logic, no batching. Required header is `price_usd`; extra columns pass through untouched. First half of the file-I/O thread (sibling: #26 writer; consumer: #27 CLI).
+Read a CSV file into the `list[dict]` shape consumed by `bst_coffee.cost_report.build_cost_report`. Pure I/O wrapper — no formula, no rate logic, no batching. Required header is `price_usd`; extra columns pass through untouched. First half of the file-I/O thread (sibling: #27 writer; consumer: #28 CLI).
 
 ## Input / Output
 
 - **Input:** `path` — CSV file path (`str | os.PathLike`).
-- **Output:** `list[dict]` — one dict per data row. Every dict has at least `price_usd: float`; extra columns are preserved as `str` values so the writer in #26 can round-trip them.
+- **Output:** `list[dict]` — one dict per data row. Every dict has at least `price_usd: float`; extra columns are preserved as `str` values so the writer in #27 can round-trip them.
 
 ## Suggested signature
 
@@ -16,7 +16,7 @@ def read_price_rows(path: str | os.PathLike) -> list[dict]:
     ...
 ```
 
-Located in `src/bst_coffee/csv_io.py` (new module; shared with #26).
+Located in `src/bst_coffee/csv_io.py` (new module; shared with #27).
 
 ## Logic
 
@@ -46,8 +46,8 @@ Located in `src/bst_coffee/csv_io.py` (new module; shared with #26).
 
 ## Out of Scope (no scope creep)
 
-- No CSV *writing* (#26).
-- No CLI (#27).
+- No CSV *writing* (#27).
+- No CLI (#28).
 - No call into `build_cost_report` or rate lookups.
 - No third-party CSV libraries — stdlib `csv` only.
 

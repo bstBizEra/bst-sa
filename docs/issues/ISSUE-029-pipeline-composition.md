@@ -54,4 +54,4 @@ Located in `src/bst_coffee/pipeline.py` (new module; keeps the chain off the ind
 
 ## Depends on
 
-- None (independent of #25–#27).
+- None (independent of #26–#28).
