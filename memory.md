@@ -5,7 +5,7 @@
 
 ## Status
 
-**Phase 1 DoD met** — coffee pipeline 3/5 shipped (#3 ✓ #2 ✓ #1 ✓). **Phase 2 (Rhythm) begun**: #4 Selling-Price (next, consumes `calculate_lak_cost`) → #5 Batch Cost Report. Loop has been proven end-to-end three times; Phase 0 (tooling) done.
+**Phase 2 (Rhythm) holding** — coffee pipeline 4/5 shipped (#3 ✓ #2 ✓ #1 ✓ #4 ✓). Cross-cutting refactor **#12** (rename package → `bst_coffee`, snake_case per PEP 8) also shipped via the full loop. **#5 Batch Cost Report** closes the pipeline; imports now under `bst_coffee.*`. Loop proven end-to-end 5 times (4 features + 1 refactor); Phase 0 (tooling) done.
 
 ## Locked design decisions (don't re-litigate)
 
@@ -54,3 +54,13 @@ _(append after each merge — e.g.)_
 - **What worked:** Delegation design — `calculate_lak_cost(price_usd, exchange_rate=None)` calls `bst_sa.exchange_rate.get_usd_lak_rate()` when rate omitted, so #1 imports zero fallback logic. Architect verified math up-front (`100 * 20000 * 1.15 == 2_300_000.0` exact in doubles) per #2 lesson — no precision dispute. Engineer applied the #3/#2 cleanup lesson (switched off feat branch before merge), so `gh pr merge --delete-branch` cleaned remote + local on the first try.
 - **What broke:** Engineer hit a transient module-name shadow (function param `exchange_rate` vs imported `bst_sa.exchange_rate`) and resolved it themselves — caught at write time, never reached review. Nothing else.
 - **Rule change → AGENTS.md:** none. Both prior soft-rules (Architect pre-flight math; Engineer switch-off before merge) applied successfully in #1 — keep in `memory.md`; promote only if a future task forgets them again.
+
+## #4 Selling-Price Calculator (merged 2026-06-06, PR #11)
+- **What worked:** Architect pre-flight math discipline held — `test_normal_case` uses exact `==` against `100000 / (1 - 0.30)`, both sides identical float ops so no tolerance dispute. Engineer parametrized `test_invalid_margin` over `[1.0, -0.1]` per plan, picked `DEFAULT_MARGIN = 0.30`. Switch-off-before-merge lesson applied (2nd consecutive clean `--delete-branch`).
+- **What broke:** Nothing.
+- **Rule change → AGENTS.md:** none.
+
+## #12 Rename `bst_sa` → `bst_coffee` (merged 2026-06-06, PR #13) — TEAM EXPERIMENT
+- **What worked:** Full loop survived a cross-cutting refactor with a mid-flight scope flip (camelCase → snake_case, PEP 8 override). Engineer pivoted via a second `git mv` + global find-replace; `git` collapsed the two-step rename into a single `src/{bst_sa => bst_coffee}/…` in history, blame preserved across all 4 modules. Architect raised the PEP 8 concern in the original plan — the human used it as the basis for the override. Reviewer ran the residue grep (`bst_sa\|bstCoffee` → 0 matches) independently. Switch-off-before-merge applied (3rd consecutive). 12 files / +14/-11 — textbook refactor diff.
+- **What broke:** Engineer interpreted "document it in README.md" liberally and added 3 doc lines (none required by strict reading of the issue, since README had zero `bst_sa` references). Reviewer approved as aligned with the experiment brief.
+- **Rule change → AGENTS.md:** none. Architect soft-lesson (log here): doc-touching tasks should explicitly state "add X lines" or "do NOT add lines if not needed" in the plan to remove ambiguity at the Engineer/Reviewer boundary.
