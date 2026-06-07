@@ -45,6 +45,7 @@ A **human** is always the approver: approves the plan, and merges the PR.
 - 🔄 **Sync before you start.** Pull latest `main` (`git pull origin main` / `maw sync`) before planning or coding, so you read the current `AGENTS.md` + `memory.md`.
 - ✅ **Architect pre-flight math.** When the plan asserts an expected numeric value with a tolerance (or with `==`), compute the formula once before posting and confirm the assertion holds against the locked formula. Catches expected-vs-tolerance mismatches at planning time, not at the Engineer/Reviewer boundary. *Promoted from a soft-rule under § Rule Promotion Trigger (a): 4 clean applications across #2 → #1 → #4 → #5; see `memory.md` close-out for provenance.*
 - ✅ **Engineer switch-off before merge.** After opening the PR, switch your worktree back to `agents/<n>` (off the feat branch) so that the human's `gh pr merge --delete-branch` cleans both local and remote in one shot. *Promoted from a soft-rule under § Rule Promotion Trigger (a): 4 clean applications across #1, #4, #12, #5; see `memory.md` close-out for provenance.*
+- 🚫 **One pane per task.** Operator routes each task to exactly one pane. If a parallel draft is genuinely needed (e.g., second-opinion review, backup), it requires an explicit cross-pane handshake declaring which output is canonical before either pane starts work. *Promoted under § Rule Promotion Trigger (b): 2 occurrences across L0 G5 drafting + #31 rrr / state-staleness episode; see `memory.md` L0 retro + #31 rrr for provenance.*
 
 ## Rule Promotion
 
