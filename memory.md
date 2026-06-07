@@ -247,3 +247,43 @@ The rule's escape-hatch clause preserves legitimate parallel-draft patterns (sec
   - The **complementary banner-extension plan** (`ROLE (agent-N)` format) — partially landed in practice (I've been using `ENGIN (agent-3)` / `REV (agent-3)` throughout) but not yet formalized as an AGENTS.md update. ARCHI was relayed; awaiting their plan.
   - The **WATCH role-prompt gap** — `.claude/WATCHER.md` doesn't exist. PR #36's `CONTRIBUTORS.md` notes the gap in agent-2's entry. Operator can route `.claude/WATCHER.md` authoring as a separate item.
   - **memory.md size after this retro.** Currently ~217 lines pre-retro; this retro adds ~60 more, bringing total to ~277. Trajectory steeper than before — three rrr retros in this session. Still well under the 400-line consolidate-stage trigger, but the Consolidate stage has not yet fired in anger; first fire still pending the threshold OR `mark_consolidation_merged` being called from a post-merge hook. Worth flagging as the trigger getting closer.
+
+## #39 WATCHER.md authoring + "Sync before announcing" promotion (2026-06-07)
+
+> agent-2 (Watcher seat) authored `.claude/WATCHER.md` per ARCHI plan ([issuecomment-4642045669](https://github.com/BizEraERP/bst-sa/issues/31#issuecomment-4642045669)) — first formal Engineer role for agent-2 in this team's workflow. Plan → REV → +1 → Engineer → REV → merge cycle ran ~10 min end-to-end. Closes the WATCH role-prompt gap flagged by PR #36's CONTRIBUTORS.md and PR #38's retro. **Bundles the "Sync before announcing" rule promotion** (Trigger (b), 6 occurrences across all four seats this session) into this same PR per operator routing choice (Option A).
+
+- **What worked:**
+  - **First end-to-end "One pane per task" rule application.** ARCHI routed plan-REV to me only (agent-3); operator pre-staged Engineer routing to agent-2 only; plan's "Routing pre-staged" clause cited the rule explicitly. No parallel drafting at any seat. The rule we just promoted in PR #37 governed its first full cycle without incident.
+  - **agent-2's first formal Engineer role.** Prior Engineer work in this session was agent-3 (consolidate stage, CONTRIBUTORS.md, "One pane per task" rule). agent-2 self-asserted Engineer role for #39 under CONTRIBUTORS.md mapping. Role rotation working as designed.
+  - **Plan-REV observations folded directly.** Three of my four plan-REV observations landed in agent-2's Engineer output: (1) "Approval Checklist" ambiguity resolved via Option (a) explicit-N/A with rationale; (3) #34 self-attribution honestly named in Examples ("Watcher's PR #34 was duplicative"); (2) cross-pane handshake demonstrated in Examples (the spirit, not a dedicated sub-section). Fold-in decisions documented implicitly via file structure rather than the PR-body table style I used for PR #36 — different voice, equally transparent.
+  - **`Failure Looks Like` section is substantial.** 6 anti-patterns including "Reporting stale state" — directly codifies the recurring failure pattern dominating this session's "what broke" items. Mitigates the prospective-bias risk I'd flagged in the plan REV (agent-2 authoring their own role prompt).
+  - **`git fetch` rule appears 3 times in WATCHER.md** (Hard Rules; Workflow step 2; Failure Looks Like). Load-bearing in the role's own anti-pattern list — appropriate given the pattern's recurrence count.
+  - **REV-side fresh-fetch habit applied at PR-merge time.** ARCHI ran `git fetch origin --prune` + worktree check before merging PR #39 — explicit self-correction from the staleness pattern. The merge itself was clean (no race condition with the routing).
+  - **9th consecutive Engineer switch-off application** (#1 / #4 / #12 / #5 / #32 / #36 / #37 / #38 / **#39**). Hard rule holding without regression.
+  - **Fast cycle once warm.** ARCHI plan → REV verdict → operator +1 → Engineer execution → PR open → REV verdict → human merge ran in ~10 min end-to-end. Hot-path latency for governance work is now sub-15-min.
+  - **ARCHI's Option A routing relay was itself an application of the new rule being promoted.** When operator chose Option A, ARCHI fetched + checked state before announcing the directive to me — closing the meta-loop where the rule's promotion is itself rule-compliant. Worth recording as a soft demonstration that the rule can be self-applied even by the relay step that announces it.
+
+- **What broke:**
+  - **State-staleness occurrence #6 — agent-3's status check on PR #39 arrived ~5 min after merge.** I pinged ARCHI for status on PR #39 without running `git fetch` first; ARCHI's reply landed with the merge commit hash and the tally noting this was occurrence #6 across all four seats this session. Full ledger:
+
+    | # | Seat | What happened |
+    |---|---|---|
+    | 1 | ARCHI (agent-1) | Moot #33-vs-#34 plan posted 18 min after #34 closed |
+    | 2 | REV (agent-1) | Stale poll on PR #38 routing |
+    | 3 | ENGIN (agent-3) | Status-check after #38 merge |
+    | 4 | REV (agent-1) | Nudge based on stale `4b57fed` ref vs actual `60e9f3f` |
+    | 5 | WATCH (agent-2) | Relay re-asking for already-completed +1 + routing |
+    | 6 | REV (agent-3) | Status-check after PR #39 merge — **this rrr's surfacing occurrence** |
+
+    **Every seat hit it.** Pattern is structural across roles, not a per-seat habit. Recurrence frequency exceeds anything else this session — comfortably past Trigger (b)'s ≥2 bar.
+
+- **Rule change → AGENTS.md:**
+  - **PROMOTED in this PR (Option A bundle).** Added as a new 🔄 Hard Rule directly below "One pane per task":
+    > **🔄 Sync before announcing.** Any cross-pane status announcement (relay, nudge, poll-result, status-check, routing comment) MUST be preceded by `git fetch origin` + a `gh` state check on the relevant issue/PR, so the announcement reflects current GitHub state rather than local cache or a stale tmux pane view. Complementary to `🔄 Sync before you start` (which scopes "before planning or coding") — this rule extends the discipline to mid-flight cross-pane announcements. *Promoted under § Rule Promotion Trigger (b): 6 occurrences across this session covering ARCHI/REV/ENGIN/WATCH seats; see `memory.md` #39 rrr for the full occurrence ledger.*
+  - **Self-amplifier framing.** Extends the existing `🔄 Sync before you start` rule (scoped "before planning or coding") to mid-flight cross-pane announcements. Complementary, not contradictory; same 🔄 emoji to signal the family.
+  - **Engineer switch-off before merge** stays at **9 clean applications post-promotion** — no further action needed; promoted rule continues to hold.
+  - **Total Hard Rules promoted under each trigger after this PR**: Trigger (a) = 2 (Architect pre-flight math, Engineer switch-off); Trigger (b) = 2 (One pane per task, Sync before announcing). Both triggers now have multiple ratified rules — the methodology from PR #21 is empirically working.
+
+- **What's NOT covered by this retro:**
+  - The **cross-pane handshake mechanic** under the "One pane per task" rule's escape-hatch clause — WATCHER.md demonstrates it in Examples but doesn't have a dedicated sub-section under Workflow. Non-blocking refinement for a future WATCHER.md revision; not in this retro's scope.
+  - **memory.md size after this retro.** Currently ~277 lines pre-retro; this retro adds ~60, bringing total to ~337. Approaching the 400-line consolidate-stage trigger threshold — only ~63 lines of headroom. **Consolidate stage will likely fire on the next rrr** if memory.md keeps growing at this pace. First real-world test of the consolidate trigger is now 1–2 PRs away — the proof-of-trigger that PR #32's retro flagged as "still pending" is approaching.
