@@ -3,6 +3,20 @@
 Per issue #31. Trigger fires when either threshold from a single config block
 is met. One reflective pass per trigger produces one PR; the human merges.
 Never auto-commits to main.
+
+Size metric is **memory.md line count** (default threshold 400 lines).
+Section-count trigger is deferred per Reviewer plan must-fix #2.
+
+State machine:
+- After PR open: `pending_pr` flag set; subsequent calls no-op until merge.
+- On consolidation-PR merge: caller invokes `mark_consolidation_merged()`
+  which clears `pending_pr` AND advances `merges_at_last_consolidation`.
+- Rejected/closed-without-merge: caller invokes `mark_consolidation_dropped()`
+  to clear `pending_pr` without advancing the counter (drift resumes correctly).
+
+Legacy peek note: `/opt/bst-sa_legacy/config/memory_promotion_policy.yaml`
+was read for config-block shape only. Nothing copied. The larger
+`tools/memory_evolution_engine.py` was rejected as too large to wholesale-port.
 """
 
 from __future__ import annotations
@@ -182,11 +196,38 @@ def _append_promotions(agents_text: str, promotions: list[dict]) -> str:
 def _read_state(state_path: Path) -> dict:
     if state_path.exists():
         return json.loads(state_path.read_text())
-    return {"merges_at_last_consolidation": 0}
+    return {"merges_at_last_consolidation": 0, "pending_pr": False}
 
 
 def _write_state(state_path: Path, state: dict) -> None:
     state_path.write_text(json.dumps(state, indent=2))
+
+
+def mark_consolidation_merged(state_path: Path, current_total_merges: int) -> None:
+    """Clear pending_pr AND advance merges_at_last_consolidation.
+
+    Call this from a post-merge hook (or by a human) after the consolidation PR
+    actually merges. Per Reviewer plan must-fix #1: counter resets only on
+    merge, NOT on PR open.
+    """
+    _write_state(
+        state_path,
+        {
+            "merges_at_last_consolidation": current_total_merges,
+            "pending_pr": False,
+        },
+    )
+
+
+def mark_consolidation_dropped(state_path: Path) -> None:
+    """Clear pending_pr WITHOUT advancing the counter.
+
+    Call this when the consolidation PR is closed without merging (rejected,
+    superseded, etc.) so drift detection resumes from the same baseline.
+    """
+    state = _read_state(state_path)
+    state["pending_pr"] = False
+    _write_state(state_path, state)
 
 
 Runner = Callable[[list[str]], object]
@@ -211,6 +252,10 @@ def run_consolidation_pass(
         runner = lambda cmd: subprocess.run(cmd, check=True, capture_output=True)
 
     state = _read_state(state_path)
+
+    if state.get("pending_pr", False):
+        return {"status": "no-op", "reason": "open_consolidation_pr_suppresses_retrigger"}
+
     merges_since_last = current_total_merges - state.get(
         "merges_at_last_consolidation", 0
     )
@@ -247,7 +292,11 @@ def run_consolidation_pass(
         _build_pr_body(result),
     ])
 
-    _write_state(state_path, {"merges_at_last_consolidation": current_total_merges})
+    # Per Reviewer plan must-fix #1: set pending_pr at PR open; counter only
+    # advances on merge (via mark_consolidation_merged). Rejected PRs use
+    # mark_consolidation_dropped to clear pending without advancing.
+    state["pending_pr"] = True
+    _write_state(state_path, state)
 
     return {
         "status": "triggered",

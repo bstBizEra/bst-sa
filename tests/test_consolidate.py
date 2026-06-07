@@ -1,6 +1,7 @@
 """Tests for the consolidate stage (issue #31).
 
-Eight tests directly mirror the plan's acceptance criteria.
+Nine tests cover the 6 plan ACs + Reviewer plan must-fix #1 (open-PR
+suppression). Byte-preservation strengthened per Reviewer plan must-fix #3.
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ from pathlib import Path
 from bst_coffee.consolidate import (
     ConsolidateConfig,
     consolidate_memory,
+    mark_consolidation_dropped,
+    mark_consolidation_merged,
     run_consolidation_pass,
     should_trigger,
 )
@@ -63,23 +66,26 @@ def test_single_pass_then_stop(tmp_path: Path) -> None:
 
 
 def test_no_durable_fact_lost() -> None:
-    """Every locked decision present pre-run is present post-run (plan AC #4)."""
-    memory = (
-        "# memory.md\n\n"
-        "## Status\n\nIn progress.\n\n"
+    """Locked-decisions section is byte-preserved across the pass (plan AC #4 +
+    Reviewer plan must-fix #3 — append-only, existing entries byte-preserved)."""
+    locked_block = (
         "## Locked design decisions (don't re-litigate)\n\n"
         "- Markup: LANDED_MULTIPLIER = 1.15\n"
         "- Stack: Python + uv + pytest\n"
-        "- Review model: Reviewer comments, human merges\n\n"
-        "## Per-task learnings\n\n"
+        "- Review model: Reviewer comments, human merges\n"
+    )
+    memory = (
+        "# memory.md\n\n"
+        "## Status\n\nIn progress.\n\n"
+        + locked_block
+        + "\n## Per-task learnings\n\n"
         "### #100 some-task (merged 2026-01-01)\n"
         "- What worked: nothing important\n"
     )
     result = consolidate_memory(memory, "# AGENTS\n")
-    assert "## Locked design decisions (don't re-litigate)" in result.new_memory_text
-    assert "Markup: LANDED_MULTIPLIER = 1.15" in result.new_memory_text
-    assert "Stack: Python + uv + pytest" in result.new_memory_text
-    assert "Review model: Reviewer comments, human merges" in result.new_memory_text
+    # Structural guarantee: the entire locked block appears byte-identical in
+    # the output. Substring presence alone is too weak — must be the same bytes.
+    assert locked_block.rstrip() in result.new_memory_text
 
 
 def test_pruned_items_logged() -> None:
@@ -140,6 +146,62 @@ def test_never_autocommits(tmp_path: Path) -> None:
 
     pr_creates = [c for c in calls if c[:3] == ["gh", "pr", "create"]]
     assert len(pr_creates) == 1
+
+
+def test_open_pr_suppresses_retrigger(tmp_path: Path) -> None:
+    """Open consolidation PR suppresses re-trigger; counter only resets on merge
+    (Reviewer plan must-fix #1)."""
+    memory_path = tmp_path / "memory.md"
+    agents_path = tmp_path / "AGENTS.md"
+    state_path = tmp_path / ".consolidate_state.json"
+    memory_path.write_text(_minimal_memory_with_promotion())
+    agents_path.write_text("# AGENTS\n")
+    config = ConsolidateConfig(merge_cadence_threshold=5, memory_size_threshold_lines=10000)
+
+    calls: list[list[str]] = []
+
+    def runner(cmd: list[str]) -> None:
+        calls.append(cmd)
+
+    first = run_consolidation_pass(
+        memory_path, agents_path, state_path, config,
+        current_total_merges=5, runner=runner,
+    )
+    assert first["status"] == "triggered"
+    pr_creates = [c for c in calls if c[:3] == ["gh", "pr", "create"]]
+    assert len(pr_creates) == 1
+
+    # More merges happen but the prior PR hasn't merged yet — must NOT open a
+    # second PR; counter must not advance.
+    calls.clear()
+    second = run_consolidation_pass(
+        memory_path, agents_path, state_path, config,
+        current_total_merges=10, runner=runner,
+    )
+    assert second["status"] == "no-op"
+    assert second["reason"] == "open_consolidation_pr_suppresses_retrigger"
+    assert calls == []
+
+    # Simulate rejection (close-without-merge): counter still unchanged so
+    # drift detection resumes from the same baseline.
+    mark_consolidation_dropped(state_path)
+    calls.clear()
+    third = run_consolidation_pass(
+        memory_path, agents_path, state_path, config,
+        current_total_merges=10, runner=runner,
+    )
+    assert third["status"] == "triggered"
+
+    # Now simulate successful merge: counter advances to current_total_merges,
+    # next call (without new merges) is below threshold.
+    mark_consolidation_merged(state_path, current_total_merges=10)
+    calls.clear()
+    fourth = run_consolidation_pass(
+        memory_path, agents_path, state_path, config,
+        current_total_merges=10, runner=runner,
+    )
+    assert fourth["status"] == "no-op"
+    assert fourth["reason"] == "below_both_thresholds"
 
 
 def _minimal_memory_with_promotion() -> str:
