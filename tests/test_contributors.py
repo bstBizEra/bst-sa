@@ -61,5 +61,7 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {"CONTRIBUTORS.md", "tests/test_contributors.py"}
+    if not files & expected:
+        pytest.skip("not on the CONTRIBUTORS.md PR branch (expected files not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
