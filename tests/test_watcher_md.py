@@ -1,0 +1,82 @@
+"""Tests for the .claude/WATCHER.md Watcher role prompt (issue #31)."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+WATCHER_MD = REPO_ROOT / ".claude" / "WATCHER.md"
+
+
+def test_watcher_md_exists() -> None:
+    """The role-prompt file is present at the canonical path (plan AC #1)."""
+    assert WATCHER_MD.exists(), (
+        f"missing {WATCHER_MD.relative_to(REPO_ROOT)} — Watcher role prompt"
+    )
+
+
+def test_required_sections_present() -> None:
+    """The standard role-prompt section headings are present (plan AC #2).
+
+    Matches the structure of ARCHITECT.md / ENGINEER.md / REVIEWER.md.
+    Accepts either "Rules" or "Hard Constraints" wording per the ARCHI plan.
+    """
+    content = WATCHER_MD.read_text()
+    assert "## Your Job" in content, "missing '## Your Job' section"
+    assert "## Rules" in content or "## Hard Constraints" in content, (
+        "missing '## Rules' or '## Hard Constraints' section"
+    )
+    assert "## Success Looks Like" in content, "missing '## Success Looks Like' section"
+    assert "## Failure Looks Like" in content, "missing '## Failure Looks Like' section"
+    assert "## Approval Checklist" in content, "missing '## Approval Checklist' section"
+    assert "## Examples" in content, "missing '## Examples' section"
+
+
+def test_examples_cite_real_occurrences() -> None:
+    """Examples section cites at least 2 real occurrences (plan AC #3).
+
+    Required citations: L0 G5 parallel-drafting catch + #31 rrr coordination
+    (the PR #34 close incident).
+    """
+    content = WATCHER_MD.read_text()
+    # Find the Examples section and check both required tokens appear after it
+    examples_start = content.find("## Examples")
+    assert examples_start >= 0, "Examples section not found"
+    examples_block = content[examples_start:]
+    assert "L0 G5" in examples_block, (
+        "Examples must cite the L0 G5 parallel-drafting catch"
+    )
+    assert "#31" in examples_block or "#34" in examples_block, (
+        "Examples must cite the #31 rrr / PR #34 close coordination"
+    )
+
+
+def test_no_unrelated_modifications() -> None:
+    """Diff vs origin/main touches only .claude/WATCHER.md + this test (plan AC #4).
+
+    Skips when origin/main is unavailable (e.g., shallow CI checkout); the
+    PR-review surface verifies the same property manually in that case.
+    Pattern mirrors tests/test_one_pane_rule.py from PR #38.
+    """
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {".claude/WATCHER.md", "tests/test_watcher_md.py"}
+    if not files & expected:
+        pytest.skip("not on the watcher-md PR branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
+
+
+# test_full_suite_green is covered implicitly by CI green status on the PR
+# (per plan AC #5: full pytest suite must remain green; no separate test needed).
