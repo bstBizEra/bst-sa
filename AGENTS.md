@@ -56,6 +56,24 @@ A learning lives in `memory.md` until it meets an **objective bar — ANY one of
 
 Promote **only during `rrr`**, in a docs PR, **citing the trigger + provenance** (e.g. *"promoted under Trigger (a): 4 clean applications across #1 / #4 / #12 / #5"*). **Never edit `AGENTS.md` rules outside `rrr`. Never annotate-then-revert rule docs** — if a learning isn't promotion-worthy yet, it stays in `memory.md` (anti-churn guard).
 
+## Comment signatures (required)
+
+Every GitHub comment MUST begin with the role banner and end with a machine-readable trailer:
+
+- Architect → `🧠 **ARCHI**`
+- Engineer  → `🔧 **ENGIN**`
+- Reviewer  → `🔎 **REV**`
+
+Trailer (last line, for tooling/provenance):
+`<!-- agent: architect|engineer|reviewer -->`
+
+Example:
+
+```text
+🧠 **ARCHI** — Plan for #21 …
+<!-- agent: architect -->
+```
+
 ## Git Conventions
 
 - **Branches:** `feat/<task-slug>`, `fix/<task-slug>`. Never commit directly to `main`.
