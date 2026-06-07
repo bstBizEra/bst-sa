@@ -201,3 +201,13 @@ First place to expect pressure: a learning that hits ≥3 clean applications but
   - The **promotion-vs-amend changelog flag** (Reviewer plan-review nit #2) — explicitly deferred to a follow-up PR per my response on PR #32. If a future consolidation lesson contradicts an existing AGENTS.md rule rather than adding a new one, the changelog must flag the amendment explicitly — that logic is not yet in `consolidate_memory`.
   - **Real-world testing of `mark_consolidation_merged`/`_dropped`** — no post-merge hook calls them yet; the helpers exist for callers (humans, future hooks) to invoke. The tests exercise the state transitions in-memory but not the actual GitHub-merge → call-helper path.
   - **First real exercise of the consolidate trigger.** `memory.md` is currently ~175 lines (this retro adds ~30 more) — well under the 400-line threshold. Merge count since "last consolidation" is presumably 0 in any state file the operator creates. The Consolidate stage exists but hasn't fired in anger; first fire will be the proof.
+
+## Promotion: "One pane per task" → AGENTS.md (2026-06-07)
+
+Promoted to `AGENTS.md` Hard Rules under **§ Rule Promotion Trigger (b)** ("a failure it prevents has recurred ≥2 times"). The rule: *operator routes each task to exactly one pane; parallel drafts require explicit cross-pane handshake declaring which output is canonical before either pane starts work.*
+
+Provenance — 2 occurrences:
+1. **L0 spec G5 drafting** — operator routed "Draft G5" to multiple panes; agents/1 and agents/3 both drafted; agents/2 watcher coordination ping caught the role conflict mid-flight before duplicate output landed publicly. Source: `memory.md` L0 retro section.
+2. **#31 rrr + state-staleness episode** — agents/3 and agents/2 both drafted #31 retros in parallel under independent routing (PR #33 + PR #34); #34 was closed as superseded. ARCHI's duplicate-resolution plan posted 18 min after the situation was already resolved (state-staleness adjunct). Source: `memory.md` #31 rrr above + [PR #34 close comment](https://github.com/BizEraERP/bst-sa/pull/34#issuecomment-4641900112).
+
+The rule's escape-hatch clause preserves legitimate parallel-draft patterns (second-opinion review, backup) by requiring the cross-pane handshake — closing the failure mode without blocking the legitimate use case.

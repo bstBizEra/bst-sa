@@ -1,0 +1,69 @@
+"""Tests for the 'One pane per task' AGENTS.md rule promotion (issue #31)."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+AGENTS_MD = REPO_ROOT / "AGENTS.md"
+MEMORY_MD = REPO_ROOT / "memory.md"
+
+
+def test_rule_present_in_agents_md() -> None:
+    """The rule heading + body is present in AGENTS.md (plan AC #1)."""
+    content = AGENTS_MD.read_text()
+    assert "One pane per task" in content, "rule heading missing"
+    assert "Operator routes each task to exactly one pane" in content, (
+        "rule body missing"
+    )
+    assert "explicit cross-pane handshake" in content, (
+        "escape-hatch clause missing"
+    )
+
+
+def test_provenance_cited_correctly() -> None:
+    """Provenance line cites Trigger (b) + both occurrences (plan AC #2)."""
+    content = AGENTS_MD.read_text()
+    # Find the rule block — start at the heading, end at the next "- " at column 0
+    start = content.find("One pane per task")
+    assert start >= 0
+    # Take enough trailing context to capture the italic provenance line
+    block = content[start : start + 800]
+    assert "Trigger (b)" in block, "Trigger (b) citation missing in rule block"
+    assert "L0 G5" in block, "first occurrence (L0 G5) citation missing"
+    assert "#31" in block, "second occurrence (#31) citation missing"
+
+
+def test_memory_md_promotion_note_present() -> None:
+    """memory.md has a short promotion entry citing this rule (plan AC #4)."""
+    content = MEMORY_MD.read_text()
+    assert "One pane per task" in content, (
+        "memory.md missing promotion entry for the rule"
+    )
+    assert "Trigger (b)" in content, (
+        "memory.md promotion entry missing Trigger (b) citation"
+    )
+
+
+def test_no_unrelated_modifications() -> None:
+    """Diff vs origin/main touches only AGENTS.md + memory.md + this test (plan AC #3).
+
+    Skips when origin/main is unavailable (e.g., shallow CI checkout); the
+    PR-review surface verifies the same property manually in that case.
+    """
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {"AGENTS.md", "memory.md", "tests/test_one_pane_rule.py"}
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
