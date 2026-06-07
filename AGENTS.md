@@ -74,6 +74,13 @@ Example:
 <!-- agent: architect -->
 ```
 
+> ⚠️ **Labels, not authorization.** The banner and `<!-- agent: … -->` trailer are
+> self-asserted text under the shared `BizEraERP` identity — any agent can type any
+> banner. Use them only for human readability and `grep`-based provenance. NEVER gate
+> a decision on them, and tooling MUST NOT treat the trailer as proof of authorship.
+> Trustworthy authorship comes only from a structural actor field (the
+> `bst-sa-agent[bot]` identity split), not from body text.
+
 ## Git Conventions
 
 - **Branches:** `feat/<task-slug>`, `fix/<task-slug>`. Never commit directly to `main`.
