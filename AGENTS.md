@@ -63,9 +63,10 @@ Every GitHub comment MUST begin with the role banner and end with a machine-read
 - Architect → `🧠 **ARCHI**`
 - Engineer  → `🔧 **ENGIN**`
 - Reviewer  → `🔎 **REV**`
+- Watcher   → `👁 **WATCH**`
 
 Trailer (last line, for tooling/provenance):
-`<!-- agent: architect|engineer|reviewer -->`
+`<!-- agent: architect|engineer|reviewer|watcher -->`
 
 Example:
 
