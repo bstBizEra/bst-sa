@@ -145,6 +145,9 @@ class SpentNonceLog:
     def record(self, nonce: str) -> None:
         self._spent.add(nonce)
 
+    def all_nonces(self) -> frozenset[str]:
+        return frozenset(self._spent)
+
 
 # --- Lease tracker protocol and null implementation (G6) ---
 

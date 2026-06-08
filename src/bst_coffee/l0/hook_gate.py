@@ -32,7 +32,6 @@ extraction (e.g. gh_pr_create → repo) is a follow-up (M0-G1 note).
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import sys
@@ -92,7 +91,7 @@ def _load_nonce_log() -> SpentNonceLog:
 
 def _save_nonce_log(log: SpentNonceLog) -> None:
     path = _nonce_log_path()
-    spent = list(log._spent)
+    spent = list(log.all_nonces())
     tmp = path.with_suffix(".tmp")
     try:
         tmp.write_text(json.dumps(spent))

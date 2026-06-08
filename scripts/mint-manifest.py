@@ -91,6 +91,10 @@ def main() -> None:
     p.add_argument("--out", type=Path, default=Path("manifest.json"), metavar="PATH")
     args = p.parse_args()
 
+    if args.gen_key and not args.key_out:
+        print("error: --gen-key requires --key-out to save the private key", file=sys.stderr)
+        sys.exit(1)
+
     key = _load_or_gen_key(gen=args.gen_key, key_in=args.key_in)
 
     if args.gen_key and args.key_out:
