@@ -1,0 +1,44 @@
+"""Tests for the ROLE (agent-N) banner extension in AGENTS.md § Comment signatures."""
+
+from __future__ import annotations
+
+import pathlib
+import subprocess
+
+import pytest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+AGENTS = REPO_ROOT / "AGENTS.md"
+
+
+def test_banner_extension_present() -> None:
+    """The (agent-N) suffix form is documented in AGENTS.md."""
+    assert "(agent-N)" in AGENTS.read_text()
+
+
+def test_comment_signatures_section_present() -> None:
+    """The § Comment signatures section header is present."""
+    assert "## Comment signatures" in AGENTS.read_text()
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs origin/main touches only AGENTS.md + this test.
+
+    Skips when origin/main is unavailable or when this PR's expected files
+    aren't in the diff (e.g., this branch is doing other work).
+    """
+    result = subprocess.run(
+        ["git", "diff", "origin/main", "--name-only"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {"AGENTS.md", "tests/test_banner_extension.py"}
+    if not files & expected:
+        pytest.skip("not on the banner-ext branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"

@@ -62,10 +62,12 @@ Promote **only during `rrr`**, in a docs PR, **citing the trigger + provenance**
 
 Every GitHub comment MUST begin with the role banner and end with a machine-readable trailer:
 
-- Architect → `🧠 **ARCHI**`
-- Engineer  → `🔧 **ENGIN**`
-- Reviewer  → `🔎 **REV**`
-- Watcher   → `👁 **WATCH**`
+- Architect → `🧠 **ARCHI**` / `🧠 **ARCHI (agent-N)**`
+- Engineer  → `🔧 **ENGIN**` / `🔧 **ENGIN (agent-N)**`
+- Reviewer  → `🔎 **REV**` / `🔎 **REV (agent-N)**`
+- Watcher   → `👁 **WATCH**` / `👁 **WATCH (agent-N)**`
+
+Append `(agent-N)` when the specific pane matters for routing or conflict-of-interest disclosure.
 
 Trailer (last line, for tooling/provenance):
 `<!-- agent: architect|engineer|reviewer|watcher -->`
@@ -73,7 +75,7 @@ Trailer (last line, for tooling/provenance):
 Example:
 
 ```text
-🧠 **ARCHI** — Plan for #21 …
+🧠 **ARCHI (agent-1)** — Plan for #21 …
 <!-- agent: architect -->
 ```
 
