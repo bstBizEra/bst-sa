@@ -1,0 +1,142 @@
+"""PreToolUse hook gate — invoked by scripts/bst-pre-tool-use.sh.
+
+Reads Claude Code PreToolUse JSON from stdin, maps the tool call to a
+(capability, target) pair, consults the ToolShim, and exits 0 (ALLOW) or
+1 (block).
+
+Capability mapping
+------------------
+Claude Code tools map to the shim's semantic capability grammar:
+
+  Edit, Write, NotebookEdit  →  "file_write",  tool_input["file_path"]
+  Bash                       →  "bash_exec",   tool_input["command"]
+  <other>                    →  tool_name.lower(), json(tool_input)
+
+Read-only tools (Read, Glob, Grep, LS, WebSearch, WebFetch, TodoRead,
+NotebookRead) pass through without consulting the shim.
+
+Nonce persistence
+-----------------
+The shim's SpentNonceLog is in-memory; the hook spawns a fresh process per
+call.  To maintain replay protection across calls in the same Claude Code
+session, spent nonces are persisted to BST_NONCE_LOG_PATH (default:
+/tmp/bst-nonce-{PPID}.json).  The file is created on first ALLOW and read
+on every subsequent invocation.
+
+Mapping gap
+-----------
+Bash command strings are used verbatim as the target.  Operators must grant
+exact commands (e.g. ``bash_exec: ["git status"]``).  Semantic Bash intent
+extraction (e.g. gh_pr_create → repo) is a follow-up (M0-G1 note).
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import sys
+from pathlib import Path
+
+from bst_coffee.l0.shim import SpentNonceLog, ToolShim, Verdict
+
+# Tools whose calls are read-only — always pass through.
+_PASSTHROUGH_TOOLS = frozenset({
+    "Read",
+    "Glob",
+    "Grep",
+    "LS",
+    "WebSearch",
+    "WebFetch",
+    "TodoRead",
+    "NotebookRead",
+    "TodoWrite",  # metadata only, no file mutation
+})
+
+
+def _extract(tool_name: str, tool_input: dict) -> tuple[str, str]:
+    """Map a Claude Code tool call to (capability, target) for the shim."""
+    if tool_name in ("Edit", "Write", "NotebookEdit"):
+        return "file_write", str(tool_input.get("file_path", ""))
+    if tool_name == "Bash":
+        return "bash_exec", str(tool_input.get("command", ""))
+    return tool_name.lower(), json.dumps(tool_input, sort_keys=True)
+
+
+# ---------------------------------------------------------------------------
+# File-backed nonce log (persists across per-call hook processes)
+# ---------------------------------------------------------------------------
+
+
+def _nonce_log_path() -> Path:
+    env_path = os.environ.get("BST_NONCE_LOG_PATH")
+    if env_path:
+        return Path(env_path)
+    ppid = os.getppid()
+    return Path(f"/tmp/bst-nonce-{ppid}.json")
+
+
+def _load_nonce_log() -> SpentNonceLog:
+    path = _nonce_log_path()
+    log = SpentNonceLog()
+    if path.exists():
+        try:
+            spent = json.loads(path.read_text())
+            if isinstance(spent, list):
+                for nonce in spent:
+                    log.record(nonce)
+        except (json.JSONDecodeError, OSError):
+            pass
+    return log
+
+
+def _save_nonce_log(log: SpentNonceLog) -> None:
+    path = _nonce_log_path()
+    spent = list(log._spent)
+    tmp = path.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(spent))
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
+
+def main() -> int:
+    raw = sys.stdin.read()
+    try:
+        payload = json.loads(raw)
+    except (json.JSONDecodeError, ValueError) as exc:
+        print(f"bst-hook: invalid JSON from stdin: {exc}", file=sys.stderr)
+        return 1  # fail-closed
+
+    tool_name: str = payload.get("tool_name", "")
+    tool_input: dict = payload.get("tool_input", {})
+
+    if tool_name in _PASSTHROUGH_TOOLS:
+        return 0
+
+    capability, target = _extract(tool_name, tool_input)
+    nonce_log = _load_nonce_log()
+
+    shim = ToolShim.from_env(nonce_log=nonce_log)
+    result = shim.check_call(tool=capability, target=target)
+
+    if result.verdict is Verdict.ALLOW:
+        _save_nonce_log(nonce_log)
+        return 0
+
+    reason = result.reason or result.trigger_clause or result.verdict.name
+    print(
+        f"bst-hook: {result.verdict.name} — {capability} on {target!r} [{reason}]",
+        file=sys.stderr,
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
