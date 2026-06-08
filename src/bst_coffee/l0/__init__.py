@@ -4,20 +4,25 @@ The L0 layer is the keystone primitive of mission-bounded execution:
 
 - ``ToolShim`` (G1, PR #46) — chokepoint validating every mutation tool call
   against an operator-signed mission manifest before executing.
-- ``HaltController`` (G3, this PR) — process-level enforcement of
+- ``HaltController`` (G3, PR #52) — process-level enforcement of
   ``HALT_HARD`` / ``HALT_SOFT`` shim verdicts. Tests use the recording
   variant so a halt path doesn't terminate the test process itself.
 - ``SinkClient`` (G5, PR #47) — agent-side HTTP client for the operator-side
   append-only audit log. Satisfies the ``SinkProtocol`` from ``shim`` so
   callers can wire the concrete client into ``ToolShim`` directly.
 - ``start_servers`` (G5, PR #47) — operator-side server bring-up.
+- ``LeaseTracker`` (G6, issue #51) — per-call authorization token lifecycle;
+  mints a ``ToolLease`` ULID on every ALLOW verdict, tracks it through
+  completion / consumption, and reaps overrun leases via ``RuntimeMonitor``.
+- ``RuntimeMonitor`` (G6, issue #51) — background supervisor: revoke polling,
+  sink health probing, lease reaping, watchdog heartbeat, chain-head signing.
 
-Spec: issue #26 comments. Issues: #44 (G1), #45 (G5), #49 (G3).
+Spec: issue #26 comments. Issues: #44 (G1), #45 (G5), #49 (G3), #51 (G6).
 """
 
 # G1: chokepoint + verdicts + manifest.
 from bst_coffee.l0.shim import (
-    LeaseTracker,
+    LeaseTrackerProtocol,
     ManifestError,
     MissionManifest,
     ShimResult,
@@ -51,9 +56,18 @@ from bst_coffee.l0.sink_server import (
     verify_chain,
 )
 
+# G6: per-call lease lifecycle + runtime monitor.
+from bst_coffee.l0.lease import (
+    LeaseIssuanceError,
+    LeaseTracker,
+    LeaseWindow,
+    ToolLease,
+)
+from bst_coffee.l0.monitor import RuntimeMonitor
+
 __all__ = [
     # G1
-    "LeaseTracker",
+    "LeaseTrackerProtocol",
     "ManifestError",
     "MissionManifest",
     "ShimResult",
@@ -77,4 +91,10 @@ __all__ = [
     "hmac_seed",
     "start_servers",
     "verify_chain",
+    # G6
+    "LeaseIssuanceError",
+    "LeaseTracker",
+    "LeaseWindow",
+    "ToolLease",
+    "RuntimeMonitor",
 ]

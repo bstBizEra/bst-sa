@@ -422,11 +422,20 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # G1 original deliverables
         "pyproject.toml",
         "uv.lock",
         "src/bst_coffee/l0/__init__.py",
         "src/bst_coffee/l0/shim.py",
         "tests/test_l0_shim.py",
+        # G6 extensions (shim extended; scope guard updated cumulatively)
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_halt.py",
     }
     if not files & expected:
         pytest.skip(

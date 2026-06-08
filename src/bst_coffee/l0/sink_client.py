@@ -33,7 +33,7 @@ from typing import Any
 # Event types that route to the halt stream rather than the general audit
 # stream. The shim's ``_log_call`` emits these for HALT_SOFT / HALT_HARD
 # verdicts.
-_HALT_EVENT_TYPES: set[str] = {"halt_soft", "halt_hard", "halt_event"}
+_HALT_EVENT_TYPES: set[str] = {"halt_soft", "halt_hard", "halt_event", "chain_head_signed"}
 
 
 class SinkUnavailableError(Exception):
@@ -107,6 +107,29 @@ class SinkClient:
             self.log_halt(event)
         else:
             self.log_audit(event)
+
+    def probe_health(self) -> bool:
+        """Probe ``GET /health`` on the write port.
+
+        Returns ``True`` iff the server responds with HTTP 200. Returns
+        ``False`` on any non-200 or connection-level failure (does not raise).
+        Used by RuntimeMonitor for responsibility 3 (sink health probe).
+        """
+        req = urllib.request.Request(
+            url=self._base_url + "/health",
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                return resp.status == 200
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            socket.timeout,
+            ConnectionError,
+            TimeoutError,
+        ):
+            return False
 
     def _post(self, route: str, event: dict[str, Any]) -> bool:
         payload = dict(event)

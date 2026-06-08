@@ -229,8 +229,12 @@ def make_write_handler(
             self._send_status(405, {"error": "method_not_allowed"})
 
         def do_GET(self) -> None:  # noqa: N802
-            # Write port: reads not served here. Surface separation per
-            # criterion 7.
+            # /health is the only GET allowed on the write port — used by
+            # RuntimeMonitor (G6.B responsibility 3) to probe sink liveness.
+            # All other GETs are rejected; reads go to the read port.
+            if self.path.rstrip("/") == "/health":
+                self._send_status(200, {"status": "ok"})
+                return
             self._send_status(405, {"error": "method_not_allowed"})
 
         def do_POST(self) -> None:  # noqa: N802
