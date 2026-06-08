@@ -308,6 +308,12 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_sink_wiring.py",
         # CI config (fail-closed fix)
         ".github/workflows/ci.yml",
+        # M0-G1 extensions (scope guard updated cumulatively)
+        "scripts/mint-manifest.py",
+        "scripts/bst-pre-tool-use.sh",
+        "src/bst_coffee/l0/hook_gate.py",
+        ".claude/settings.json",
+        "tests/test_l0_hook_gate.py",
     }
     if not files & expected:
         pytest.skip(
