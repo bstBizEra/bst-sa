@@ -35,7 +35,9 @@ clause that made the call:
 - ``G2-R2-#4``  — manifest expired
 - ``G2-R2-#5``  — nonce replay
 - ``G2-R2-#10`` — ambiguous target normalization
+- ``G2-R2-#13`` — lease overrun (active lease past 2× window / 5-min cap)
 - ``G3-N1``     — future-dated manifest (clock integrity)
+- ``G6-N1``     — lease issuance failed (crash boundary 1↔2)
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from bst_coffee.l0.lease import LeaseIssuanceError, ToolLease
 from bst_coffee.l0.halt import (
     DEFAULT_DRAIN_SECS,
     HaltControllerProtocol,
@@ -87,11 +90,17 @@ class ShimResult:
 
     ``trigger_clause`` is the spec-clause identifier that caused a halt
     (e.g. ``"G2-R2-#1"``). ``None`` for ALLOW / DENY.
+
+    ``lease_id`` is the ULID of the ToolLease issued on ALLOW (G6.A). ``None``
+    when no lease tracker is active (``_NullLeaseTracker`` path) or for any
+    non-ALLOW verdict. Callers that need to call ``complete()`` / ``consume()``
+    on the tracker use this value.
     """
 
     verdict: Verdict
     reason: str
     trigger_clause: str | None = None
+    lease_id: str | None = None
 
 
 # --- Sink protocol ---
@@ -137,25 +146,73 @@ class SpentNonceLog:
         self._spent.add(nonce)
 
 
-# --- Lease tracker stub (G6 placeholder) ---
+# --- Lease tracker protocol and null implementation (G6) ---
 
 
 @runtime_checkable
-class LeaseTracker(Protocol):
-    """G6 tool-lease lifecycle. Not implemented in G1.
+class LeaseTrackerProtocol(Protocol):
+    """G6 tool-lease lifecycle protocol.
 
-    The shim accepts ``None`` as the "no lease tracking yet" disposition
-    via ``_NullLeaseTracker``. Real G6 lands in a later issue.
+    The shim uses structural typing (Protocol) so tests can pass any object
+    that satisfies this shape without inheriting from a base class.
+    ``_NullLeaseTracker`` is the default when no tracker is supplied.
     """
 
-    def is_lease_valid(self, *args: Any, **kwargs: Any) -> bool: ...
+    def issue(
+        self,
+        *,
+        capability: str,
+        target: str,
+        manifest_hash: str,
+        nonce: str,
+    ) -> "ToolLease | None": ...
+
+    def complete(self, lease_id: str) -> None: ...
+
+    def consume(self, lease_id: str) -> None: ...
+
+    def reap_expired(self, now: float) -> "list[ToolLease]": ...
+
+    def get_active(self) -> "list[ToolLease]": ...
+
+    def get_overrun(
+        self, capability: str, target: str, now: float
+    ) -> "ToolLease | None": ...
 
 
 class _NullLeaseTracker:
-    """No-op lease tracker: G6 is not enforced yet."""
+    """No-op lease tracker — used when G6 enforcement is not active.
 
-    def is_lease_valid(self, *args: Any, **kwargs: Any) -> bool:
-        return True
+    ``issue()`` returns ``None`` so the shim sets ``ShimResult.lease_id=None``
+    on ALLOW. All other methods are silent no-ops.
+    """
+
+    def issue(
+        self,
+        *,
+        capability: str,
+        target: str,
+        manifest_hash: str,
+        nonce: str,
+    ) -> None:
+        return None
+
+    def complete(self, lease_id: str) -> None:
+        return None
+
+    def consume(self, lease_id: str) -> None:
+        return None
+
+    def reap_expired(self, now: float) -> list:
+        return []
+
+    def get_active(self) -> list:
+        return []
+
+    def get_overrun(
+        self, capability: str, target: str, now: float
+    ) -> None:
+        return None
 
 
 # --- Mission manifest ---
@@ -403,7 +460,7 @@ class ToolShim:
         manifest: MissionManifest | None = None,
         nonce_log: SpentNonceLog | None = None,
         sink: SinkClient | None = None,
-        lease_tracker: LeaseTracker | None = None,
+        lease_tracker: LeaseTrackerProtocol | None = None,
         clock: Callable[[], float] = time.time,
         load_error_result: ShimResult | None = None,
         halt_controller: HaltControllerProtocol | None = None,
@@ -444,7 +501,7 @@ class ToolShim:
         env: dict[str, str] | None = None,
         sink: SinkClient | None = None,
         nonce_log: SpentNonceLog | None = None,
-        lease_tracker: LeaseTracker | None = None,
+        lease_tracker: LeaseTrackerProtocol | None = None,
         clock: Callable[[], float] = time.time,
         halt_controller: HaltControllerProtocol | None = None,
         drain_secs: float = DEFAULT_DRAIN_SECS,
@@ -650,12 +707,49 @@ class ToolShim:
         normalized = _normalize_target(target)
         for pattern in granted_targets:
             if _normalize_target(pattern) == normalized:
-                # ALLOW: record nonce so the same manifest can't be replayed
-                # for a second call within the session.
+                # G2-R2-#13: check for an overrun lease before issuing a new one.
+                # An active lease past 2× its window means the prior wrapper
+                # crashed — the agent is in an unsafe state.
+                overrun = self._lease_tracker.get_overrun(tool, normalized, now)
+                if overrun is not None:
+                    result = ShimResult(
+                        verdict=Verdict.HALT_HARD,
+                        reason="lease_overrun",
+                        trigger_clause="G2-R2-#13",
+                    )
+                    self._log_call(tool=tool, target=target, result=result)
+                    self._halt_controller.halt_hard(self._drain_secs)
+                    return result
+
+                # G6.A: issue a per-call lease (crash boundary 1↔2).
+                lease_id: str | None = None
+                try:
+                    lease = self._lease_tracker.issue(
+                        capability=tool,
+                        target=normalized,
+                        manifest_hash=m.manifest_hash,
+                        nonce=m.nonce,
+                    )
+                    if lease is not None:
+                        lease_id = lease.lease_id
+                except LeaseIssuanceError:
+                    result = ShimResult(
+                        verdict=Verdict.HALT_SOFT,
+                        reason="lease_issuance_failed",
+                        trigger_clause="G6-N1",
+                    )
+                    self._soft_halt_result = result
+                    self._log_call(tool=tool, target=target, result=result)
+                    self._halt_controller.halt_soft()
+                    return result
+
+                # ALLOW: record nonce only after successful lease issuance so a
+                # failed issuance (HALT_SOFT above) does not consume the nonce.
                 self._nonce_log.record(m.nonce)
                 result = ShimResult(
                     verdict=Verdict.ALLOW,
                     reason="capability_match",
+                    lease_id=lease_id,
                 )
                 self._log_call(
                     tool=tool,
@@ -672,6 +766,41 @@ class ToolShim:
         )
         self._log_call(tool=tool, target=target, result=result)
         return result
+
+    def force_halt_hard(self, reason: str) -> None:
+        """Force a hard halt from outside a check_call context (used by RuntimeMonitor).
+
+        Safe to call from a background thread. Logs a ``halt_hard`` sink event
+        and delegates to the configured halt controller.
+        """
+        self._sink.record_event({
+            "event_type": "halt_hard",
+            "reason": reason,
+            "trigger_clause": "G6.B",
+            "ts": self._clock(),
+        })
+        self._halt_controller.halt_hard(self._drain_secs)
+
+    def force_halt_soft(self, reason: str) -> None:
+        """Force a soft halt from outside a check_call context (used by RuntimeMonitor).
+
+        Sets the sticky soft-halt flag so subsequent check_call calls return
+        HALT_SOFT. The attribute assignment is atomic in CPython (GIL-safe).
+        Logs a ``halt_soft`` sink event and calls halt_soft on the controller.
+        """
+        result = ShimResult(
+            verdict=Verdict.HALT_SOFT,
+            reason=reason,
+            trigger_clause="G6.B",
+        )
+        self._soft_halt_result = result
+        self._sink.record_event({
+            "event_type": "halt_soft",
+            "reason": reason,
+            "trigger_clause": "G6.B",
+            "ts": self._clock(),
+        })
+        self._halt_controller.halt_soft()
 
     def _log_call(
         self,

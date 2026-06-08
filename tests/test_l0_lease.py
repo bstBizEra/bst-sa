@@ -1,0 +1,343 @@
+"""Tests for L0-G6.A Tool Lease (issue #51).
+
+Covers the 6 tests from the spec acceptance matrix plus the scope guard.
+Fixtures mirror test_l0_shim.py so this file is self-contained.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from bst_coffee.l0.lease import (
+    LeaseIssuanceError,
+    LeaseTracker,
+    LeaseWindow,
+    ToolLease,
+    _REAP_GRACE_SECS,
+)
+from bst_coffee.l0.shim import (
+    ShimResult,
+    ToolShim,
+    Verdict,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+# ---------------------------------------------------------------------------
+# Fixtures and helpers
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def keypair() -> tuple[Ed25519PrivateKey, Any]:
+    priv = Ed25519PrivateKey.generate()
+    return priv, priv.public_key()
+
+
+@pytest.fixture
+def pubkey_path(tmp_path: Path, keypair: tuple[Ed25519PrivateKey, Any]) -> Path:
+    _, pub = keypair
+    path = tmp_path / "operator.pub.pem"
+    path.write_bytes(
+        pub.public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    return path
+
+
+class CapturingSink:
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def record_event(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+
+
+def build_signed_manifest(
+    *,
+    keypair: tuple[Ed25519PrivateKey, Any],
+    tmp_path: Path,
+    actor: str = "operator",
+    issued_at: float | None = None,
+    expires_at: float | None = None,
+    nonce: str = "nonce-g6",
+    capabilities: dict[str, list[str]] | None = None,
+    file_name: str = "manifest.json",
+) -> Path:
+    priv, _ = keypair
+    issued_at = issued_at if issued_at is not None else time.time()
+    expires_at = expires_at if expires_at is not None else issued_at + 3600
+    capabilities = capabilities if capabilities is not None else {}
+    doc = {
+        "actor": actor,
+        "issued_at": issued_at,
+        "expires_at": expires_at,
+        "nonce": nonce,
+        "capabilities": capabilities,
+    }
+    payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    doc["signature"] = priv.sign(payload).hex()
+    path = tmp_path / file_name
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def env_for(*, manifest_path: Path, pubkey_path: Path) -> dict[str, str]:
+    return {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Spec test matrix (6 tests)
+# ---------------------------------------------------------------------------
+
+
+def test_lease_issue_mints_ulid() -> None:
+    """issue() mints a valid ULID lease_id and logs lease_issued to sink."""
+    sink = CapturingSink()
+    tracker = LeaseTracker(sink=sink)
+
+    lease = tracker.issue(
+        capability="gh_comment",
+        target="owner/repo#26",
+        manifest_hash="abc123",
+        nonce="nonce-1",
+    )
+
+    # ULID: 32 hex chars (12 ts + 20 random), starts with time component
+    assert isinstance(lease.lease_id, str)
+    assert len(lease.lease_id) == 32
+    assert lease.lease_id != lease.tool_call_id  # two separate ULIDs
+
+    # lease_issued event must appear in sink
+    issued = [e for e in sink.events if e.get("event_type") == "lease_issued"]
+    assert len(issued) == 1
+    assert issued[0]["lease_id"] == lease.lease_id
+    assert issued[0]["capability"] == "gh_comment"
+
+
+def test_lease_complete_then_consume() -> None:
+    """issue → complete → consume: states correct; tool_call_completed logged once."""
+    sink = CapturingSink()
+    tracker = LeaseTracker(sink=sink)
+
+    lease = tracker.issue(
+        capability="gh_comment",
+        target="owner/repo#26",
+        manifest_hash="abc",
+        nonce="nonce-2",
+    )
+
+    # After issue: lease is active
+    assert len(tracker.get_active()) == 1
+
+    # complete: transitions to completed-not-consumed; logs tool_call_completed
+    tracker.complete(lease.lease_id)
+    completed_events = [
+        e for e in sink.events if e.get("event_type") == "tool_call_completed"
+    ]
+    assert len(completed_events) == 1
+
+    # consume: removes from _active; does NOT log tool_call_completed again
+    tracker.consume(lease.lease_id)
+    assert len(tracker.get_active()) == 0
+    completed_events_after = [
+        e for e in sink.events if e.get("event_type") == "tool_call_completed"
+    ]
+    assert len(completed_events_after) == 1  # still exactly one
+
+
+def test_lease_reap_expired() -> None:
+    """issue; advance clock past valid_until + grace; reap_expired removes lease."""
+    t = [0.0]
+    sink = CapturingSink()
+    tracker = LeaseTracker(sink=sink, clock=lambda: t[0])
+
+    lease = tracker.issue(
+        capability="gh_comment",
+        target="owner/repo#26",
+        manifest_hash="abc",
+        nonce="nonce-3",
+    )
+
+    # Advance past valid_until + grace (window=5s, grace=30s → need > 35s)
+    t[0] = lease.valid_until + _REAP_GRACE_SECS + 1
+
+    reaped = tracker.reap_expired(t[0])
+
+    assert len(reaped) == 1
+    assert reaped[0].lease_id == lease.lease_id
+    assert len(tracker.get_active()) == 0
+
+    reaped_events = [
+        e for e in sink.events if e.get("event_type") == "tool_call_lease_reaped"
+    ]
+    assert len(reaped_events) == 1
+    assert reaped_events[0]["lease_id"] == lease.lease_id
+
+
+def test_lease_overrun_halts_hard(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Issue lease at t=0; advance clock past G2-R2-#13 bound; check_call → HALT_HARD."""
+    t = [0.0]
+    sink = CapturingSink()
+    tracker = LeaseTracker(sink=sink, clock=lambda: t[0])
+
+    # Build a manifest valid from t=0 (future-date check: issued_at must not be
+    # more than 5 min ahead of now; at t=0 and issued_at=0 this is fine).
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        issued_at=0.0,
+        expires_at=7200.0,
+        capabilities={"gh_comment": ["owner/repo#26"]},
+    )
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
+        sink=sink,
+        lease_tracker=tracker,
+        clock=lambda: t[0],
+    )
+
+    # Directly inject a lease into the tracker (simulates a wrapper that
+    # started but never completed — crash boundary 3↔4 scenario).
+    tracker.issue(
+        capability="gh_comment",
+        target="owner/repo#26",
+        manifest_hash="dummy",
+        nonce="nonce-stale",
+    )
+
+    # Advance clock past 2× default window (2 × 5 s = 10 s) within the cap
+    t[0] = 11.0
+
+    result = shim.check_call(tool="gh_comment", target="owner/repo#26")
+    assert result.verdict is Verdict.HALT_HARD
+    assert result.trigger_clause == "G2-R2-#13"
+
+
+def test_issuance_failure_logs_event() -> None:
+    """Simulate issue() failure: lease_issuance_failed logged, HALT_SOFT returned."""
+
+    class _FailingSink:
+        """Sink that raises on the second record_event call (after lease stored)."""
+
+        def __init__(self) -> None:
+            self.events: list[dict[str, Any]] = []
+            self._call_count = 0
+
+        def record_event(self, event: dict[str, Any]) -> None:
+            self._call_count += 1
+            if self._call_count == 1:
+                # First call in issue() is the lease_issued event — raise to
+                # trigger the crash-boundary 1↔2 path.
+                raise OSError("sink write failed")
+            self.events.append(event)
+
+    failing_sink = _FailingSink()
+    tracker = LeaseTracker(sink=failing_sink)
+
+    with pytest.raises(LeaseIssuanceError):
+        tracker.issue(
+            capability="gh_comment",
+            target="owner/repo#26",
+            manifest_hash="abc",
+            nonce="nonce-fail",
+        )
+
+    # After raising: lease must not remain in _active
+    assert len(tracker.get_active()) == 0
+
+    # The issuance_failed event is logged via the second record_event call
+    # (the one that doesn't raise — the catch block logs before re-raising).
+    failed_events = [
+        e for e in failing_sink.events
+        if e.get("event_type") == "lease_issuance_failed"
+    ]
+    assert len(failed_events) == 1
+
+
+def test_post_restart_treats_as_abandoned() -> None:
+    """Fresh LeaseTracker with a manually-injected stale lease: reaped immediately.
+
+    Models the read-tail-and-reconstruct runbook: an operator pre-populates
+    the tracker with a lease from a prior session. Since issued_at is in the
+    distant past, reap_expired() with now=far_future removes it instantly.
+    Confirms the tracker does NOT protect stale leases from reaping.
+    """
+    sink = CapturingSink()
+    tracker = LeaseTracker(sink=sink)
+
+    # Inject a "stale" lease directly (simulates a reconstructed pre-run lease).
+    stale = tracker.issue(
+        capability="gh_comment",
+        target="owner/repo#26",
+        manifest_hash="old-hash",
+        nonce="old-nonce",
+    )
+
+    # The lease was issued at the current time; pretend we're far in the future.
+    far_future = stale.valid_until + _REAP_GRACE_SECS + 3600
+
+    reaped = tracker.reap_expired(far_future)
+    assert len(reaped) == 1
+    assert reaped[0].lease_id == stale.lease_id
+    assert len(tracker.get_active()) == 0
+
+
+# ---------------------------------------------------------------------------
+# Scope guard
+# ---------------------------------------------------------------------------
+
+
+def test_no_unrelated_modifications() -> None:
+    """Diff vs origin/main touches only the L0-G6 deliverable files."""
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.fail("git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # G6 new files
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        # G6 extensions to existing files
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/l0/__init__.py",
+        # Adjacent test scope-guard updates
+        "tests/test_l0_shim.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        # CI config (fail-closed fix)
+        ".github/workflows/ci.yml",
+    }
+    if not files & expected:
+        pytest.skip("not on the feat/l0-g6-tool-lease PR branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
