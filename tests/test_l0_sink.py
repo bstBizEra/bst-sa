@@ -1,0 +1,311 @@
+"""Tests for L0-G5 Audit Sink (issue #45).
+
+Server bring-up uses ephemeral ports bound to ``127.0.0.1`` only.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import subprocess
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable, Iterator
+from unittest.mock import patch
+
+import pytest
+
+from bst_coffee.l0.sink_client import SinkClient, SinkUnavailableError
+from bst_coffee.l0.sink_server import (
+    LogState,
+    SinkServerHandles,
+    canonical_entry_json,
+    compute_entry_hmac,
+    hmac_seed,
+    start_servers,
+    verify_chain,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+WRITE_TOKEN = "write-token-abc"
+READ_TOKEN = "read-token-xyz"
+HMAC_SECRET = b"shared-secret-bytes"
+
+
+# --- Fixtures ---
+
+
+def _free_port() -> int:
+    """Ask the OS for a free port on localhost."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def log_path(tmp_path: Path) -> Path:
+    return tmp_path / "audit.log"
+
+
+@pytest.fixture
+def servers(log_path: Path) -> Iterator[SinkServerHandles]:
+    """Start a sink server pair on ephemeral ports; shutdown after test."""
+    handles = start_servers(
+        log_path=log_path,
+        secret=HMAC_SECRET,
+        write_token=WRITE_TOKEN,
+        read_token=READ_TOKEN,
+    )
+    try:
+        yield handles
+    finally:
+        handles.shutdown()
+
+
+@pytest.fixture
+def write_url(servers: SinkServerHandles) -> str:
+    return f"http://127.0.0.1:{servers.write_port}"
+
+
+@pytest.fixture
+def read_url(servers: SinkServerHandles) -> str:
+    return f"http://127.0.0.1:{servers.read_port}"
+
+
+@pytest.fixture
+def client(write_url: str) -> SinkClient:
+    return SinkClient(
+        base_url=write_url,
+        hmac_secret=WRITE_TOKEN,
+        agent_host_id="test-host",
+        agent_process_pid=4242,
+    )
+
+
+# --- Helpers ---
+
+
+def _post(
+    *,
+    url: str,
+    route: str,
+    body: dict[str, Any] | None,
+    token: str | None,
+    method: str = "POST",
+) -> tuple[int, dict[str, Any]]:
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = "HMAC " + token
+    data = json.dumps(body).encode("utf-8") if body is not None else b""
+    req = urllib.request.Request(
+        url=url + route, data=data, method=method, headers=headers
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            return resp.status, json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            payload = json.loads(e.read() or b"{}")
+        except json.JSONDecodeError:
+            payload = {}
+        return e.code, payload
+
+
+# --- Negative-test matrix (10 plan tests) ---
+
+
+def test_delete_rejected(write_url: str) -> None:
+    """Criterion 1 / matrix #1: DELETE on the write port → 405."""
+    status, _ = _post(
+        url=write_url, route="/log/halt", body=None, token=WRITE_TOKEN, method="DELETE"
+    )
+    assert status == 405
+
+
+def test_200_only_after_fsync(client: SinkClient, servers: SinkServerHandles) -> None:
+    """Criterion 2 / matrix #2: 200 returns only after os.fsync() succeeded."""
+    fsync_calls: list[int] = []
+
+    def tracking_fsync(fd: int) -> None:
+        fsync_calls.append(fd)
+
+    servers.state._fsync = tracking_fsync
+    ok = client.log_audit({"event_type": "tool_call_authorized", "tool": "test"})
+    assert ok is True
+    # fsync was called for this entry.
+    assert len(fsync_calls) == 1
+
+
+def test_503_on_fsync_failure(client: SinkClient, servers: SinkServerHandles) -> None:
+    """Criterion 2 / matrix #3: fsync raises → 503; client log_audit returns False."""
+
+    def failing_fsync(fd: int) -> None:
+        raise OSError("simulated fsync failure")
+
+    servers.state._fsync = failing_fsync
+    ok = client.log_audit({"event_type": "tool_call_authorized", "tool": "test"})
+    assert ok is False
+
+
+def test_hmac_chain_integrity(
+    client: SinkClient, servers: SinkServerHandles, log_path: Path
+) -> None:
+    """Criterion 3 / matrix #4: after N entries, verify_chain returns (True, None)."""
+    for i in range(10):
+        ok = client.log_audit({"event_type": "tool_call_authorized", "i": i})
+        assert ok is True
+    valid, idx = verify_chain(log_path=log_path, secret=HMAC_SECRET)
+    assert valid is True
+    assert idx is None
+    # Confirm there are actually 10 entries.
+    lines = [
+        line for line in log_path.read_text().splitlines() if line.strip()
+    ]
+    assert len(lines) == 10
+
+
+def test_chain_break_detected(
+    client: SinkClient, servers: SinkServerHandles, log_path: Path
+) -> None:
+    """Criterion 4 / matrix #5: tampering with entry 3 → verifier reports break at 3."""
+    for i in range(5):
+        client.log_audit({"event_type": "tool_call_authorized", "i": i})
+    # Corrupt entry index 3 (0-based): rewrite its payload but keep its stored hmac.
+    lines = log_path.read_text().splitlines()
+    entry = json.loads(lines[3])
+    entry.setdefault("payload", {})["tampered"] = True
+    lines[3] = json.dumps(entry)
+    log_path.write_text("\n".join(lines) + "\n")
+    valid, idx = verify_chain(log_path=log_path, secret=HMAC_SECRET)
+    assert valid is False
+    assert idx == 3
+
+
+def test_unavailable_returns_false() -> None:
+    """Criterion 5 / matrix #6: unreachable server → log_halt raises SinkUnavailableError."""
+    # Bind a port and immediately close it so the URL is guaranteed dead.
+    dead_port = _free_port()
+    client = SinkClient(
+        base_url=f"http://127.0.0.1:{dead_port}",
+        hmac_secret=WRITE_TOKEN,
+        agent_host_id="test-host",
+        agent_process_pid=4242,
+        timeout=1.0,
+    )
+    with pytest.raises(SinkUnavailableError):
+        client.log_halt({"event_type": "halt_hard", "reason": "test"})
+
+
+def test_wrong_token_rejected(write_url: str) -> None:
+    """Criterion 8 / matrix #7: wrong HMAC bearer → 401."""
+    status, body = _post(
+        url=write_url,
+        route="/log/audit",
+        body={"event_type": "tool_call_authorized"},
+        token="not-the-real-token",
+    )
+    assert status == 401
+    assert body.get("error") == "unauthorized"
+
+
+def test_missing_token_rejected(write_url: str) -> None:
+    """Criterion 8 / matrix #8: no Authorization header → 401."""
+    status, body = _post(
+        url=write_url,
+        route="/log/audit",
+        body={"event_type": "tool_call_authorized"},
+        token=None,
+    )
+    assert status == 401
+
+
+def test_entries_identity_bound(
+    client: SinkClient, servers: SinkServerHandles, log_path: Path
+) -> None:
+    """Criterion 6 / matrix #9: every entry includes agent_host_id + received_at."""
+    ok = client.log_halt({"event_type": "halt_hard", "reason": "test"})
+    assert ok is True
+    line = log_path.read_text().splitlines()[0]
+    entry = json.loads(line)
+    assert entry["agent_host_id"] == "test-host"
+    assert entry["agent_process_pid"] == 4242
+    assert entry["received_at"]
+    assert entry["schema_version"] == "1"
+    assert entry["stream"] == "halt"
+    assert entry["entry_hmac"].startswith("sha256:")
+
+
+def test_write_token_denied_on_read_port(read_url: str) -> None:
+    """Criterion 7 / matrix #10: presenting the write token on the read port → 401."""
+    status, body = _post(
+        url=read_url, route="/audit", body=None, token=WRITE_TOKEN, method="GET"
+    )
+    assert status == 401
+    assert body.get("error") == "write_token_on_read_port"
+
+
+# --- Additional integration checks ---
+
+
+def test_read_port_accepts_read_token(
+    client: SinkClient, servers: SinkServerHandles, read_url: str
+) -> None:
+    """Round-trip: write via client → read via read-port with read token."""
+    client.log_audit({"event_type": "tool_call_authorized", "tool": "test"})
+    req = urllib.request.Request(
+        url=read_url + "/audit",
+        method="GET",
+        headers={"Authorization": "HMAC " + READ_TOKEN},
+    )
+    with urllib.request.urlopen(req, timeout=2) as resp:
+        assert resp.status == 200
+        lines = [line for line in resp.read().decode("utf-8").splitlines() if line.strip()]
+    assert len(lines) >= 1
+    first = json.loads(lines[0])
+    assert first["event_type"] == "tool_call_authorized"
+
+
+def test_record_event_dispatches_by_event_type(
+    client: SinkClient, servers: SinkServerHandles, log_path: Path
+) -> None:
+    """record_event() routes halt_* event types to /log/halt and others to /log/audit."""
+    client.record_event({"event_type": "halt_hard", "reason": "x"})
+    client.record_event({"event_type": "tool_call_authorized", "tool": "t"})
+    entries = [
+        json.loads(line)
+        for line in log_path.read_text().splitlines()
+        if line.strip()
+    ]
+    streams = [e["stream"] for e in entries]
+    assert streams == ["halt", "audit"]
+
+
+# --- Scope guard ---
+
+
+def test_no_unrelated_modifications() -> None:
+    """Diff vs origin/main touches only the L0-G5 deliverable files."""
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/__init__.py",
+        "tests/test_l0_sink.py",
+    }
+    if not files & expected:
+        pytest.skip(
+            "not on the feat/l0-g5-sink PR branch (expected files not in diff)"
+        )
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
