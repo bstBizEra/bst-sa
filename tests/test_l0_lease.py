@@ -316,7 +316,7 @@ def test_no_unrelated_modifications() -> None:
         check=False,
     )
     if result.returncode != 0:
-        pytest.skip("git diff against origin/main unavailable")
+        pytest.fail("git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
         # G6 new files
@@ -334,6 +334,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_halt.py",
         "tests/test_l0_sink.py",
         "tests/test_l0_sink_wiring.py",
+        # CI config (fail-closed fix)
+        ".github/workflows/ci.yml",
     }
     if not files & expected:
         pytest.skip("not on the feat/l0-g6-tool-lease PR branch (expected files not in diff)")
