@@ -41,7 +41,7 @@ from typing import Any, Callable, Protocol, runtime_checkable
 
 
 def _mint_ulid() -> str:
-    """Pure-stdlib ULID: 48-bit ms timestamp + 80-bit random = 30 hex chars.
+    """Pure-stdlib ULID: 48-bit ms timestamp + 80-bit random = 32 hex chars.
 
     Sortable by time within a millisecond; unique enough for per-call lease
     IDs. No external dependencies required (AC #8).
@@ -244,16 +244,21 @@ class LeaseTracker:
                 "ts": now,
             })
         except Exception as exc:
-            # Sink failure AFTER the lease is stored: remove and raise.
+            # Sink failure AFTER the lease is stored: remove and best-effort log.
+            # The record_event call itself may also fail if the sink is dead —
+            # wrap it so the LeaseIssuanceError is always what propagates.
             with self._lock:
                 self._active.pop(lease.lease_id, None)
-            self._sink.record_event({
-                "event_type": "lease_issuance_failed",
-                "capability": capability,
-                "target": target,
-                "error": f"sink unavailable: {exc}",
-                "ts": now,
-            })
+            try:
+                self._sink.record_event({
+                    "event_type": "lease_issuance_failed",
+                    "capability": capability,
+                    "target": target,
+                    "error": f"sink unavailable: {exc}",
+                    "ts": now,
+                })
+            except Exception:
+                pass
             raise LeaseIssuanceError(f"sink unavailable during issuance: {exc}") from exc
 
         return lease

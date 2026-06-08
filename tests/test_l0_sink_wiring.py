@@ -335,6 +335,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_monitor.py",
         "tests/test_l0_halt.py",
         "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
     }
     if not files & expected:
         pytest.skip(

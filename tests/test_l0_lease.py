@@ -332,6 +332,8 @@ def test_no_unrelated_modifications() -> None:
         # Adjacent test scope-guard updates
         "tests/test_l0_shim.py",
         "tests/test_l0_halt.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
     }
     if not files & expected:
         pytest.skip("not on the feat/l0-g6-tool-lease PR branch (expected files not in diff)")
