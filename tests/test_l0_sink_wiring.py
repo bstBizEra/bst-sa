@@ -1,0 +1,333 @@
+"""Tests for L0-G4 Sink wiring (issue #50).
+
+Verifies that ``ToolShim.from_env`` auto-wires the real HTTP ``SinkClient``
+(PR #47) when ``BST_SINK_URL`` and ``BST_SINK_HMAC_SECRET`` are both set in
+the env, and falls back to ``_NullSink`` otherwise. The ``shim_startup``
+event surfaces ``sink_wired`` / ``sink_fallback`` booleans so operators
+can audit whether the session's events are reaching the log.
+
+Note on env var name: issue #50 spec text says ``BST_SINK_CERT_PATH`` for
+mTLS. Phase 1 of the sink server (PR #47) uses an HMAC bearer instead, so
+this wiring reads ``BST_SINK_HMAC_SECRET``. ARCHI plan (issuecomment-
+4646809045) explains; mTLS rename is a follow-up when Root C lands.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any, Iterator
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from bst_coffee.l0.shim import ToolShim, Verdict
+from bst_coffee.l0.sink_server import SinkServerHandles, start_servers
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+WRITE_TOKEN = "wired-token-abc"
+HMAC_SECRET = b"sink-wiring-secret"
+
+
+# --- Fixtures (manifest harness mirrors test_l0_shim.py + test_l0_halt.py) ---
+
+
+@pytest.fixture
+def keypair() -> tuple[Ed25519PrivateKey, Any]:
+    priv = Ed25519PrivateKey.generate()
+    return priv, priv.public_key()
+
+
+@pytest.fixture
+def pubkey_path(tmp_path: Path, keypair: tuple[Ed25519PrivateKey, Any]) -> Path:
+    _, pub = keypair
+    path = tmp_path / "operator.pub.pem"
+    path.write_bytes(
+        pub.public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    return path
+
+
+def build_signed_manifest(
+    *,
+    keypair: tuple[Ed25519PrivateKey, Any],
+    tmp_path: Path,
+    nonce: str = "nonce-g4",
+    capabilities: dict[str, list[str]] | None = None,
+) -> Path:
+    priv, _ = keypair
+    issued_at = time.time()
+    expires_at = issued_at + 3600
+    capabilities = capabilities if capabilities is not None else {}
+    doc = {
+        "actor": "operator",
+        "issued_at": issued_at,
+        "expires_at": expires_at,
+        "nonce": nonce,
+        "capabilities": capabilities,
+    }
+    payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    doc["signature"] = priv.sign(payload).hex()
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(doc))
+    return path
+
+
+@pytest.fixture
+def sink_server(tmp_path: Path) -> Iterator[SinkServerHandles]:
+    """In-process sink server for the wired-path tests."""
+    log_path = tmp_path / "audit.log"
+    handles = start_servers(
+        log_path=log_path,
+        secret=HMAC_SECRET,
+        write_token=WRITE_TOKEN,
+    )
+    try:
+        yield handles
+    finally:
+        handles.shutdown()
+
+
+def manifest_env(
+    *,
+    manifest_path: Path,
+    pubkey_path: Path,
+    sink_url: str | None = None,
+    sink_secret: str | None = None,
+) -> dict[str, str]:
+    env: dict[str, str] = {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+    }
+    if sink_url is not None:
+        env["BST_SINK_URL"] = sink_url
+    if sink_secret is not None:
+        env["BST_SINK_HMAC_SECRET"] = sink_secret
+    return env
+
+
+def _read_audit_log(handles: SinkServerHandles) -> list[dict[str, Any]]:
+    """Return the sink server's appended entries (one dict per line)."""
+    if not handles.state.log_path.is_file():
+        return []
+    return [
+        json.loads(line)
+        for line in handles.state.log_path.read_text().splitlines()
+        if line.strip()
+    ]
+
+
+# --- 5 plan tests ---
+
+
+def test_sink_wired_when_env_set(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    sink_server: SinkServerHandles,
+) -> None:
+    """Both env vars set + caller-passed sink=None → auto-wire HttpSinkClient.
+
+    Verifies (a) shim_startup recorded with sink_wired=True, (b) a
+    subsequent ALLOW call lands an event in the sink's log file.
+    """
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_comment": ["owner/repo#26"]},
+    )
+    sink_url = f"http://127.0.0.1:{sink_server.write_port}"
+    shim = ToolShim.from_env(
+        env=manifest_env(
+            manifest_path=manifest_path,
+            pubkey_path=pubkey_path,
+            sink_url=sink_url,
+            sink_secret=WRITE_TOKEN,
+        )
+    )
+    result = shim.check_call(tool="gh_comment", target="owner/repo#26")
+    assert result.verdict is Verdict.ALLOW
+    entries = _read_audit_log(sink_server)
+    # Startup event + ALLOW event = at least 2 entries
+    assert len(entries) >= 2
+    event_types = [e["event_type"] for e in entries]
+    assert "shim_startup" in event_types
+    assert "tool_call_authorized" in event_types
+    startup = next(e for e in entries if e["event_type"] == "shim_startup")
+    assert startup["sink_wired"] is True
+    assert startup["sink_fallback"] is False
+
+
+def test_sink_fallback_when_env_absent() -> None:
+    """No env vars → fall back to _NullSink; startup carries sink_fallback=True."""
+    # Capture events via injected sink to inspect the startup record.
+    captured: list[dict[str, Any]] = []
+
+    class _CapturingSink:
+        def record_event(self, event: dict[str, Any]) -> None:
+            captured.append(event)
+
+    # Even with no manifest, from_env builds the shim and records startup.
+    shim = ToolShim.from_env(env={}, sink=_CapturingSink())
+    startup_events = [e for e in captured if e["event_type"] == "shim_startup"]
+    assert len(startup_events) == 1
+    assert startup_events[0]["sink_wired"] is False
+    assert startup_events[0]["sink_fallback"] is True
+
+
+def test_sink_fallback_when_secret_missing(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    sink_server: SinkServerHandles,
+) -> None:
+    """BST_SINK_URL set but BST_SINK_HMAC_SECRET absent → fallback, not auto-wire.
+
+    Captures via an injected sink so we can inspect the startup event
+    without depending on whether the sink server saw any traffic.
+    """
+    manifest_path = build_signed_manifest(keypair=keypair, tmp_path=tmp_path)
+    sink_url = f"http://127.0.0.1:{sink_server.write_port}"
+
+    captured: list[dict[str, Any]] = []
+
+    class _CapturingSink:
+        def record_event(self, event: dict[str, Any]) -> None:
+            captured.append(event)
+
+    # URL set, secret absent → auto-wire skipped (caller sink takes its place
+    # via the sink= kwarg here just for capture).
+    shim = ToolShim.from_env(
+        env=manifest_env(
+            manifest_path=manifest_path,
+            pubkey_path=pubkey_path,
+            sink_url=sink_url,
+            # sink_secret intentionally omitted
+        ),
+        sink=_CapturingSink(),
+    )
+    startup_events = [e for e in captured if e["event_type"] == "shim_startup"]
+    assert len(startup_events) == 1
+    assert startup_events[0]["sink_wired"] is False
+    assert startup_events[0]["sink_fallback"] is True
+
+
+def test_halt_event_reaches_sink(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    sink_server: SinkServerHandles,
+) -> None:
+    """A HALT verdict reaches the auto-wired sink as well as ALLOW events.
+
+    Uses an expired manifest so the call returns HALT_SOFT; verifies the
+    halt event was recorded in the sink log.
+    """
+    # Expired manifest forces HALT_SOFT on first check_call.
+    priv, _ = keypair
+    past = time.time() - 3600
+    doc = {
+        "actor": "operator",
+        "issued_at": past - 100,
+        "expires_at": past,
+        "nonce": "nonce-halt",
+        "capabilities": {"gh_pr_create": ["owner/repo"]},
+    }
+    payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    doc["signature"] = priv.sign(payload).hex()
+    manifest_path = tmp_path / "expired.json"
+    manifest_path.write_text(json.dumps(doc))
+
+    sink_url = f"http://127.0.0.1:{sink_server.write_port}"
+    shim = ToolShim.from_env(
+        env=manifest_env(
+            manifest_path=manifest_path,
+            pubkey_path=pubkey_path,
+            sink_url=sink_url,
+            sink_secret=WRITE_TOKEN,
+        )
+    )
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.HALT_SOFT
+    entries = _read_audit_log(sink_server)
+    event_types = [e["event_type"] for e in entries]
+    assert "halt_soft" in event_types
+
+
+def test_startup_event_records_sink_status(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    sink_server: SinkServerHandles,
+) -> None:
+    """Both wired and fallback paths produce a startup event with the right flags.
+
+    Constructs two shims in the same test to exercise both branches and
+    assert the booleans differ.
+    """
+    manifest_path = build_signed_manifest(
+        keypair=keypair, tmp_path=tmp_path, nonce="nonce-startup-wired"
+    )
+    # Wired path: real sink server reachable.
+    shim_wired = ToolShim.from_env(
+        env=manifest_env(
+            manifest_path=manifest_path,
+            pubkey_path=pubkey_path,
+            sink_url=f"http://127.0.0.1:{sink_server.write_port}",
+            sink_secret=WRITE_TOKEN,
+        )
+    )
+    wired_entries = _read_audit_log(sink_server)
+    wired_startup = next(
+        e for e in wired_entries if e["event_type"] == "shim_startup"
+    )
+    assert wired_startup["sink_wired"] is True
+    assert wired_startup["sink_fallback"] is False
+
+    # Fallback path: no env vars; capture via injected sink.
+    captured: list[dict[str, Any]] = []
+
+    class _CapturingSink:
+        def record_event(self, event: dict[str, Any]) -> None:
+            captured.append(event)
+
+    shim_fb = ToolShim.from_env(env={}, sink=_CapturingSink())
+    fb_startup_events = [e for e in captured if e["event_type"] == "shim_startup"]
+    assert len(fb_startup_events) == 1
+    assert fb_startup_events[0]["sink_wired"] is False
+    assert fb_startup_events[0]["sink_fallback"] is True
+
+
+# --- Scope guard ---
+
+
+def test_no_unrelated_modifications() -> None:
+    """Diff vs origin/main touches only the L0-G4 deliverable files."""
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        "src/bst_coffee/l0/shim.py",
+        "tests/test_l0_sink_wiring.py",
+    }
+    if not files & expected:
+        pytest.skip(
+            "not on the feat/l0-g4-sink-wiring PR branch (expected files not in diff)"
+        )
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
