@@ -210,6 +210,12 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_hook_gate.py",
         # shim.py extended to add SpentNonceLog.all_nonces() public accessor
         "src/bst_coffee/l0/shim.py",
+        # Cumulative scope guard updates in adjacent test files
+        "tests/test_l0_halt.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
     }
     if not files & expected:
         pytest.skip("not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)")
