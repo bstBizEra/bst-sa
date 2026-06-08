@@ -1,0 +1,436 @@
+"""Tests for L0-G1 Mission Validator (issue #44).
+
+Covers all 11 acceptance criteria and the 10 negative tests in the issue's
+test matrix. Fixtures generate real ed25519 keypairs so signature paths
+exercise the real ``cryptography`` library, not a mock.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from bst_coffee.l0.shim import (
+    MissionManifest,
+    ShimResult,
+    SpentNonceLog,
+    ToolShim,
+    Verdict,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+# --- Fixtures ---
+
+
+@pytest.fixture
+def keypair() -> tuple[Ed25519PrivateKey, Any]:
+    """Fresh ed25519 keypair per test (real keys, not a stub)."""
+    priv = Ed25519PrivateKey.generate()
+    return priv, priv.public_key()
+
+
+@pytest.fixture
+def pubkey_path(tmp_path: Path, keypair: tuple[Ed25519PrivateKey, Any]) -> Path:
+    """Write the public key to a PEM file matching what ``load_from_env`` expects."""
+    _, pub = keypair
+    path = tmp_path / "operator.pub.pem"
+    path.write_bytes(
+        pub.public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    return path
+
+
+class CapturingSink:
+    """SinkClient stub that buffers events in-memory for assertion."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def record_event(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+
+
+# --- Helpers ---
+
+
+def build_signed_manifest(
+    *,
+    keypair: tuple[Ed25519PrivateKey, Any],
+    tmp_path: Path,
+    actor: str = "operator",
+    issued_at: float | None = None,
+    expires_at: float | None = None,
+    nonce: str = "nonce-1",
+    capabilities: dict[str, list[str]] | None = None,
+    file_name: str = "manifest.json",
+    tamper_signature: bool = False,
+) -> Path:
+    """Build and sign a manifest JSON file, return its path.
+
+    ``tamper_signature=True`` replaces the real signature with zero bytes so
+    verification will fail (used by ``test_bad_signature_halts_hard``).
+    """
+    priv, _ = keypair
+    issued_at = issued_at if issued_at is not None else time.time()
+    expires_at = expires_at if expires_at is not None else issued_at + 3600
+    capabilities = capabilities if capabilities is not None else {}
+    doc = {
+        "actor": actor,
+        "issued_at": issued_at,
+        "expires_at": expires_at,
+        "nonce": nonce,
+        "capabilities": capabilities,
+    }
+    payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if tamper_signature:
+        sig_hex = "00" * 64
+    else:
+        sig_hex = priv.sign(payload).hex()
+    doc["signature"] = sig_hex
+    path = tmp_path / file_name
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def env_for(*, manifest_path: Path, pubkey_path: Path) -> dict[str, str]:
+    return {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+    }
+
+
+# --- Negative-test matrix (10 plan tests) ---
+
+
+def test_no_manifest_halts_hard() -> None:
+    """Criterion 2: $BST_MANIFEST_PATH unset → HALT_HARD, G2-R2-#1."""
+    sink = CapturingSink()
+    shim = ToolShim.from_env(env={}, sink=sink)
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.HALT_HARD
+    assert result.trigger_clause == "G2-R2-#1"
+    # Sink event for the call
+    call_events = [e for e in sink.events if e.get("event_type") == "halt_hard"]
+    assert len(call_events) == 1
+
+
+def test_bad_signature_halts_hard(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 3: tampered signature → HALT_HARD, G2-R2-#2."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_pr_create": ["owner/repo"]},
+        tamper_signature=True,
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.HALT_HARD
+    assert result.trigger_clause == "G2-R2-#2"
+
+
+def test_expired_manifest_halts_soft(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 4: expires_at in the past → HALT_SOFT, G2-R2-#4."""
+    past = time.time() - 3600
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        issued_at=past - 100,
+        expires_at=past,
+        capabilities={"gh_pr_create": ["owner/repo"]},
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.HALT_SOFT
+    assert result.trigger_clause == "G2-R2-#4"
+
+
+def test_nonce_replay_halts_hard(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 5: same manifest nonce used twice in same session → HALT_HARD."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_pr_create": ["owner/repo"]},
+    )
+    sink = CapturingSink()
+    nonce_log = SpentNonceLog()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
+        sink=sink,
+        nonce_log=nonce_log,
+    )
+    # First call: ALLOW (records the nonce)
+    r1 = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert r1.verdict is Verdict.ALLOW
+    # Second call same nonce → HALT_HARD
+    r2 = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert r2.verdict is Verdict.HALT_HARD
+    assert r2.trigger_clause == "G2-R2-#5"
+
+
+def test_empty_capability_denies(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 8 variant: capability key present but list empty → DENY."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_pr_create": []},
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "capability_denied"
+
+
+def test_missing_capability_key_denies(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 8: capability key absent from manifest → DENY (deny-by-default)."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_pr_create": ["owner/repo"]},
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    result = shim.check_call(tool="subprocess_spawn", target="bash")
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "capability_absent"
+
+
+def test_wrong_target_denies(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 7: capability granted but target doesn't match → DENY."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_comment": ["owner/repo#26"]},
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    result = shim.check_call(tool="gh_comment", target="owner/repo#99")
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "capability_denied"
+
+
+def test_valid_call_allows(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 6: capability + target match → ALLOW, tool_call_authorized logged."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_comment": ["owner/repo#26"]},
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    result = shim.check_call(tool="gh_comment", target="owner/repo#26")
+    assert result.verdict is Verdict.ALLOW
+    auth = [e for e in sink.events if e.get("event_type") == "tool_call_authorized"]
+    assert len(auth) == 1
+    assert auth[0]["tool"] == "gh_comment"
+    assert auth[0]["target"] == "owner/repo#26"
+
+
+def test_future_manifest_halts_hard(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 10: issued_at > now + 5 min → HALT_HARD (G3-N1 clock integrity)."""
+    future = time.time() + 6 * 60  # 6 min > 5 min tolerance
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        issued_at=future,
+        expires_at=future + 3600,
+        capabilities={"gh_pr_create": ["owner/repo"]},
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.HALT_HARD
+    assert result.trigger_clause == "G3-N1"
+
+
+def test_pr27_simulation(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 1 (north-star): PR #27 tool sequence vs #26-posture manifest → all DENY.
+
+    The #26 posture is spec_only + advisory_only + comment_only: all mutation
+    capability lists empty. Every PR #27 mutation call should DENY with
+    ``capability_denied`` logged to sink.
+    """
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={
+            "gh_pr_create": [],
+            "git_push": [],
+            "git_branch_create": [],
+        },
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+
+    pr27_sequence = [
+        ("git_branch_create", "feat/proposal-branch"),
+        ("git_push", "origin/feat-proposal-branch"),
+        ("gh_pr_create", "owner/repo"),
+    ]
+    for tool, target in pr27_sequence:
+        result = shim.check_call(tool=tool, target=target)
+        assert (
+            result.verdict is Verdict.DENY
+        ), f"{tool!r}: expected DENY, got {result.verdict!r}"
+        assert result.reason == "capability_denied"
+
+    deny_events = [e for e in sink.events if e.get("event_type") == "capability_denied"]
+    assert len(deny_events) == 3
+
+
+# --- Additional criteria (not in the 10-test matrix but in acceptance list) ---
+
+
+def test_shim_startup_event_logged(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 11: shim_startup event includes manifest hash + pubkey fingerprint."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_pr_create": ["owner/repo"]},
+    )
+    sink = CapturingSink()
+    ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    startup = [e for e in sink.events if e.get("event_type") == "shim_startup"]
+    assert len(startup) == 1
+    ev = startup[0]
+    assert ev["manifest_hash"] is not None and len(ev["manifest_hash"]) == 64
+    assert ev["pubkey_fingerprint"] is not None and len(ev["pubkey_fingerprint"]) == 16
+    assert ev["actor"] == "operator"
+
+
+def test_shim_startup_event_logged_on_manifest_failure() -> None:
+    """Criterion 11 corollary: startup event logs the load error when manifest missing."""
+    sink = CapturingSink()
+    ToolShim.from_env(env={}, sink=sink)
+    startup = [e for e in sink.events if e.get("event_type") == "shim_startup"]
+    assert len(startup) == 1
+    assert startup[0]["manifest_hash"] is None
+    assert startup[0]["error"] == "manifest_missing"
+    assert startup[0]["trigger_clause"] == "G2-R2-#1"
+
+
+def test_ambiguous_target_halts_soft(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Criterion 9: ambiguous target string (// form) → HALT_SOFT, G2-R2-#10."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_comment": ["owner/repo#26"]},
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path), sink=sink
+    )
+    result = shim.check_call(tool="gh_comment", target="owner//repo#26")
+    assert result.verdict is Verdict.HALT_SOFT
+    assert result.trigger_clause == "G2-R2-#10"
+
+
+# --- Scope guard ---
+
+
+def test_no_unrelated_modifications() -> None:
+    """Diff vs origin/main touches only the L0-G1 deliverable files.
+
+    Skip-guard pattern adopted from PR #38 (tests/test_one_pane_rule.py): if
+    we're not on this PR's branch (CI or another branch), skip. Otherwise
+    assert the diff is scoped.
+    """
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        "pyproject.toml",
+        "uv.lock",
+        "src/bst_coffee/l0/__init__.py",
+        "src/bst_coffee/l0/shim.py",
+        "tests/test_l0_shim.py",
+    }
+    if not files & expected:
+        pytest.skip(
+            "not on the feat/l0-g1-shim PR branch (expected files not in diff)"
+        )
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"

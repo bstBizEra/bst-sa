@@ -3,7 +3,9 @@ name = "bst_coffee"
 version = "0.1.0"
 description = "BST-SA multi-agent shipped tasks."
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "cryptography>=43.0",
+]
 
 [dependency-groups]
 dev = [
