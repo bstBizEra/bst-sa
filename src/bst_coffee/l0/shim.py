@@ -53,6 +53,12 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from bst_coffee.l0.halt import (
+    DEFAULT_DRAIN_SECS,
+    HaltControllerProtocol,
+    _NullHaltController,
+)
+
 
 # --- Constants ---
 
@@ -400,6 +406,8 @@ class ToolShim:
         lease_tracker: LeaseTracker | None = None,
         clock: Callable[[], float] = time.time,
         load_error_result: ShimResult | None = None,
+        halt_controller: HaltControllerProtocol | None = None,
+        drain_secs: float = DEFAULT_DRAIN_SECS,
     ) -> None:
         self._manifest = manifest
         self._nonce_log = nonce_log if nonce_log is not None else SpentNonceLog()
@@ -410,6 +418,18 @@ class ToolShim:
         self._clock = clock
         self._load_error_result = load_error_result
         self._startup_recorded = False
+        # G3: halt controller + sticky-soft-halt state.
+        # ``halt_controller`` is _NullHaltController() by default → preserves
+        # the pre-G3 behaviour (verdicts returned, no process action).
+        self._halt_controller = (
+            halt_controller if halt_controller is not None else _NullHaltController()
+        )
+        self._drain_secs = drain_secs
+        # ``_soft_halt_result`` is None until a HALT_SOFT verdict latches.
+        # Once latched, every subsequent ``check_call`` returns it without
+        # consulting the manifest — the only way out is a fresh manifest
+        # refresh (which clears the flag) or process restart.
+        self._soft_halt_result: ShimResult | None = None
 
     @classmethod
     def from_env(
@@ -420,6 +440,8 @@ class ToolShim:
         nonce_log: SpentNonceLog | None = None,
         lease_tracker: LeaseTracker | None = None,
         clock: Callable[[], float] = time.time,
+        halt_controller: HaltControllerProtocol | None = None,
+        drain_secs: float = DEFAULT_DRAIN_SECS,
     ) -> "ToolShim":
         """Build a shim by loading the manifest from environment variables.
 
@@ -446,6 +468,8 @@ class ToolShim:
             lease_tracker=lease_tracker,
             clock=clock,
             load_error_result=load_error_result,
+            halt_controller=halt_controller,
+            drain_secs=drain_secs,
         )
         shim._record_startup()
         return shim
@@ -491,7 +515,26 @@ class ToolShim:
         - DENY      → ``capability_denied``
         - HALT_SOFT → ``halt_soft``
         - HALT_HARD → ``halt_hard``
+
+        G3 process-level enforcement: HALT_* verdicts invoke the configured
+        halt controller before returning. Once a HALT_SOFT verdict latches,
+        every subsequent call returns the same sticky result without
+        re-consulting the manifest — escape hatch is a fresh manifest +
+        explicit caller logic (no public API yet) or process restart.
         """
+        # Sticky soft-halt (G3): once latched, every call returns it. Checked
+        # BEFORE any manifest-state check so even a fresh manifest cannot
+        # un-stick a soft halt within the same shim instance. Also takes
+        # precedence over states that would otherwise be HALT_HARD — once
+        # you're in soft-halt, the right read is "read-only operating
+        # mode", not "escalate to hard halt."
+        if self._soft_halt_result is not None:
+            self._halt_controller.halt_soft()
+            self._log_call(
+                tool=tool, target=target, result=self._soft_halt_result
+            )
+            return self._soft_halt_result
+
         # Manifest load failure stays sticky: keep returning the load error.
         if self._manifest is None:
             result = self._load_error_result or ShimResult(
@@ -500,6 +543,7 @@ class ToolShim:
                 trigger_clause="G2-R2-#1",
             )
             self._log_call(tool=tool, target=target, result=result)
+            self._halt_controller.halt_hard(self._drain_secs)
             return result
 
         m = self._manifest
@@ -514,6 +558,7 @@ class ToolShim:
                 trigger_clause="G3-N1",
             )
             self._log_call(tool=tool, target=target, result=result)
+            self._halt_controller.halt_hard(self._drain_secs)
             return result
 
         # Expiry → HALT_SOFT (caller drops to read-only).
@@ -523,7 +568,9 @@ class ToolShim:
                 reason="manifest_expired",
                 trigger_clause="G2-R2-#4",
             )
+            self._soft_halt_result = result
             self._log_call(tool=tool, target=target, result=result)
+            self._halt_controller.halt_soft()
             return result
 
         # Nonce replay → HALT_HARD.
@@ -537,6 +584,7 @@ class ToolShim:
                 trigger_clause="G2-R2-#5",
             )
             self._log_call(tool=tool, target=target, result=result)
+            self._halt_controller.halt_hard(self._drain_secs)
             return result
 
         # Ambiguous target → HALT_SOFT (G2-R2-#10).
@@ -548,7 +596,9 @@ class ToolShim:
                 reason="ambiguous_target",
                 trigger_clause="G2-R2-#10",
             )
+            self._soft_halt_result = result
             self._log_call(tool=tool, target=target, result=result)
+            self._halt_controller.halt_soft()
             return result
 
         # Deny-by-default invariant (§15 #1):

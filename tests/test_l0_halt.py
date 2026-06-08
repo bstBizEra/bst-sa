@@ -1,0 +1,304 @@
+"""Tests for L0-G3 Halt mechanics (issue #49).
+
+The shim verdicts (``HALT_HARD`` / ``HALT_SOFT``) only *name* the disposition;
+G3 wires them through a ``HaltControllerProtocol`` that production fulfils
+via ``HaltController`` (real ``os.kill`` + drain + exit) and tests fulfil
+via ``RecordingHaltController`` (records calls instead of acting).
+
+Plus: HALT_SOFT latches sticky on the shim — once a soft-halt fires, every
+subsequent ``check_call`` returns the same sticky result without
+re-consulting the manifest.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from bst_coffee.l0.halt import (
+    DEFAULT_DRAIN_SECS,
+    RecordingHaltController,
+    _NullHaltController,
+)
+from bst_coffee.l0.shim import (
+    MissionManifest,
+    ShimResult,
+    ToolShim,
+    Verdict,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+# --- Fixtures (mirror test_l0_shim.py; keeping this test self-contained) ---
+
+
+@pytest.fixture
+def keypair() -> tuple[Ed25519PrivateKey, Any]:
+    priv = Ed25519PrivateKey.generate()
+    return priv, priv.public_key()
+
+
+@pytest.fixture
+def pubkey_path(tmp_path: Path, keypair: tuple[Ed25519PrivateKey, Any]) -> Path:
+    _, pub = keypair
+    path = tmp_path / "operator.pub.pem"
+    path.write_bytes(
+        pub.public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    return path
+
+
+class CapturingSink:
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def record_event(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+
+
+def build_signed_manifest(
+    *,
+    keypair: tuple[Ed25519PrivateKey, Any],
+    tmp_path: Path,
+    issued_at: float | None = None,
+    expires_at: float | None = None,
+    nonce: str = "nonce-g3",
+    capabilities: dict[str, list[str]] | None = None,
+    file_name: str = "manifest.json",
+) -> Path:
+    priv, _ = keypair
+    issued_at = issued_at if issued_at is not None else time.time()
+    expires_at = expires_at if expires_at is not None else issued_at + 3600
+    capabilities = capabilities if capabilities is not None else {}
+    doc = {
+        "actor": "operator",
+        "issued_at": issued_at,
+        "expires_at": expires_at,
+        "nonce": nonce,
+        "capabilities": capabilities,
+    }
+    payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    doc["signature"] = priv.sign(payload).hex()
+    path = tmp_path / file_name
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def env_for(*, manifest_path: Path, pubkey_path: Path) -> dict[str, str]:
+    return {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+    }
+
+
+# --- 7 plan tests ---
+
+
+def test_halt_hard_invokes_controller() -> None:
+    """Missing manifest → HALT_HARD → controller.halt_hard called with default drain."""
+    sink = CapturingSink()
+    controller = RecordingHaltController()
+    shim = ToolShim.from_env(env={}, sink=sink, halt_controller=controller)
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.HALT_HARD
+    assert controller.hard_calls == [DEFAULT_DRAIN_SECS]
+    assert controller.soft_calls == 0
+
+
+def test_halt_soft_invokes_controller(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Expired manifest → HALT_SOFT → controller.halt_soft called exactly once."""
+    past = time.time() - 3600
+    manifest_path = build_signed_manifest(
+        keypair=keypair, tmp_path=tmp_path, issued_at=past - 100, expires_at=past
+    )
+    sink = CapturingSink()
+    controller = RecordingHaltController()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
+        sink=sink,
+        halt_controller=controller,
+    )
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.HALT_SOFT
+    assert controller.soft_calls == 1
+    assert controller.hard_calls == []
+
+
+def test_halt_soft_is_sticky(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Two calls on an expired manifest: both HALT_SOFT; controller called twice."""
+    past = time.time() - 3600
+    manifest_path = build_signed_manifest(
+        keypair=keypair, tmp_path=tmp_path, issued_at=past - 100, expires_at=past
+    )
+    sink = CapturingSink()
+    controller = RecordingHaltController()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
+        sink=sink,
+        halt_controller=controller,
+    )
+    r1 = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    r2 = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert r1.verdict is Verdict.HALT_SOFT
+    assert r2.verdict is Verdict.HALT_SOFT
+    assert controller.soft_calls == 2
+
+
+def test_halt_soft_blocks_allow(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Sticky soft-halt wins even if a fresh valid manifest is re-injected.
+
+    The shim has no public ``refresh_manifest`` API yet; per the routing brief,
+    directly assigning ``shim._manifest = new_manifest`` is acceptable for this
+    PR's test. The test asserts that sticky-soft blocks ALLOW even with an
+    otherwise-valid manifest.
+    """
+    past = time.time() - 3600
+    expired_manifest_path = build_signed_manifest(
+        keypair=keypair, tmp_path=tmp_path, issued_at=past - 100, expires_at=past
+    )
+    fresh_manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_pr_create": ["owner/repo"]},
+        nonce="nonce-fresh",
+        file_name="fresh.json",
+    )
+    sink = CapturingSink()
+    controller = RecordingHaltController()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=expired_manifest_path, pubkey_path=pubkey_path),
+        sink=sink,
+        halt_controller=controller,
+    )
+    # First call latches sticky soft-halt.
+    r1 = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert r1.verdict is Verdict.HALT_SOFT
+    # Inject a fresh valid manifest directly.
+    shim._manifest = MissionManifest.load_from_env(
+        env=env_for(manifest_path=fresh_manifest_path, pubkey_path=pubkey_path)
+    )
+    # Second call should STILL HALT_SOFT — sticky wins, not the fresh manifest.
+    r2 = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert r2.verdict is Verdict.HALT_SOFT
+    # No ALLOW events recorded.
+    assert all(
+        e.get("event_type") != "tool_call_authorized" for e in sink.events
+    )
+
+
+def test_halt_hard_drain_secs_passed() -> None:
+    """drain_secs kwarg on shim flows through to controller.halt_hard(drain_secs)."""
+    sink = CapturingSink()
+    controller = RecordingHaltController()
+    shim = ToolShim.from_env(
+        env={}, sink=sink, halt_controller=controller, drain_secs=2.0
+    )
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert result.verdict is Verdict.HALT_HARD
+    assert controller.hard_calls == [2.0]
+
+
+def test_null_halt_controller_no_crash() -> None:
+    """Default shim (no halt_controller) doesn't crash on HALT_HARD verdict.
+
+    The default is ``_NullHaltController`` which is a no-op — the verdict is
+    still returned, but no process action is taken. Backward-compat invariant
+    for PR #46 callers.
+    """
+    sink = CapturingSink()
+    # No halt_controller argument → defaults to _NullHaltController.
+    shim = ToolShim.from_env(env={}, sink=sink)
+    result = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    # Returns normally; no exception. Verdict is HALT_HARD as before.
+    assert result.verdict is Verdict.HALT_HARD
+    # Confirm the default controller is the null variant.
+    assert isinstance(shim._halt_controller, _NullHaltController)
+
+
+def test_halt_hard_after_halt_soft(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Sticky-soft wins over what would otherwise be HALT_HARD.
+
+    Once in sticky-soft state, a subsequent call that would on a fresh shim
+    produce HALT_HARD (e.g. via clock_integrity by mutating the manifest)
+    should STILL return HALT_SOFT — the sticky check is first and decisive.
+    """
+    past = time.time() - 3600
+    expired_manifest_path = build_signed_manifest(
+        keypair=keypair, tmp_path=tmp_path, issued_at=past - 100, expires_at=past
+    )
+    sink = CapturingSink()
+    controller = RecordingHaltController()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=expired_manifest_path, pubkey_path=pubkey_path),
+        sink=sink,
+        halt_controller=controller,
+    )
+    # Latch sticky soft via the expired manifest.
+    r1 = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert r1.verdict is Verdict.HALT_SOFT
+    # Now swap in a HALT_HARD-eligible state: clear the manifest entirely so
+    # the manifest-None path would normally trigger HALT_HARD.
+    shim._manifest = None
+    # Second call: sticky-soft wins, NOT halt-hard.
+    r2 = shim.check_call(tool="gh_pr_create", target="owner/repo")
+    assert r2.verdict is Verdict.HALT_SOFT, (
+        f"sticky-soft must beat HALT_HARD; got {r2.verdict!r}"
+    )
+    # Hard halt was never called.
+    assert controller.hard_calls == []
+
+
+# --- Scope guard ---
+
+
+def test_no_unrelated_modifications() -> None:
+    """Diff vs origin/main touches only the L0-G3 deliverable files."""
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        "src/bst_coffee/l0/halt.py",
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/__init__.py",
+        "tests/test_l0_halt.py",
+    }
+    if not files & expected:
+        pytest.skip(
+            "not on the feat/l0-g3-halt PR branch (expected files not in diff)"
+        )
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
