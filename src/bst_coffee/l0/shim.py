@@ -408,6 +408,7 @@ class ToolShim:
         load_error_result: ShimResult | None = None,
         halt_controller: HaltControllerProtocol | None = None,
         drain_secs: float = DEFAULT_DRAIN_SECS,
+        sink_wired: bool = False,
     ) -> None:
         self._manifest = manifest
         self._nonce_log = nonce_log if nonce_log is not None else SpentNonceLog()
@@ -430,6 +431,11 @@ class ToolShim:
         # consulting the manifest — the only way out is a fresh manifest
         # refresh (which clears the flag) or process restart.
         self._soft_halt_result: ShimResult | None = None
+        # G4: tracks whether ``from_env`` auto-wired a real HTTP sink (True)
+        # or fell back to ``_NullSink`` (False). Surfaced in the
+        # ``shim_startup`` event so operators can audit whether a session's
+        # events are reaching the audit log or being dropped on the floor.
+        self._sink_wired = sink_wired
 
     @classmethod
     def from_env(
@@ -461,6 +467,27 @@ class ToolShim:
         except ManifestError as exc:
             load_error_result = exc.result
 
+        # G4: auto-wire the real HTTP sink when both BST_SINK_URL and
+        # BST_SINK_HMAC_SECRET are set AND no caller-supplied ``sink``
+        # already exists (caller-supplied always wins). When auto-wired,
+        # ``sink_wired=True`` is recorded; otherwise the shim falls back
+        # to ``_NullSink`` and ``sink_fallback=True`` is surfaced in the
+        # startup event. Issue #50 spec text says ``BST_SINK_CERT_PATH``
+        # for mTLS; Phase 1 of the sink (PR #47) uses an HMAC bearer, so
+        # we read ``BST_SINK_HMAC_SECRET`` instead. The mTLS rename is a
+        # follow-up when Root C is provisioned (M0).
+        _env = env if env is not None else dict(os.environ)
+        _sink_url = _env.get("BST_SINK_URL")
+        _sink_secret = _env.get("BST_SINK_HMAC_SECRET")
+        sink_wired = False
+        if _sink_url and _sink_secret and sink is None:
+            from bst_coffee.l0.sink_client import SinkClient as _HttpSinkClient
+            sink = _HttpSinkClient(
+                base_url=_sink_url,
+                hmac_secret=_sink_secret,
+            )
+            sink_wired = True
+
         shim = cls(
             manifest=manifest,
             nonce_log=nonce_log,
@@ -470,6 +497,7 @@ class ToolShim:
             load_error_result=load_error_result,
             halt_controller=halt_controller,
             drain_secs=drain_secs,
+            sink_wired=sink_wired,
         )
         shim._record_startup()
         return shim
@@ -484,6 +512,11 @@ class ToolShim:
         event: dict[str, Any] = {
             "event_type": "shim_startup",
             "ts": self._clock(),
+            # G4: surface sink-wiring status so operators can tell whether
+            # this session's events are landing in the audit log or being
+            # silently dropped by _NullSink.
+            "sink_wired": self._sink_wired,
+            "sink_fallback": not self._sink_wired,
         }
         if self._manifest is not None:
             event["manifest_hash"] = self._manifest.manifest_hash
