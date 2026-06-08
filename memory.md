@@ -392,3 +392,25 @@ The rule's escape-hatch clause preserves legitimate parallel-draft patterns (sec
   - **Four follow-up issues** to file post-rrr: sink-totally-dead regression test for Bug #1's fix (ARCHI's "ideally" non-blocker); RuntimeMonitor responsibility-4 manifest-expiry warning not implemented; `record_halt_event` shim wiring missing (docstring says shim calls it; no shim code does); `_halt_event_counter` read-then-reset not atomic (concurrent caller can drop an increment).
   - **M0-G1 hook gate** is a separate workstream (PR #61). Hook script missing in agents/2 worktree at staging time; manifest's `bash_exec` allowlist (only `"git status"`) would silence the watcher role for 24h. Operator chose "stage for next session" — separate rrr surface when M0-G1 actually activates.
   - **memory.md size post-retro.** Pre-retro: 364 lines. Actual post-retro: 394 lines (`wc -l` verified). **6 lines of headroom** to the 400-line consolidate trigger — does NOT fire on this rrr. Pre-write estimate (~420) was wrong: long markdown bullets become single hard-wrapped lines in `wc -l`, compressing the bullet count to ~30 file lines. **Consolidate trigger fires on the next rrr** if it adds >6 lines (any non-trivial rrr will). Soft-lesson, 1 application: estimate `wc -l` impact from `\n` count, not bullet count.
+
+## #58 / PR #61 — M0-G1 PreToolUse Hook Gate + mint-manifest CLI (2026-06-09)
+
+> Issue #58 (operator-authored) → PR #61 merged at `8fadb29`. agent-1 was Engineer + self-REV (Request Changes then fix); operator merged after CI green. Deliverables: `hook_gate.py`, `bst-pre-tool-use.sh`, `mint-manifest.py`, `.claude/settings.json`; `shim.py` extended with `all_nonces()`.
+
+- **What worked:**
+  - **Self-review → Request Changes → fix loop caught 3 real defects.** `import fcntl` unused leftover, `log._spent` private access in `_save_nonce_log`, and `mint-manifest.py` silently discarding a generated key when `--key-out` was absent. All three fixed in a single commit before CI ran. The self-review cycle is load-bearing; it earned its place.
+  - **Public accessor for nonce persistence.** `all_nonces()` on `SpentNonceLog` kept the nonce log encapsulated while letting `_save_nonce_log` serialize it without touching internals. Clean boundary.
+  - **Subprocess integration tests.** `_run_hook` spawns the hook as a real subprocess (`uv run python -m bst_coffee.l0.hook_gate`), proving the full pipeline end-to-end. `shutil.which("uv")` + explicit `PATH` in env prevented `FileNotFoundError` on CI.
+  - **File-backed nonce log bridges per-process invocations.** `BST_NONCE_LOG_PATH` / `/tmp/bst-nonce-{PPID}.json` atomic-write pattern correctly carries `SpentNonceLog` state across Claude Code's per-tool-call subprocess spawns.
+  - **Security hygiene on mint-manifest.** `path.chmod(0o600)` on private key; `--gen-key` without `--key-out` now exits 1 instead of silently discarding the key.
+
+- **What broke:**
+  - **Scope guard cascade — 3 CI iterations.** `shim.py` was modified in this PR (`all_nonces()` add), so every existing scope guard fired when diffing vs main. Each guard then found the M0-G1 files as "unexpected." Fix (`5fa03e7`) added the M0-G1 files to all 5 old guards. That commit itself modified 5 test files, which triggered `test_l0_hook_gate.py`'s guard — requiring a second fix (`016dc84`). Three pushes total before green. **Pattern name:** expanding scope guard cascade. It terminates when all guards include all PR-touched files. **Prevention:** before pushing any PR that modifies `shim.py` or test files, run `git diff origin/main --name-only`, collect the full file set, and update all scope guard `expected` sets in one pass.
+  - **Cascade is structural, not accidental.** The cumulative guard design deliberately cross-references all PRs — the cost is that any PR touching shared files (especially `shim.py`) triggers every guard simultaneously. Awareness speeds resolution; this is the first documented instance.
+
+- **Rule change → AGENTS.md:** **none.** Two soft-lessons at 1 application each: (i) scope guard cascade pattern — new, below ≥3 bar, documented here; (ii) pre-PR `ruff check` discipline — `import fcntl` was a self-caught pre-merge issue. Both below promotion bar.
+
+- **What's NOT covered:**
+  - **`.claude/settings.json` propagation to agents/2 and agents/3** is an operator-side step; the files were created in those worktrees but are not tracked in the PR diff.
+  - **Nonce multi-call follow-up** (carried forward from #44/PR#46 retro) — still no issue filed; still future-watch.
+  - **memory.md size post-retro.** Pre-retro: 394 lines (after #57 retro landed). Actual post-retro: 416 lines (`wc -l` verified). **Consolidate stage fires on this rrr.**
