@@ -208,6 +208,8 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/l0/hook_gate.py",
         ".claude/settings.json",
         "tests/test_l0_hook_gate.py",
+        # shim.py extended to add SpentNonceLog.all_nonces() public accessor
+        "src/bst_coffee/l0/shim.py",
     }
     if not files & expected:
         pytest.skip("not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)")
