@@ -340,3 +340,25 @@ The rule's escape-hatch clause preserves legitimate parallel-draft patterns (sec
   - **G5 (PR #47) rrr** — deserves its own retro or a bundled retro with G3/G4 once those land.
   - **Nonce multi-call follow-up.** Whether operators need multi-ALLOW manifests is a design question for the operator; no issue exists yet. If it surfaces, the nonce-recording call site is `shim.py` at the ALLOW branch.
   - **memory.md size post-retro.** Pre-retro: 315 lines. Actual post-retro: 342 lines (`wc -l` verified). **58 lines of headroom** to the 400-line consolidate trigger. **Consolidate stage will likely fire on the next rrr.** PR #32's `mark_consolidation_merged` helper exists; no post-merge hook calls it yet.
+
+## #49 / PR #52 — L0-G3 Halt mechanics (2026-06-08)
+
+> Issue #49 (operator-authored) → PR #52 merged at `b7a35d6`. agent-2 Engineer; REV verdict (agent-1) posted before merge. Feedback-prompt block mid-workflow caught + resolved via `tmux capture-pane`.
+
+- **What worked:**
+  - **Controller seam is the template for testable side-effecting shim actions.** Direct `os.kill` in the shim would terminate pytest on any HALT_HARD test. `HaltControllerProtocol` + `RecordingHaltController` + `_NullHaltController` default is the correct three-part pattern: production real, test observable, backward-compat preserved. Future shim actions with process-level side effects should follow the same seam.
+  - **Sticky-soft-beats-HALT_HARD precedence and rationale documented in code.** Once in read-only mode, escalating removes the operator's ability to inspect state. In-code comment explains the WHY — correct level of documentation for a security-critical ordering decision.
+  - **First-pass clean implementation.** 7/7 plan tests green on first push. Full suite 76 passed / 7 skipped — all PR #46 + PR #47 tests held.
+  - **Reviewer pane inspection unblocked a stuck agent.** After 3 failed GitHub polls, `tmux capture-pane` revealed agent-2 blocked at a Claude feedback prompt (branch pushed, PR not yet opened). `tmux send-keys "0"` dismissed it; PR #52 opened within seconds. Pane-state check was the correct diagnostic, not GitHub polling.
+  - **13th consecutive Engineer switch-off** (#1/#4/#12/#5/#32/#36/#37/#38/#39/#40/#46/#48/**#52**). Hard rule unbroken.
+
+- **What broke:**
+  - **4 polls before pane inspection.** REV polled GitHub 4 times (~8 min) before checking the pane. A `tmux capture-pane` on the second or third poll would have halved recovery time. Soft-lesson, 1 application: **when a PR is overdue from a known agent, check pane state before the next wakeup.**
+  - **Two tests mutate `shim._manifest` directly.** `test_halt_soft_blocks_allow` and `test_halt_hard_after_halt_soft` set `shim._manifest` — internal state access. Acceptable now (routing brief explicitly permitted it); needs migrating to `refresh_manifest()` when that API lands. Soft-lesson, 1 application: private-state test mutations should carry a `# TODO: migrate to refresh_manifest()` comment.
+
+- **Rule change → AGENTS.md:** **none.** Two soft-lessons at 1 application each. Below ≥3 bar.
+
+- **What's NOT covered:**
+  - **G3 operator-runbook items** — cluster halt, supervisor no-auto-restart, two-stage resumption — spec-defined, operator runbook, not codebase.
+  - **`refresh_manifest()` API** — not yet an issue; two private-state mutations above are the forward pointer.
+  - **memory.md size post-retro.** Pre-retro: 342 lines. Actual post-retro: 364 lines (`wc -l` verified). **36 lines of headroom** to the 400-line consolidate trigger. **Consolidate stage fires on the next rrr.**
