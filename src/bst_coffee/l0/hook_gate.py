@@ -136,10 +136,10 @@ def main() -> int:
     nonce_log = _load_nonce_log()
 
     shim = ToolShim.from_env(nonce_log=nonce_log)
+    _save_nonce_log(nonce_log)  # nonce recorded at session init; persist before first call
     result = shim.check_call(tool=capability, target=target)
 
     if result.verdict is Verdict.ALLOW:
-        _save_nonce_log(nonce_log)
         return 0
 
     reason = result.reason or result.trigger_clause or result.verdict.name

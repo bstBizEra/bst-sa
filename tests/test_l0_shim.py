@@ -175,26 +175,31 @@ def test_nonce_replay_halts_hard(
     pubkey_path: Path,
     tmp_path: Path,
 ) -> None:
-    """Criterion 5: same manifest nonce used twice in same session → HALT_HARD."""
+    """Criterion 5 (updated for session-scoped nonce): nonce is recorded at
+    session init (from_env) and subsequent calls on the same shim all ALLOW.
+
+    The per-call nonce-replay check is removed. The nonce is a per-manifest
+    identifier — once recorded at session init it must not block subsequent
+    calls within the same session.
+    """
     manifest_path = build_signed_manifest(
         keypair=keypair,
         tmp_path=tmp_path,
         capabilities={"gh_pr_create": ["owner/repo"]},
+        nonce="nonce-session-init-test",
     )
-    sink = CapturingSink()
     nonce_log = SpentNonceLog()
     shim = ToolShim.from_env(
         env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
-        sink=sink,
         nonce_log=nonce_log,
     )
-    # First call: ALLOW (records the nonce)
+    # Nonce must be in the log after from_env — recorded at session init
+    assert nonce_log.has_seen("nonce-session-init-test")
+    # Both calls should ALLOW — no per-call nonce check
     r1 = shim.check_call(tool="gh_pr_create", target="owner/repo")
-    assert r1.verdict is Verdict.ALLOW
-    # Second call same nonce → HALT_HARD
     r2 = shim.check_call(tool="gh_pr_create", target="owner/repo")
-    assert r2.verdict is Verdict.HALT_HARD
-    assert r2.trigger_clause == "G2-R2-#5"
+    assert r1.verdict is Verdict.ALLOW
+    assert r2.verdict is Verdict.ALLOW
 
 
 def test_empty_capability_denies(
@@ -409,11 +414,7 @@ def test_bash_exec_glob_pattern_matches(
     pubkey_path: Path,
     tmp_path: Path,
 ) -> None:
-    """B2: bash_exec: ["git *"] allows git status but denies npm install.
-
-    Each assertion uses a fresh shim (fresh SpentNonceLog) to avoid hitting
-    the per-session nonce-replay guard (B3) between the two calls.
-    """
+    """B2: bash_exec: ["git *"] allows git status but denies npm install."""
     manifest_path = build_signed_manifest(
         keypair=keypair,
         tmp_path=tmp_path,
@@ -449,10 +450,7 @@ def test_exact_match_still_works_with_glob_engine(
     pubkey_path: Path,
     tmp_path: Path,
 ) -> None:
-    """B2: exact-string patterns continue to work after switching to fnmatch.
-
-    Each assertion uses a fresh shim to avoid nonce-replay between calls (B3).
-    """
+    """B2: exact-string patterns continue to work after switching to fnmatch."""
     manifest_path = build_signed_manifest(
         keypair=keypair,
         tmp_path=tmp_path,
@@ -470,10 +468,7 @@ def test_file_write_glob_path_matches(
     pubkey_path: Path,
     tmp_path: Path,
 ) -> None:
-    """B2: file_write: ["/opt/bst-sa/agents/1/*"] allows any file under that path.
-
-    Each assertion uses a fresh shim to avoid nonce-replay between calls (B3).
-    """
+    """B2: file_write: ["/opt/bst-sa/agents/1/*"] allows any file under that path."""
     manifest_path = build_signed_manifest(
         keypair=keypair,
         tmp_path=tmp_path,
@@ -488,6 +483,67 @@ def test_file_write_glob_path_matches(
     assert deny_shim.check_call(
         tool="file_write", target="/opt/bst-sa/agents/2/src/foo.py"
     ).verdict is Verdict.DENY
+
+
+# --- B3: session-scoped nonce tests (issue #68) ---
+
+
+def test_multi_call_same_manifest_no_nonce_replay(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """AC-1: multiple check_call calls on the same shim instance both ALLOW.
+
+    Nonce is recorded once at session init (from_env); subsequent calls on
+    the same manifest must not be blocked by a per-call nonce check.
+    """
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"file_write": ["/opt/bst-sa/agents/3/src/a.py"]},
+        nonce="nonce-multi-call",
+    )
+    sink = CapturingSink()
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
+        sink=sink,
+    )
+    r1 = shim.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/a.py")
+    r2 = shim.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/a.py")
+    assert r1.verdict is Verdict.ALLOW, f"first call: {r1}"
+    assert r2.verdict is Verdict.ALLOW, f"second call: {r2}"
+    auth = [e for e in sink.events if e.get("event_type") == "tool_call_authorized"]
+    assert len(auth) == 2
+
+
+def test_nonce_replay_detected_at_startup(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """AC-3: nonce is recorded into SpentNonceLog at session init (from_env),
+    before any check_call is made.
+
+    This proves the recording happens at startup rather than per-call: the
+    nonce is in the log immediately after from_env returns, without needing
+    a check_call to trigger it.
+    """
+    nonce_value = "nonce-startup-record"
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"file_write": ["/opt/bst-sa/agents/3/src/b.py"]},
+        nonce=nonce_value,
+    )
+    nonce_log = SpentNonceLog()
+    assert not nonce_log.has_seen(nonce_value)
+    ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
+        nonce_log=nonce_log,
+    )
+    # Nonce must be in the log after from_env — no check_call needed
+    assert nonce_log.has_seen(nonce_value)
 
 
 # --- Scope guard ---
