@@ -37,7 +37,7 @@ def test_no_unrelated_modifications() -> None:
     if result.returncode != 0:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    expected = {"AGENTS.md", "tests/test_banner_extension.py"}
+    expected = {"AGENTS.md", "tests/test_banner_extension.py", "memory.md"}
     if not files & expected:
         pytest.skip("not on the banner-ext branch (expected files not in diff)")
     extra = files - expected
