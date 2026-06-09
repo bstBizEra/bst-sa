@@ -43,6 +43,7 @@ clause that made the call:
 from __future__ import annotations
 
 import enum
+import fnmatch
 import hashlib
 import json
 import os
@@ -709,7 +710,7 @@ class ToolShim:
 
         normalized = _normalize_target(target)
         for pattern in granted_targets:
-            if _normalize_target(pattern) == normalized:
+            if fnmatch.fnmatch(normalized, _normalize_target(pattern)):
                 # G2-R2-#13: check for an overrun lease before issuing a new one.
                 # An active lease past 2× its window means the prior wrapper
                 # crashed — the agent is in an unsafe state.

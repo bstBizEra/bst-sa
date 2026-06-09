@@ -401,6 +401,95 @@ def test_ambiguous_target_halts_soft(
     assert result.trigger_clause == "G2-R2-#10"
 
 
+# --- Glob pattern matching (B2, issue #68) ---
+
+
+def test_bash_exec_glob_pattern_matches(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """B2: bash_exec: ["git *"] allows git status but denies npm install.
+
+    Each assertion uses a fresh shim (fresh SpentNonceLog) to avoid hitting
+    the per-session nonce-replay guard (B3) between the two calls.
+    """
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"bash_exec": ["git *"]},
+    )
+    env = env_for(manifest_path=manifest_path, pubkey_path=pubkey_path)
+    allow_shim = ToolShim.from_env(env=env)
+    assert allow_shim.check_call(tool="bash_exec", target="git status").verdict is Verdict.ALLOW
+    deny_shim = ToolShim.from_env(env=env)
+    assert deny_shim.check_call(tool="bash_exec", target="npm install").verdict is Verdict.DENY
+
+
+def test_bash_exec_glob_prefix_matches(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """B2: bash_exec: ["uv run pytest*"] allows 'uv run pytest -x -q'."""
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"bash_exec": ["uv run pytest*"]},
+    )
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path)
+    )
+    result = shim.check_call(tool="bash_exec", target="uv run pytest -x -q")
+    assert result.verdict is Verdict.ALLOW
+
+
+def test_exact_match_still_works_with_glob_engine(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """B2: exact-string patterns continue to work after switching to fnmatch.
+
+    Each assertion uses a fresh shim to avoid nonce-replay between calls (B3).
+    """
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"gh_comment": ["owner/repo#26"]},
+    )
+    env = env_for(manifest_path=manifest_path, pubkey_path=pubkey_path)
+    allow_shim = ToolShim.from_env(env=env)
+    assert allow_shim.check_call(tool="gh_comment", target="owner/repo#26").verdict is Verdict.ALLOW
+    deny_shim = ToolShim.from_env(env=env)
+    assert deny_shim.check_call(tool="gh_comment", target="owner/repo#99").verdict is Verdict.DENY
+
+
+def test_file_write_glob_path_matches(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """B2: file_write: ["/opt/bst-sa/agents/1/*"] allows any file under that path.
+
+    Each assertion uses a fresh shim to avoid nonce-replay between calls (B3).
+    """
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"file_write": ["/opt/bst-sa/agents/1/*"]},
+    )
+    env = env_for(manifest_path=manifest_path, pubkey_path=pubkey_path)
+    allow_shim = ToolShim.from_env(env=env)
+    assert allow_shim.check_call(
+        tool="file_write", target="/opt/bst-sa/agents/1/src/foo.py"
+    ).verdict is Verdict.ALLOW
+    deny_shim = ToolShim.from_env(env=env)
+    assert deny_shim.check_call(
+        tool="file_write", target="/opt/bst-sa/agents/2/src/foo.py"
+    ).verdict is Verdict.DENY
+
+
 # --- Scope guard ---
 
 
