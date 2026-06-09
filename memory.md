@@ -36,11 +36,9 @@ Three objective triggers — (a) ≥3 clean applications across distinct tasks, 
 | Engineer switch-off before merge | (a) 4 apps | #17 |
 | One pane per task | (b) 2 recurrences | #37 |
 | Sync before announcing | (b) 6 recurrences | #40 |
-
-**Pending promotion (articulation-hold from #57 rrr):**
-- **Evidence-required pushback on low-anchor directives** — 3 applications (CI re-fix stale-state; PAT no anchor; M0-G1 activation no script). Trigger (a) met. Bound to: (a) destructive/one-way actions, (b) directives without an artifact (file path, sha, link), (c) directives contradicting observable live state. Route to next rrr for AGENTS.md PR.
-- **Sync-before-announcing commit-log extension** — 2 applications. `git log origin/<branch> --since=<verdict-time>` before relaying "waiting on X" or "still unfixed". Trigger (b) met. Route to next rrr.
-- **Check pane state on 2nd overdue poll** — 2 applications (#49: 4 polls before capture-pane; #65: 5 routings to gate-locked session). Trigger (b) met. Rule: when a routed agent hasn't produced visible output by the 2nd expected poll interval, capture the pane before sending more messages. Route to next rrr.
+| Commit-log check before "still waiting" | (b) 2 apps | #69 |
+| Require artifact before low-anchor directives | (a) 3 apps | #69 |
+| Check pane state on 2nd overdue poll | (b) 2 recurrences | #69 |
 
 ## Archive: Phase 1/2 + Governance (2026-06-06/07)
 
