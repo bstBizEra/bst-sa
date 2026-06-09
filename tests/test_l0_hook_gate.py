@@ -267,37 +267,43 @@ def test_enforce_flag_without_manifest_stays_audit_only(tmp_path: Path) -> None:
 
 
 def test_two_hook_calls_same_session_both_allow(tmp_path: Path) -> None:
-    """AC-2 + AC-4: two hook subprocess calls sharing a nonce log both exit 0.
+    """AC-2 + AC-4: two hook subprocess calls with distinct manifests both exit 0.
 
-    Simulates a single Claude Code session making two tool calls under the
-    same manifest. The nonce is recorded at session init (first call) and
-    persisted to the shared nonce log file. The second call loads the same
-    log, sees the nonce already recorded (no replay error — nonce check now
-    lives in from_env, and the shim does not re-check it per call), and
-    ALLOWs the call.
+    Each tool call in a session must present its own manifest (unique nonce).
+    The first call records nonce-A; the second call presents nonce-B (fresh
+    manifest) — both exit 0. Using the same manifest twice would replay the
+    nonce and HALT_HARD on the second call.
     """
     priv, pub = _gen_keypair()
-    manifest_path = tmp_path / "manifest.json"
     pubkey_path = tmp_path / "operator.pub.pem"
     nonce_log = tmp_path / "nonce.json"
     target = "/opt/bst-sa/agents/3/src/bst_coffee/l0/shim.py"
 
     _write_pubkey(pub, pubkey_path)
+
+    manifest_1 = tmp_path / "manifest1.json"
     _write_manifest(
         priv=priv,
-        path=manifest_path,
+        path=manifest_1,
         capabilities={"file_write": [target]},
-        nonce="nonce-two-calls",
+        nonce="nonce-call-1",
     )
-    env = {
-        "BST_MANIFEST_PATH": str(manifest_path),
-        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
-    }
+
+    manifest_2 = tmp_path / "manifest2.json"
+    _write_manifest(
+        priv=priv,
+        path=manifest_2,
+        capabilities={"file_write": [target]},
+        nonce="nonce-call-2",
+    )
 
     r1 = _run_hook(
         tool_name="Edit",
         tool_input={"file_path": target, "old_string": "x", "new_string": "y"},
-        env=env,
+        env={
+            "BST_MANIFEST_PATH": str(manifest_1),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        },
         nonce_log_path=nonce_log,
     )
     assert r1.returncode == 0, f"first call must ALLOW; stderr={r1.stderr!r}"
@@ -305,7 +311,10 @@ def test_two_hook_calls_same_session_both_allow(tmp_path: Path) -> None:
     r2 = _run_hook(
         tool_name="Edit",
         tool_input={"file_path": target, "old_string": "y", "new_string": "z"},
-        env=env,
+        env={
+            "BST_MANIFEST_PATH": str(manifest_2),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        },
         nonce_log_path=nonce_log,
     )
     assert r2.returncode == 0, f"second call must ALLOW; stderr={r2.stderr!r}"

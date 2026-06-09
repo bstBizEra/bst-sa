@@ -546,18 +546,16 @@ def test_nonce_recorded_before_first_check_call(
     assert nonce_log.has_seen(nonce_value)
 
 
-def test_preseeded_nonce_log_does_not_block(
+def test_preseeded_nonce_halts_hard(
     keypair: tuple[Ed25519PrivateKey, Any],
     pubkey_path: Path,
     tmp_path: Path,
 ) -> None:
-    """Explicit assertion that a pre-seeded SpentNonceLog no longer blocks.
+    """Nonce already in SpentNonceLog when from_env runs → HALT_HARD G2-R2-#5.
 
-    Previously (per-call nonce check) loading a manifest whose nonce was
-    already in the log would HALT_HARD. With session-scoped nonces, the
-    recording in from_env is idempotent — re-presenting a manifest whose
-    nonce is already logged is permitted. Replay protection is delegated
-    to expires_at + Ed25519 signature.
+    Models re-use of a manifest whose nonce was already recorded in the
+    current session (e.g. the same manifest presented a second time).
+    Replay protection is enforced at session init (from_env), not per call.
     """
     nonce_value = "nonce-preseeded"
     manifest_path = build_signed_manifest(
@@ -567,13 +565,48 @@ def test_preseeded_nonce_log_does_not_block(
         nonce=nonce_value,
     )
     nonce_log = SpentNonceLog()
-    nonce_log.record(nonce_value)  # simulate nonce already present (e.g. same session)
+    nonce_log.record(nonce_value)
     shim = ToolShim.from_env(
         env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
         nonce_log=nonce_log,
     )
     result = shim.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/c.py")
-    assert result.verdict is Verdict.ALLOW
+    assert result.verdict is Verdict.HALT_HARD
+    assert result.trigger_clause == "G2-R2-#5"
+    assert result.reason == "nonce_replay"
+
+
+def test_second_from_env_same_nonce_halts_hard(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Second from_env call with the same nonce already in the shared log → HALT_HARD.
+
+    Simulates two separate hook subprocesses loading the same manifest
+    within the same session (shared nonce log). The second load is detected
+    as a nonce replay at session init and the shim is fail-closed.
+    """
+    nonce_value = "nonce-second-from-env"
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"file_write": ["/opt/bst-sa/agents/3/src/d.py"]},
+        nonce=nonce_value,
+    )
+    env = env_for(manifest_path=manifest_path, pubkey_path=pubkey_path)
+    shared_log = SpentNonceLog()
+
+    # First from_env: records nonce, ALLOW
+    shim1 = ToolShim.from_env(env=env, nonce_log=shared_log)
+    r1 = shim1.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/d.py")
+    assert r1.verdict is Verdict.ALLOW
+
+    # Second from_env with same log: nonce already present → HALT_HARD
+    shim2 = ToolShim.from_env(env=env, nonce_log=shared_log)
+    r2 = shim2.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/d.py")
+    assert r2.verdict is Verdict.HALT_HARD
+    assert r2.trigger_clause == "G2-R2-#5"
 
 
 # --- Scope guard ---
