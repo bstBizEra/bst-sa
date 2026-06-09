@@ -170,7 +170,7 @@ def test_expired_manifest_halts_soft(
     assert result.trigger_clause == "G2-R2-#4"
 
 
-def test_nonce_replay_halts_hard(
+def test_nonce_recorded_at_session_init(
     keypair: tuple[Ed25519PrivateKey, Any],
     pubkey_path: Path,
     tmp_path: Path,
@@ -517,7 +517,7 @@ def test_multi_call_same_manifest_no_nonce_replay(
     assert len(auth) == 2
 
 
-def test_nonce_replay_detected_at_startup(
+def test_nonce_recorded_before_first_check_call(
     keypair: tuple[Ed25519PrivateKey, Any],
     pubkey_path: Path,
     tmp_path: Path,
@@ -544,6 +544,36 @@ def test_nonce_replay_detected_at_startup(
     )
     # Nonce must be in the log after from_env — no check_call needed
     assert nonce_log.has_seen(nonce_value)
+
+
+def test_preseeded_nonce_log_does_not_block(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Explicit assertion that a pre-seeded SpentNonceLog no longer blocks.
+
+    Previously (per-call nonce check) loading a manifest whose nonce was
+    already in the log would HALT_HARD. With session-scoped nonces, the
+    recording in from_env is idempotent — re-presenting a manifest whose
+    nonce is already logged is permitted. Replay protection is delegated
+    to expires_at + Ed25519 signature.
+    """
+    nonce_value = "nonce-preseeded"
+    manifest_path = build_signed_manifest(
+        keypair=keypair,
+        tmp_path=tmp_path,
+        capabilities={"file_write": ["/opt/bst-sa/agents/3/src/c.py"]},
+        nonce=nonce_value,
+    )
+    nonce_log = SpentNonceLog()
+    nonce_log.record(nonce_value)  # simulate nonce already present (e.g. same session)
+    shim = ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path),
+        nonce_log=nonce_log,
+    )
+    result = shim.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/c.py")
+    assert result.verdict is Verdict.ALLOW
 
 
 # --- Scope guard ---
