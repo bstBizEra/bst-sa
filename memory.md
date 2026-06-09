@@ -40,6 +40,7 @@ Three objective triggers — (a) ≥3 clean applications across distinct tasks, 
 **Pending promotion (articulation-hold from #57 rrr):**
 - **Evidence-required pushback on low-anchor directives** — 3 applications (CI re-fix stale-state; PAT no anchor; M0-G1 activation no script). Trigger (a) met. Bound to: (a) destructive/one-way actions, (b) directives without an artifact (file path, sha, link), (c) directives contradicting observable live state. Route to next rrr for AGENTS.md PR.
 - **Sync-before-announcing commit-log extension** — 2 applications. `git log origin/<branch> --since=<verdict-time>` before relaying "waiting on X" or "still unfixed". Trigger (b) met. Route to next rrr.
+- **Check pane state on 2nd overdue poll** — 2 applications (#49: 4 polls before capture-pane; #65: 5 routings to gate-locked session). Trigger (b) met. Rule: when a routed agent hasn't produced visible output by the 2nd expected poll interval, capture the pane before sending more messages. Route to next rrr.
 
 ## Archive: Phase 1/2 + Governance (2026-06-06/07)
 
@@ -129,6 +130,27 @@ _(append after each merge)_
 - **Rule change → AGENTS.md:** none. All at 1–2 applications.
 
 - **NOT covered:** `.claude/settings.json` propagation to agents/2+3 (operator step); nonce multi-call follow-up; M0-G2 + M0-G5 pending operator provisioning.
+
+## #65 / PR #66 — hook_gate flagged-enforce exit 2 (2026-06-09)
+
+> Issue #65 → PR #66 merged `eec52ee`. ARCHI as ENGIN + self-REV (agents/2 + agents/3 gate-locked, ARCHI fallback per operator decision).
+
+- **What worked:**
+  - **WATCH advisory before code landed.** Live ToolShim demo (real signed manifest) showed unconditional exit-2 flip would HALT_HARD every pane immediately: no manifest env wired, exact-match capability gap, single-use nonce. Advisory arrived before any PR was opened → plan revised to flagged-enforce. Bricking prevented.
+  - **`_should_enforce()` safety design.** Requires BOTH `BST_L0_ENFORCE=1` AND `BST_MANIFEST_PATH` → unprovisioned panes stay audit-only even with flag set. Guards the two independent failure modes (flag without manifest; manifest without flag).
+  - **Plan iteration on issue comments.** Two plan revisions posted on #65 before implementation. Operator +1 on each. In-repo authorization trail intact.
+  - **ARCHI-as-ENGIN fallback was clean.** Once gate-lock confirmed on both agent panes, implemented directly (15 lines, 0 cascades, 104 tests green first push). Small PR executed in one pass.
+  - **`git diff origin/main --name-only` pre-push.** Only 2 files in diff — confirmed before push. No scope guard cascade.
+
+- **What broke:**
+  - **Gate-lock cascade.** `settings.json` was propagated to agents/2+3 after PR #61 without provisioning manifests → `bst-pre-tool-use.sh` blocked every tool call in both panes. The hook fix was unimplementable by the agents it was supposed to fix. Root cause: provisioning step from #61 NOT-covered list was skipped.
+  - **5 routing attempts before root cause diagnosed.** Each routing to gate-locked agent-2 bounced with "HALT_HARD, cannot act." Should have captured pane state on 2nd no-PR poll (per #49 lesson). Same mistake as #49 — **2nd occurrence**. Trigger (b) met; route to AGENTS.md.
+  - **Two parallel wrong implementations.** agents/2 started `fix/l0-hook-gate-exit-2`; agents/3 independently started `fix/l0-m0-g1-exit-code`. Both had unconditional `return 2`. Neither was cleanly aborted before revised plan was finalized. Abort messages sent to gate-locked sessions — undeliverable.
+  - **`tmux kill-pane` required; UI restart didn't take.** Three "kill and relaunch" attempts via Claude Code's session-restart UI reloaded the same gate-locked process. Only `tmux kill-pane -t ai-bst-sa:0.2` terminates the Claude Code process. Pane must then be manually recreated.
+
+- **Rule change → AGENTS.md:** "Check pane state on 2nd overdue poll (not 4th+)" — 2nd occurrence (first in #49 retro). Trigger (b) met. Route to next rrr PR as AGENTS.md promotion.
+
+- **NOT covered:** agents/2 + agents/3 still gate-locked; three companion issues before `BST_L0_ENFORCE=1` can be turned on: (a) capability grammar → prefix/pattern; (b) session-scoped nonce; (c) `BST_MANIFEST_PATH` provisioning in pane env.
 
 ## Consolidation changelog (chore/consolidate-memory, 2026-06-09)
 
