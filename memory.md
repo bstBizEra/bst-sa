@@ -150,6 +150,25 @@ _(append after each merge)_
 
 - **NOT covered:** agents/2 + agents/3 still gate-locked; three companion issues before `BST_L0_ENFORCE=1` can be turned on: (a) capability grammar → prefix/pattern; (b) session-scoped nonce; (c) `BST_MANIFEST_PATH` provisioning in pane env.
 
+## #68-B2 / PR #70 — L0 Glob Pattern Matching for Capability Targets (2026-06-09)
+
+> Issue #68 Blocker 2 → PR #70 merged `f8e80fa9`. agent-2 Engineer; agent-1 REV.
+
+- **What worked:**
+  - **Minimal diff.** One `import fnmatch` + one-line change in `check_call`; 4 new tests. Zero scope creep.
+  - **Fresh-shim-per-test pattern.** Each test instantiates a new shim to dodge the B3 single-use nonce constraint cleanly, without modifying B3's scope.
+  - **`_normalize_target` passthrough safe.** Strip + casefold only; no path mangling. Confirmed before coding — no surprises at review.
+  - **B2/B3 sequencing respected.** agent-3 waited on B2 merge before opening B3 PR — no `shim.py` conflict.
+
+- **What broke:**
+  - Nothing material. CI green first push.
+
+- **Non-blocking edge case noted at review:** `fnmatch` treats `[`/`]` in literal target strings as character-class metacharacters. Current naming conventions avoid brackets; spec should note escaping policy before enforcement mode is enabled.
+
+- **Rule change → AGENTS.md:** none. All at ≤1 application.
+
+- **NOT covered:** B3 (session-scoped nonce, agent-3, `fix/l0-b3-session-nonce`) pending; Blocker 1 (`BST_MANIFEST_PATH` pane-env wiring) is operator step, deferred until B2+B3 done.
+
 ## Consolidation changelog (chore/consolidate-memory, 2026-06-09)
 
 > Fired at 416 lines (threshold 400). Archived 15 pre-L0 retro sections (PRs #6–#40) into compact blocks above. Kept full detail for #44, #49, #51, #58. No AGENTS.md promotions in this pass (pending promotions noted in ledger above for next rrr PR).
