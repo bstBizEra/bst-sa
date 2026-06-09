@@ -186,6 +186,82 @@ def test_hook_blocks_denied_target(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Flagged-enforce exit-code tests (issue #65)
+# ---------------------------------------------------------------------------
+
+
+def test_halt_hard_exits_2_with_enforce_flag(tmp_path: Path) -> None:
+    """BST_L0_ENFORCE=1 + manifest present + blocking verdict → exit 2 (blocks).
+
+    This is the regression test for issue #65. Exit 1 = audit-only (tool runs
+    despite the verdict). Exit 2 = Claude Code cancels the tool call. This test
+    proves that enforcement is active when the flag is on and a manifest is wired.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"file_write": ["/opt/bst-sa/agents/1/src/safe.py"]},
+        nonce="nonce-enforce-block",
+    )
+    result = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": "rm -rf /"},  # not in granted set → DENY
+        env={
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+            "BST_L0_ENFORCE": "1",
+        },
+        nonce_log_path=nonce_log,
+    )
+    assert result.returncode == 2, (
+        f"enforce mode must exit 2 to block the tool call; "
+        f"got {result.returncode} — hook is audit-only if this fails"
+    )
+
+
+def test_blocking_verdict_exits_1_without_enforce_flag(tmp_path: Path) -> None:
+    """Default (no BST_L0_ENFORCE): blocking verdict exits 1, not 2 (audit-only).
+
+    Proves that the default mode does not block tool calls — verdicts are
+    logged to stderr but the tool proceeds. Guards against accidentally
+    turning on enforcement without provisioning manifests in all panes.
+    """
+    nonce_log = tmp_path / "nonce.json"
+    result = _run_hook(
+        tool_name="Edit",
+        tool_input={"file_path": "/etc/passwd"},
+        env={},  # no manifest, no flag → HALT_HARD → audit-only
+        nonce_log_path=nonce_log,
+    )
+    assert result.returncode == 1, (
+        f"audit-only by default (no BST_L0_ENFORCE); got {result.returncode}"
+    )
+
+
+def test_enforce_flag_without_manifest_stays_audit_only(tmp_path: Path) -> None:
+    """BST_L0_ENFORCE=1 but no BST_MANIFEST_PATH → still exit 1.
+
+    Guards against bricking panes that have the flag set before manifest
+    infrastructure is provisioned. Both conditions must be true to enforce.
+    """
+    nonce_log = tmp_path / "nonce.json"
+    result = _run_hook(
+        tool_name="Edit",
+        tool_input={"file_path": "/etc/passwd"},
+        env={"BST_L0_ENFORCE": "1"},  # flag set, no BST_MANIFEST_PATH
+        nonce_log_path=nonce_log,
+    )
+    assert result.returncode == 1, (
+        f"no manifest → audit-only even with BST_L0_ENFORCE=1; got {result.returncode}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Scope guard
 # ---------------------------------------------------------------------------
 

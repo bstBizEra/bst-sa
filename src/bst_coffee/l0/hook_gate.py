@@ -67,6 +67,19 @@ def _extract(tool_name: str, tool_input: dict) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 
 
+def _should_enforce() -> bool:
+    """Return True only when BST_L0_ENFORCE=1 and a manifest path is configured.
+
+    Requires both conditions so that panes without a wired manifest stay in
+    audit-only mode even if the flag is set — prevents bricking sessions that
+    haven't had manifest infrastructure provisioned yet.
+    """
+    return (
+        os.environ.get("BST_L0_ENFORCE") == "1"
+        and bool(os.environ.get("BST_MANIFEST_PATH"))
+    )
+
+
 def _nonce_log_path() -> Path:
     env_path = os.environ.get("BST_NONCE_LOG_PATH")
     if env_path:
@@ -111,7 +124,7 @@ def main() -> int:
         payload = json.loads(raw)
     except (json.JSONDecodeError, ValueError) as exc:
         print(f"bst-hook: invalid JSON from stdin: {exc}", file=sys.stderr)
-        return 1  # fail-closed
+        return 2 if _should_enforce() else 1  # fail-closed
 
     tool_name: str = payload.get("tool_name", "")
     tool_input: dict = payload.get("tool_input", {})
@@ -134,7 +147,7 @@ def main() -> int:
         f"bst-hook: {result.verdict.name} — {capability} on {target!r} [{reason}]",
         file=sys.stderr,
     )
-    return 1
+    return 2 if _should_enforce() else 1  # exit 2 blocks in Claude Code; exit 1 is audit-only
 
 
 if __name__ == "__main__":
