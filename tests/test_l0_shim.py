@@ -546,16 +546,17 @@ def test_nonce_recorded_before_first_check_call(
     assert nonce_log.has_seen(nonce_value)
 
 
-def test_preseeded_nonce_halts_hard(
+def test_preseeded_nonce_log_does_not_block(
     keypair: tuple[Ed25519PrivateKey, Any],
     pubkey_path: Path,
     tmp_path: Path,
 ) -> None:
-    """Nonce already in SpentNonceLog when from_env runs → HALT_HARD G2-R2-#5.
+    """Nonce already in SpentNonceLog when from_env runs → recording is idempotent, ALLOW.
 
-    Models re-use of a manifest whose nonce was already recorded in the
-    current session (e.g. the same manifest presented a second time).
-    Replay protection is enforced at session init (from_env), not per call.
+    Models call N (N>1) in a session: the file-backed log already contains
+    the manifest nonce from call 1. from_env skips recording (nonce already
+    present) and proceeds. Replay protection is via expires_at + Ed25519,
+    not per-call nonce enforcement.
     """
     nonce_value = "nonce-preseeded"
     manifest_path = build_signed_manifest(
@@ -571,21 +572,19 @@ def test_preseeded_nonce_halts_hard(
         nonce_log=nonce_log,
     )
     result = shim.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/c.py")
-    assert result.verdict is Verdict.HALT_HARD
-    assert result.trigger_clause == "G2-R2-#5"
-    assert result.reason == "nonce_replay"
+    assert result.verdict is Verdict.ALLOW
 
 
-def test_second_from_env_same_nonce_halts_hard(
+def test_second_from_env_same_nonce_allows(
     keypair: tuple[Ed25519PrivateKey, Any],
     pubkey_path: Path,
     tmp_path: Path,
 ) -> None:
-    """Second from_env call with the same nonce already in the shared log → HALT_HARD.
+    """Second from_env with the same nonce already in the shared log → ALLOW.
 
-    Simulates two separate hook subprocesses loading the same manifest
-    within the same session (shared nonce log). The second load is detected
-    as a nonce replay at session init and the shim is fail-closed.
+    Simulates two consecutive hook subprocesses (two tool calls) sharing a
+    file-backed nonce log. The nonce is recorded on the first from_env;
+    the second from_env skips recording (idempotent) and the call succeeds.
     """
     nonce_value = "nonce-second-from-env"
     manifest_path = build_signed_manifest(
@@ -597,16 +596,13 @@ def test_second_from_env_same_nonce_halts_hard(
     env = env_for(manifest_path=manifest_path, pubkey_path=pubkey_path)
     shared_log = SpentNonceLog()
 
-    # First from_env: records nonce, ALLOW
     shim1 = ToolShim.from_env(env=env, nonce_log=shared_log)
     r1 = shim1.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/d.py")
     assert r1.verdict is Verdict.ALLOW
 
-    # Second from_env with same log: nonce already present → HALT_HARD
     shim2 = ToolShim.from_env(env=env, nonce_log=shared_log)
     r2 = shim2.check_call(tool="file_write", target="/opt/bst-sa/agents/3/src/d.py")
-    assert r2.verdict is Verdict.HALT_HARD
-    assert r2.trigger_clause == "G2-R2-#5"
+    assert r2.verdict is Verdict.ALLOW
 
 
 # --- Scope guard ---
