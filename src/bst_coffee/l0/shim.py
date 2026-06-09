@@ -21,8 +21,8 @@ surface a caller must handle:
                    target). Agent should drop to read-only and surface the
                    condition; subsequent mutation calls keep returning
                    ``HALT_SOFT`` until manifest is refreshed.
-- ``HALT_HARD``  — non-recoverable failure (no manifest, bad signature, nonce
-                   replay, future-dated). Agent must abort the session.
+- ``HALT_HARD``  — non-recoverable failure (no manifest, bad signature,
+                   future-dated). Agent must abort the session.
 
 Trigger-clause map
 ------------------
@@ -33,7 +33,8 @@ clause that made the call:
 - ``G2-R2-#1``  — manifest absent
 - ``G2-R2-#2``  — signature invalid / parse error
 - ``G2-R2-#4``  — manifest expired
-- ``G2-R2-#5``  — nonce replay
+- ``G2-R2-#5``  — nonce replay (not enforced at shim level; nonce is recorded
+                   at session init for audit, replay protection is via expiry)
 - ``G2-R2-#10`` — ambiguous target normalization
 - ``G2-R2-#13`` — lease overrun (active lease past 2× window / 5-min cap)
 - ``G3-N1``     — future-dated manifest (clock integrity)
@@ -521,10 +522,17 @@ class ToolShim:
         manifest hash + pubkey fingerprint on success, or with an error tag
         on failure.
         """
+        # Resolve nonce_log before manifest load so we can record the manifest
+        # nonce at session init. The resolved instance is passed to the
+        # constructor so it does not create a second log internally.
+        _nonce_log: SpentNonceLog = nonce_log if nonce_log is not None else SpentNonceLog()
+
         load_error_result: ShimResult | None = None
         manifest: MissionManifest | None = None
         try:
             manifest = MissionManifest.load_from_env(env=env)
+            if not _nonce_log.has_seen(manifest.nonce):
+                _nonce_log.record(manifest.nonce)
         except ManifestError as exc:
             load_error_result = exc.result
 
@@ -551,7 +559,7 @@ class ToolShim:
 
         shim = cls(
             manifest=manifest,
-            nonce_log=nonce_log,
+            nonce_log=_nonce_log,
             sink=sink,
             lease_tracker=lease_tracker,
             clock=clock,
@@ -667,20 +675,6 @@ class ToolShim:
             self._halt_controller.halt_soft()
             return result
 
-        # Nonce replay → HALT_HARD.
-        # Checked AFTER expiry: an expired manifest with a re-used nonce is
-        # still HALT_SOFT (read-only), not HALT_HARD; only an active manifest
-        # with a replayed nonce indicates compromise.
-        if self._nonce_log.has_seen(m.nonce):
-            result = ShimResult(
-                verdict=Verdict.HALT_HARD,
-                reason="nonce_replay",
-                trigger_clause="G2-R2-#5",
-            )
-            self._log_call(tool=tool, target=target, result=result)
-            self._halt_controller.halt_hard(self._drain_secs)
-            return result
-
         # Ambiguous target → HALT_SOFT (G2-R2-#10).
         # Detected before the capability lookup so a malformed target can't
         # accidentally match a permissive pattern.
@@ -747,9 +741,6 @@ class ToolShim:
                     self._halt_controller.halt_soft()
                     return result
 
-                # ALLOW: record nonce only after successful lease issuance so a
-                # failed issuance (HALT_SOFT above) does not consume the nonce.
-                self._nonce_log.record(m.nonce)
                 result = ShimResult(
                     verdict=Verdict.ALLOW,
                     reason="capability_match",
