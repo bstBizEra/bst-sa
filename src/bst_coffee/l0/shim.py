@@ -21,8 +21,8 @@ surface a caller must handle:
                    target). Agent should drop to read-only and surface the
                    condition; subsequent mutation calls keep returning
                    ``HALT_SOFT`` until manifest is refreshed.
-- ``HALT_HARD``  — non-recoverable failure (no manifest, bad signature,
-                   future-dated). Agent must abort the session.
+- ``HALT_HARD``  — non-recoverable failure (no manifest, bad signature, nonce
+                   replay, future-dated). Agent must abort the session.
 
 Trigger-clause map
 ------------------
@@ -33,8 +33,7 @@ clause that made the call:
 - ``G2-R2-#1``  — manifest absent
 - ``G2-R2-#2``  — signature invalid / parse error
 - ``G2-R2-#4``  — manifest expired
-- ``G2-R2-#5``  — nonce replay (not enforced at shim level; nonce is recorded
-                   at session init for audit, replay protection is via expiry)
+- ``G2-R2-#5``  — nonce replay
 - ``G2-R2-#10`` — ambiguous target normalization
 - ``G2-R2-#13`` — lease overrun (active lease past 2× window / 5-min cap)
 - ``G3-N1``     — future-dated manifest (clock integrity)
@@ -531,7 +530,14 @@ class ToolShim:
         manifest: MissionManifest | None = None
         try:
             manifest = MissionManifest.load_from_env(env=env)
-            if not _nonce_log.has_seen(manifest.nonce):
+            if _nonce_log.has_seen(manifest.nonce):
+                load_error_result = ShimResult(
+                    verdict=Verdict.HALT_HARD,
+                    reason="nonce_replay",
+                    trigger_clause="G2-R2-#5",
+                )
+                manifest = None
+            else:
                 _nonce_log.record(manifest.nonce)
         except ManifestError as exc:
             load_error_result = exc.result
