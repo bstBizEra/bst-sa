@@ -169,6 +169,26 @@ _(append after each merge)_
 
 - **NOT covered:** B3 (session-scoped nonce, agent-3, `fix/l0-b3-session-nonce`) pending; Blocker 1 (`BST_MANIFEST_PATH` pane-env wiring) is operator step, deferred until B2+B3 done.
 
+## #68-B3 / PRs #72+#73 — Session-Scoped Nonce for Multi-Call Manifests (2026-06-09)
+
+> Issue #68 Blocker 3 → PR #72 merged `dbadbef`, PR #73 merged `705f802`. agent-3 Engineer; agent-1 REV (post-merge on #72).
+
+- **What worked:**
+  - **Rebase sequencing clean.** B3 waited for B2 (`f8e80fa`) before opening; one conflict in `tests/test_l0_shim.py` (B2 glob tests vs B3 nonce tests) resolved by keeping both sections.
+  - **Hook-level subprocess test (`test_two_hook_calls_same_session_both_allow`).** Real end-to-end proof: two `_run_hook` subprocess calls sharing a nonce-log file — validated the fix at the integration layer, not just unit level.
+  - **Self-review caught 4 real issues** before REV pass: stale G2-R2-#5 in docstring, misleading test names, missing explicit test for pre-seeded log behavior, spurious disk write on error paths.
+
+- **What broke:**
+  - **Design oscillation on nonce semantics (2 reversals).** First implementation: HALT_HARD in `from_env` on replay → broke `test_two_hook_calls_same_session_both_allow` (second subprocess loads nonce from disk → HALT_HARD). Switched to idempotent recording. REV flagged missing replay enforcement → PR #73 restored HALT_HARD + updated multi-call test to use distinct manifests. Net: two complete direction changes before stable landing.
+  - **PR #72 merged before REV verdict.** The operator asked to merge after self-review; agent-1 REV review arrived post-merge and required a follow-up PR (#73). Standing rule: "reviewer must review every BST-SA PR before human merges" — this was an operator-directed exception, not a missed gate.
+  - **Second rebase required after merge.** PR #71 (B2 retro) landed between the `fix/l0-b3-session-nonce` rebase and the force-push, adding `memory.md` to the diff and tripping scope guards. Required a second `git rebase origin/main` + `--force-with-lease` push.
+
+- **Design decision logged — multi-call model:** with HALT_HARD on nonce replay restored, same-manifest reuse within a PPID-scoped session is blocked. Correct multi-call pattern is one manifest (unique nonce) per hook invocation, or one manifest per Claude Code session if the nonce log is kept truly ephemeral. B1 runbook must reflect this: provisioning a single long-lived manifest per pane is insufficient for multi-call enforcement mode.
+
+- **Rule change → AGENTS.md:** none this pass. "Merge after REV verdict" already in standing rules (memory). Design oscillation is task-specific; 1 occurrence.
+
+- **NOT covered:** B1 (`BST_MANIFEST_PATH` pane-env wiring) is the remaining operator step before `BST_L0_ENFORCE=1` can be activated. Issues #59 and #60 (App identity, dedicated OS user) are independent operator actions.
+
 ## Consolidation changelog (chore/consolidate-memory, 2026-06-09)
 
 > Fired at 416 lines (threshold 400). Archived 15 pre-L0 retro sections (PRs #6–#40) into compact blocks above. Kept full detail for #44, #49, #51, #58. No AGENTS.md promotions in this pass (pending promotions noted in ledger above for next rrr PR).
