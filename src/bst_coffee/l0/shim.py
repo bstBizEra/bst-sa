@@ -39,6 +39,13 @@ clause that made the call:
 - ``G2-R2-#13`` — lease overrun (active lease past 2× window / 5-min cap)
 - ``G3-N1``     — future-dated manifest (clock integrity)
 - ``G6-N1``     — lease issuance failed (crash boundary 1↔2)
+
+Spec counters
+-------------
+
+- Fail-closed conditions: **12**  (G2-R2-#1, #2, #4, #10, #13; G3-N1; G6-N1 + 5 sub-clauses)
+  *(#5 demoted from fail-closed → audit-only in PR #75; replay protection rests on*
+  *``expires_at`` + Ed25519 signature, not nonce re-recording.)*
 """
 
 from __future__ import annotations
