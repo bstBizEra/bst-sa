@@ -321,6 +321,93 @@ def test_two_hook_calls_same_session_both_allow(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# M6: end-to-end enforcement gate (issue #76)
+# ---------------------------------------------------------------------------
+
+
+def test_enforcement_mode_e2e(tmp_path: Path) -> None:
+    """M6 standing AC: 4-call end-to-end enforcement gate with shared nonce-log.
+
+    Proves enforcement at the actual deployment boundary (subprocess, file I/O,
+    exit codes, env). Unit tests cannot catch these failure modes:
+    - #65:    denied verdict exited 1 (audit-only) instead of 2 (block)
+    - #68-B3: file-backed nonce bricked call 2 of every session (nonce_replay)
+
+    All 4 calls share ONE manifest + ONE nonce-log file — the real session model.
+    A subset of the 4 assertions is insufficient: each catches a distinct failure.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={
+            "bash_exec": ["git *"],
+            "file_write": ["/opt/bst-sa/agents/2/*"],
+        },
+        nonce="nonce-m6-e2e",
+    )
+
+    env = {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        "BST_L0_ENFORCE": "1",
+    }
+
+    # 1. Granted bash_exec → ALLOW → exit 0
+    r1 = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": "git status"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert r1.returncode == 0, (
+        f"call 1 (granted) must exit 0; got {r1.returncode} stderr={r1.stderr!r}"
+    )
+
+    # 2. Same manifest, same nonce-log file → must ALLOW → exit 0
+    # B3 regression: PR #73 HALT_HARD'd here with nonce_replay from the file-backed log
+    r2 = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": "git diff"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert r2.returncode == 0, (
+        f"call 2 (same session/nonce-log) must exit 0; got {r2.returncode} — "
+        f"B3 regression if this fails — stderr={r2.stderr!r}"
+    )
+
+    # 3. Denied capability (npm not in 'git *') → DENY → exit 2
+    # #65 regression: exited 1 (audit-only) instead of 2 (block) before the fix
+    r3 = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": "npm install"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert r3.returncode == 2, (
+        f"call 3 (denied cap) must exit 2 with BST_L0_ENFORCE=1; got {r3.returncode} — "
+        f"#65 regression if exit 1 — stderr={r3.stderr!r}"
+    )
+
+    # 4. Out-of-scope write target → DENY → exit 2
+    r4 = _run_hook(
+        tool_name="Write",
+        tool_input={"file_path": "/etc/passwd"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert r4.returncode == 2, (
+        f"call 4 (out-of-scope target) must exit 2; got {r4.returncode} stderr={r4.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Scope guard
 # ---------------------------------------------------------------------------
 
