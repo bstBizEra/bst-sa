@@ -320,6 +320,13 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/l0/hook_gate.py",
         ".claude/settings.json",
         "tests/test_l0_hook_gate.py",
+        # M2 extensions (scope guard updated cumulatively)
+        "pyproject.toml",
+        "uv.lock",
+        ".mcp.json",
+        "src/bst_coffee/memory/mcp_server.py",
+        "scripts/migrate_memory_md.py",
+        "tests/test_memory_mcp.py",
     }
     if not files & expected:
         pytest.skip(
