@@ -39,6 +39,7 @@ Three objective triggers — (a) ≥3 clean applications across distinct tasks, 
 | Commit-log check before "still waiting" | (b) 2 apps | #69 |
 | Require artifact before low-anchor directives | (a) 3 apps | #69 |
 | Check pane state on 2nd overdue poll | (b) 2 recurrences | #69 |
+| Enforcement-path PRs require M6 subprocess gate | (b) 2 recurrences (#65, #68-B3) | #80 |
 
 ## Archive: Phase 1/2 + Governance (2026-06-06/07)
 
@@ -168,6 +169,25 @@ _(append after each merge)_
 - **Rule change → AGENTS.md:** none. All at ≤1 application.
 
 - **NOT covered:** B3 (session-scoped nonce, agent-3, `fix/l0-b3-session-nonce`) pending; Blocker 1 (`BST_MANIFEST_PATH` pane-env wiring) is operator step, deferred until B2+B3 done.
+
+## #68-B3 / PRs #75+#79 — B3 Final Fix + M6 Enforcement Gate (2026-06-10)
+
+> Training session 2026-06-10. PR #75 (idempotent nonce fix, merged before rrr) + PR #79 (M6 E2E gate, issue #78). agent-3 REV + ENGIN; operator WATCH.
+
+- **What worked:**
+  - **PR #75 correctly diagnosed root cause.** Idempotent nonce recording is right for the subprocess model — same manifest nonce across multiple hook subprocesses in a session is normal, not replay. Ed25519 + `expires_at` is the replay protection.
+  - **See One, Do One, Teach One executed in one session.** M6 test written + verified against all 4 asserts. Playbook written. AGENTS.md promotion done. Standing REV rule adopted.
+  - **M6 test verified end-to-end before committing.** Operator ran the 5-call deployment-path demo (3× ALLOW, 1× BLOCK, 1× ALLOW-after-deny) proving #75 fixes B3. M6 then codified that exact verification path as CI.
+
+- **Lessons:**
+  - **Third design oscillation on nonce semantics.** HALT_HARD (#72) → idempotent (#72 review) → HALT_HARD (#73 REV request) → idempotent (#75 correct). Root: subprocess persistence model was not explicit until the manual demo. Any future nonce/session-scope decision must start from the subprocess call-sequence diagram, not the in-memory unit test model.
+  - **PR #73 miss was a REV miss.** agent-3 was both ENGIN on #73 and REV on #75. A subprocess test at PR #73 review time would have caught the deployment break — exactly the M6 gap.
+
+- **Design locked:** One manifest per Claude Code session (PPID-scoped nonce log). Same manifest covers N tool calls within TTL. Replay protection = Ed25519 + `expires_at`, not per-call nonce. G2-R2-#5 demoted from fail-closed to audit-only; L0 spec fail-closed count 13→12 (follow-up spec update needed, issue to file).
+
+- **Rule promoted → AGENTS.md:** `🛑 Enforcement-path PRs require the M6 subprocess gate` — Trigger (b), 2 occurrences (#65 + #68-B3). Playbook: `knowledge/playbooks/verifying-enforcement-changes.md`.
+
+- **NOT covered:** L0 spec G2-R2-#5 count update; B1 pane-env wiring (operator); #59/#60 app identity + OS user.
 
 ## Consolidation changelog (chore/consolidate-memory, 2026-06-09)
 
