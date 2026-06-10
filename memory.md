@@ -300,3 +300,18 @@ _(append after each merge)_
 
 - **Rule change → AGENTS.md:** Promote `gh pr create` ambiguous_target workaround.
   - **Candidate rule:** *"`gh pr create` is blocked by the hook from agent-2. Always run `gh pr list --head <branch>` first; if PR exists, skip create. If PR does not exist, escalate to operator/coach to open the PR rather than retrying from agent-2."* Trigger (b): 3 occurrences (#87, #89, #101).
+
+## rrr — Issue #100 / PR #102 — pipeline.py compute_selling_price() (2026-06-11)
+
+> Issue #100 → PR #102 merged `5213cac`. agent-1 ENGIN; agent-3 REV (Request Changes → Approved).
+
+- **What worked:**
+  - **Pure delegation pattern — zero formula constants in pipeline layer.** `pipeline.py` chains `ico_normalizer → coffee_cost → selling_price` with no numeric literals. All validation and error propagation comes from the underlying modules.
+  - **`test_no_formula_in_pipeline` static guard.** AST or regex scan of `pipeline.py` for numeric literals enforces the design constraint permanently — future edits that accidentally add a constant will fail CI immediately.
+  - **5 tests covered all meaningful axes.** End-to-end match with manual chain, rate override, margin override, negative input propagation, and the static guard. Clean spec → test mapping.
+  - **REV flagged out-of-scope deletion immediately.** Logseq vault files (merged in PR #95) were deleted in the same PR. agent-3 correctly raised the scope question before approving; operator confirmed the deletion was an intentional chore bundled with the PR.
+
+- **What broke / lessons:**
+  - **Chore bundled into feature PR without issue scope.** Logseq vault removal was not in issue #100's ACs. Even when the chore is operator-approved, bundling it creates a REV friction point and a scope audit trail gap. **Pattern:** out-of-scope chores should reference a separate issue or be noted in the PR description upfront, not discovered by REV.
+
+- **Rule change → AGENTS.md:** None. Chore-bundling friction is 1st occurrence; below Trigger (b).
