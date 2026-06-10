@@ -282,3 +282,21 @@ _(append after each merge)_
   - **`word_count` off-by-one in test — mental arithmetic missed the `#` token.** Test fixture `"# Title\none two three four five"` was expected to have 6 words. `content.split()` splits on all whitespace and counts `#` and `Title` as separate tokens → 7. **Rule for fixture design: count actual tokens by running `content.split()` mentally or with a quick REPL check, not by counting "words" in the human sense. Markdown syntax characters (`#`, `-`, `*`) are tokens.**
 
 - **Rule change → AGENTS.md:** None. First occurrence of this fixture-counting error; below Trigger (b) threshold.
+
+## rrr — Issue #97 / PR #101 — CSV reader (csv_io.read_price_rows) (2026-06-11)
+
+> Issue #97 → PR #101 merged `6d4efc0`. agent-2 ENGIN; operator/coach opened PR (hook block — 3rd occurrence, see below).
+
+- **What worked:**
+  - **5/5 tests on first push — no fix loop.** All ACs met: well-formed, empty CSV, missing column, non-numeric price, extra columns preserved. Zero rework needed.
+  - **Minimal stdlib-only implementation.** `csv`, `os`, `pathlib` — no new dependencies, no `pyproject.toml` or `uv.lock` change. Zero dep surface expansion.
+  - **`fieldnames` check before row iteration.** Validates `price_usd` column exists immediately on open, before touching any row. Avoids confusing `KeyError` on malformed CSV; raises a clear `ValueError("CSV is missing required column 'price_usd'")`.
+  - **Row-index error messages.** `ValueError(f"Non-numeric price_usd at row {i}: {raw!r}")` pinpoints the failing row and raw value — debuggable without re-running.
+  - **Header-only → `[]`.** Explicit and tested. Caller gets an empty list, not an exception, for a valid but empty dataset.
+
+- **What broke / lessons:**
+  - **`gh pr create` blocked (3rd occurrence).** HALT_SOFT `ambiguous_target` fired again on the heredoc form. Simpler `--body` form confirmed PR #101 already existed (opened by operator/coach after context compaction). **Status:** 3 occurrences across #87, #89, #101. Trigger (b) threshold (≥2) was already met at M1; M3 deferred promotion pending `--body-file` verification. With 3 hits now, promoting regardless: the hook consistently blocks `gh pr create` from agent-2, and the workaround (`--body-file` or operator escalation) must be the standard path.
+  - **Session compaction gap caused duplicate PR attempt.** Context was compacted before this session; the PR state was not known at session start. The "PR already exists" error was harmless but reflects a re-check step needed: always run `gh pr list --head <branch>` before `gh pr create` to avoid duplicate attempts.
+
+- **Rule change → AGENTS.md:** Promote `gh pr create` ambiguous_target workaround.
+  - **Candidate rule:** *"`gh pr create` is blocked by the hook from agent-2. Always run `gh pr list --head <branch>` first; if PR exists, skip create. If PR does not exist, escalate to operator/coach to open the PR rather than retrying from agent-2."* Trigger (b): 3 occurrences (#87, #89, #101).
