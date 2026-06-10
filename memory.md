@@ -227,3 +227,24 @@ _(append after each merge)_
 - **Rule change → AGENTS.md:** None promoted. Each learning is at 1 occurrence.
 
 - **NOT covered:** `settings.local.json` env propagation root cause (Claude Code version behaviour); pane 3 systematic env issue (hook still denying after restart + explicit export — root cause unresolved).
+
+## rrr — Issue #86 / PR #91 — M2 FastMCP server (remember/recall/search_memory) (2026-06-11)
+
+> Issue #86 → PR #91 merged `849f3ad`. agent-2 ENGIN; agent-1 REV (held branch — operator resolved reroute).
+
+- **What worked:**
+  - **3 tools clean on first push.** `remember`, `recall`, `search_memory` each correct per spec. 8/8 MCP handler tests green first run. Monkeypatching `_STORE` directly proved the right isolation strategy — no subprocess needed, no async complexity.
+  - **`_to_dict` helper + `dataclasses.asdict` pattern.** Returning plain `dict` (not `MemoryRecord`) from tools means FastMCP can serialize without any custom encoder. Propagated cleanly to all 3 handlers and all 8 tests.
+  - **`BST_MEMORY_DB` env escape hatch.** Single `os.environ.get("BST_MEMORY_DB", "memory.db")` lets the DB path be overridden per-session. No hardcoded path, no config file needed.
+  - **Scope-guard false-alarm root cause found quickly.** `memory.md` appeared in `git diff origin/main` because the local `agents/2` branch was BEHIND origin/main (missing the rrr for PR #89). `git checkout origin/main -- memory.md` + commit synced it in one step.
+
+- **What broke / lessons:**
+  - **`feat/memory-m2-mcp-server` branch conflict — agent-1 held it.** REV (agent-1) checked out the branch to review, blocking ENGIN from switching to it. Same collision pattern as M1 (`feat/memory-m1-store` vs `feat/memory-m1-store-2`). Operator resolved by having agent-1 release the branch. **Pattern to watch:** after ENGIN pushes a PR, do not reuse the exact branch name for the reviewer — REV should review from a detached or local copy, not a checkout that blocks the branch.
+  - **Scope-guard cascade: every branch adding new files must update `test_no_unrelated_modifications` in each test file that uses `git diff origin/main HEAD`.** This is the 2nd time this pattern caused a CI failure (1st: M1 PR #89). Agent-1 fixed it with a cumulative update across 6 test files (`fix(tests): M2 cumulative scope-guard update`). The fix is correct but the manual cascade is error-prone — each new PR must remember to add its new files to every existing scope guard.
+  - **`mcpServers` not valid in `.claude/settings.json`.** Claude Code's settings.json schema rejects `mcpServers`. Used `.mcp.json` instead. The issue AC said "update `.claude/settings.json`" but the correct mechanism is `.mcp.json`. Future M-series tasks: check the Claude Code schema before writing MCP registration.
+  - **`fastmcp` dep added — first new runtime dependency since `cryptography`.** `uv.lock` regenerated. Already in the `pyproject.toml`/`uv.lock` scope guard entry (no new guard entry needed), but reviewers should note the dep surface expanded.
+
+- **Rule change → AGENTS.md:** Scope-guard cascade approaching Trigger (b) threshold.
+  - **Scope-guard cascade (2 hits: PR #89 M1 + PR #91 M2):** Trigger (b) requires 2 recurrences. Pattern is: add new files to PR → `test_no_unrelated_modifications` in any test file that uses a cumulative expected set fails on CI. Fix is always the same: add new file paths to expected. **One more hit = promote.** Candidate rule: *"Before pushing any PR, add all new or modified tracked files to the expected set in every `test_no_unrelated_modifications` scope guard."*
+
+- **NOT covered:** operator resolution of REV/ENGIN branch collision (workaround only, not a process fix); M3 (semantic/vector search) design.
