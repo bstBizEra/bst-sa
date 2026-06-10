@@ -5,6 +5,7 @@ description = "BST-SA multi-agent shipped tasks."
 requires-python = ">=3.12"
 dependencies = [
     "cryptography>=43.0",
+    "fastmcp>=2.0",
 ]
 
 [dependency-groups]

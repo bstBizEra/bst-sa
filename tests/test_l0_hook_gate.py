@@ -438,6 +438,13 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_shim.py",
         "tests/test_l0_sink.py",
         "tests/test_l0_sink_wiring.py",
+        # M2 extensions (scope guard updated cumulatively)
+        "pyproject.toml",
+        "uv.lock",
+        ".mcp.json",
+        "src/bst_coffee/memory/mcp_server.py",
+        "scripts/migrate_memory_md.py",
+        "tests/test_memory_mcp.py",
     }
     if not files & expected:
         pytest.skip("not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)")

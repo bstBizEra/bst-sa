@@ -228,6 +228,25 @@ _(append after each merge)_
 
 - **NOT covered:** `settings.local.json` env propagation root cause (Claude Code version behaviour); pane 3 systematic env issue (hook still denying after restart + explicit export — root cause unresolved).
 
+## rrr — Issue #85 / PR #89 — M1 MemoryStore (SQLite CRUD + keyword search) (2026-06-11)
+
+> Issue #85 → PR #89 merged `0466bf2`. agent-2 ENGIN; agent-1 REV. Coach opened PR (hook block — see below).
+
+- **What worked:**
+  - **Clean first-push ship.** 3 files, 9/9 named tests, CI green first push, no `pyproject.toml` change. All ACs met on first attempt — no fix loop needed.
+  - **No new dependencies.** SQLite via stdlib `sqlite3` only. M2 (MCP server) can land without expanding the dependency surface.
+  - **`frozen=True` dataclass.** `MemoryRecord` is immutable — safe to cache and pass across layers without defensive copying.
+
+- **What broke / lessons:**
+  - **`gh pr create` blocked with `ambiguous_target` HALT_SOFT — 2nd occurrence.** PR #87 hit the same block; workaround was `--body-file`. agent-2 either did not try `--body-file` or it was insufficient; coach opened PR #89 directly. **Known gap: `gh pr create` may remain blocked even with `--body-file` if the hook parses the command differently than `gh pr comment`.** Until resolved: escalate `gh pr create` to coach rather than retrying.
+  - **agent-2 context at 4% during Engineering.** Low context budget before heavy implementation work increases risk of dropped constraints (scope guards, branch hygiene). Run `/compact` before any task requiring >100 lines of new code.
+
+- **Rule change → AGENTS.md:** None promoted.
+  - `gh pr create` ambiguous_target: 2 occurrences (PR #87 + PR #89) — Trigger (b) threshold met, but fix path (`--body-file`) only partially verified. Do not promote until `--body-file` vs hook behaviour is confirmed.
+  - `/compact` at low context: 1 occurrence — below bar.
+
+- **NOT covered:** root cause of `gh pr create` vs `gh pr comment` hook divergence; M2 MCP server layer (next milestone).
+
 ## rrr — Issue #86 / PR #91 — M2 FastMCP server (remember/recall/search_memory) (2026-06-11)
 
 > Issue #86 → PR #91 merged `849f3ad`. agent-2 ENGIN; agent-1 REV (held branch — operator resolved reroute).

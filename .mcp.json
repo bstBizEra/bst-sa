@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "bst-memory": {
+      "command": "uv",
+      "args": ["run", "python3", "src/bst_coffee/memory/mcp_server.py"],
+      "type": "stdio"
+    }
+  }
+}
