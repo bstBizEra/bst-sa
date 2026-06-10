@@ -5,7 +5,7 @@
 
 ## Status
 
-**Phase 1 ✅ + Phase 2 ✅ — coffee pipeline 5/5 shipped + rename refactor ✓. All merged green, zero rollbacks.** L0 enforcement layer in progress: G1 ✅ G3 ✅ G4 ✅ G5 ✅ G6 ✅ M0-G1 ✅. M0-G2 (GitHub App identity) + M0-G5 (OS sandbox) pending operator provisioning.
+**Phase 1 ✅ + Phase 2 ✅ — coffee pipeline 5/5 shipped + rename refactor ✓. All merged green, zero rollbacks.** L0 enforcement layer in progress: G1 ✅ G3 ✅ G4 ✅ G5 ✅ G6 ✅ M0-G1 ✅. Spec v0.4 final: **12 fail-closed** (G2-R2-#5 demoted audit-only per #77), 9 risks, 3 trust roots, 15 runbook reqs, 17 audit subtypes. M0-G2 (GitHub App identity) + M0-G5 (OS sandbox) pending operator provisioning.
 
 ## Locked design decisions (don't re-litigate)
 
@@ -183,11 +183,11 @@ _(append after each merge)_
   - **Third design oscillation on nonce semantics.** HALT_HARD (#72) → idempotent (#72 review) → HALT_HARD (#73 REV request) → idempotent (#75 correct). Root: subprocess persistence model was not explicit until the manual demo. Any future nonce/session-scope decision must start from the subprocess call-sequence diagram, not the in-memory unit test model.
   - **PR #73 miss was a REV miss.** agent-3 was both ENGIN on #73 and REV on #75. A subprocess test at PR #73 review time would have caught the deployment break — exactly the M6 gap.
 
-- **Design locked:** One manifest per Claude Code session (PPID-scoped nonce log). Same manifest covers N tool calls within TTL. Replay protection = Ed25519 + `expires_at`, not per-call nonce. G2-R2-#5 demoted from fail-closed to audit-only; L0 spec fail-closed count 13→12 (follow-up spec update needed, issue to file).
+- **Design locked:** One manifest per Claude Code session (PPID-scoped nonce log). Same manifest covers N tool calls within TTL. Replay protection = Ed25519 + `expires_at`, not per-call nonce. G2-R2-#5 demoted from fail-closed to audit-only; L0 spec fail-closed count 13→12 (spec updated via #77 + [#26 amendment comment](https://github.com/BizEraERP/bst-sa/issues/26#issuecomment-4666693176)).
 
 - **Rule promoted → AGENTS.md:** `🛑 Enforcement-path PRs require the M6 subprocess gate` — Trigger (b), 2 occurrences (#65 + #68-B3). Playbook: `knowledge/playbooks/verifying-enforcement-changes.md`.
 
-- **NOT covered:** L0 spec G2-R2-#5 count update; B1 pane-env wiring (operator); #59/#60 app identity + OS user.
+- **NOT covered:** B1 pane-env wiring (operator); #59/#60 app identity + OS user.
 
 ## Consolidation changelog (chore/consolidate-memory, 2026-06-09)
 
