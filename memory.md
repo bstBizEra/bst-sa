@@ -267,3 +267,18 @@ _(append after each merge)_
   - **Scope-guard cascade (2 hits: PR #89 M1 + PR #91 M2):** Trigger (b) requires 2 recurrences. Pattern is: add new files to PR → `test_no_unrelated_modifications` in any test file that uses a cumulative expected set fails on CI. Fix is always the same: add new file paths to expected. **One more hit = promote.** Candidate rule: *"Before pushing any PR, add all new or modified tracked files to the expected set in every `test_no_unrelated_modifications` scope guard."*
 
 - **NOT covered:** operator resolution of REV/ENGIN branch collision (workaround only, not a process fix); M3 (semantic/vector search) design.
+
+## rrr — Issue #92 / PR #95 — M3 Logseq Vault (config.edn + indexer + tests) (2026-06-11)
+
+> Issue #92 → PR #95 merged `7aae30a`. agent-2 ENGIN; ARCHI plan ADR-018 accepted.
+
+- **What worked:**
+  - **5/5 tests on first push after one assertion fix.** Implementation was correct throughout; only the test's expected value was wrong (see below). No logic rework needed.
+  - **Clean stdlib-only implementation.** `pathlib`, `re`, `json`, `argparse` — no new dependencies, no `uv.lock` churn. Branch from fresh `origin/main` meant zero diff noise from prior M-series deps.
+  - **`importlib.util.spec_from_file_location` pattern for scripts/.** Importing from `scripts/` without making it a package or modifying `sys.path` globally; clean, self-contained, no `__init__.py` required.
+  - **ARCHI plan (ADR-018) accepted and complete.** Vault scaffold + index CLI + 5 named tests all delivered per spec in one commit.
+
+- **What broke / lessons:**
+  - **`word_count` off-by-one in test — mental arithmetic missed the `#` token.** Test fixture `"# Title\none two three four five"` was expected to have 6 words. `content.split()` splits on all whitespace and counts `#` and `Title` as separate tokens → 7. **Rule for fixture design: count actual tokens by running `content.split()` mentally or with a quick REPL check, not by counting "words" in the human sense. Markdown syntax characters (`#`, `-`, `*`) are tokens.**
+
+- **Rule change → AGENTS.md:** None. First occurrence of this fixture-counting error; below Trigger (b) threshold.
