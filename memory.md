@@ -192,3 +192,20 @@ _(append after each merge)_
 ## Consolidation changelog (chore/consolidate-memory, 2026-06-09)
 
 > Fired at 416 lines (threshold 400). Archived 15 pre-L0 retro sections (PRs #6–#40) into compact blocks above. Kept full detail for #44, #49, #51, #58. No AGENTS.md promotions in this pass (pending promotions noted in ledger above for next rrr PR).
+
+## rrr — Issue #76 / PR #81 — M6 end-to-end enforcement gate (2026-06-10)
+
+> Issue #76 (M6 standing AC), PR #81 (test_enforcement_mode_e2e). agent-2 Engineer; agent-1 REV.
+
+- **What worked:**
+  - **Test caught a live regression on first run.** The sync initially pulled main as of `705f802` (PR #73 — nonce HALT_HARD at init). Call 2 of the new test returned `nonce_replay` exit 2 immediately, before PR #75's idempotent fix was pulled. The M6 gate did exactly what it was built to do.
+  - **Shared nonce-log pattern is the right model.** Passing one `tmp_path / "nonce.json"` through all 4 `_run_hook` calls naturally mirrors the real deployment path (one file per PPID session). No extra fixture infrastructure needed.
+  - **Assertion messages are self-documenting.** Each failure message names the regression it guards (`B3 regression if this fails`, `#65 regression if exit 1`), so future agents know exactly what broke if a call fails.
+
+- **What broke / lesson:**
+  - **UNIT-GREEN ≠ ENFORCES.** Both #65 and #68-B3 passed every unit test and broke the real deployment path. The gap is structural: unit tests inject in-memory `SpentNonceLog()`; the real path is `hook_gate.py` spawning a fresh subprocess per call with a file-backed nonce log. No unit test can see across that subprocess boundary.
+  - **Deployment boundary has 3 failure dimensions unit tests miss:** (1) subprocess-per-call resets in-memory state, (2) file I/O is the only persistence across calls, (3) exit codes are the signal Claude Code acts on (exit 2 = block; exit 1 = audit-only).
+
+- **Rule promoted → AGENTS.md:** `✅ Enforcement-path PRs require the M6 subprocess gate.` Promoted under Trigger (c): two merged regressions (#65, #68-B3). See playbook: `knowledge/playbooks/verifying-enforcement-changes.md`.
+
+- **Playbook created:** `knowledge/playbooks/verifying-enforcement-changes.md` — See One / Do One / Teach One. Next agent working on enforcement inherits the discipline, not the bug.
