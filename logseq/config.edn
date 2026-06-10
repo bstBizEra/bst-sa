@@ -1,0 +1,1 @@
+{:git/auto-commit? false :feature/enable-journals? true :journal/page-title-format "MMM do, yyyy"}
