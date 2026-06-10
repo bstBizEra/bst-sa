@@ -209,3 +209,21 @@ _(append after each merge)_
 - **Rule promoted → AGENTS.md:** `✅ Enforcement-path PRs require the M6 subprocess gate.` Promoted under Trigger (c): two merged regressions (#65, #68-B3). See playbook: `knowledge/playbooks/verifying-enforcement-changes.md`.
 
 - **Playbook created:** `knowledge/playbooks/verifying-enforcement-changes.md` — See One / Do One / Teach One. Next agent working on enforcement inherits the discipline, not the bug.
+
+## rrr — Issue #77 / PRs #84+#87 — L0 spec counter update + B1 provisioning (2026-06-11)
+
+> Issue #77 (G2-R2-#5 spec amendment), PR #84 (shim.py Spec counters section), PR #87 (memory.md cleanup + spec amendment on #26). agent-3 ENGIN (PR #84); agent-3 ARCHI (PR #87). agent-2 WATCH.
+
+- **What worked:**
+  - **ARCHI pre-flight found ACs 1 + 3 already satisfied.** The docstring at shim.py:36-37 already documented audit-only semantics and the Ed25519/expiry rationale. Only AC 2 (explicit count) was missing — plan was minimal and accurate.
+  - **Spec lives in GitHub issue #26 comments (not a file).** ARCHI correctly identified this and posted the amendment there rather than creating a phantom file. Memory updated to close the "spec update needed" note.
+  - **Manifests re-minted with 72h TTL.** Reduced re-mint burden vs 24h. All 3 panes verified enforcement correct.
+
+- **What broke:**
+  - **`settings.local.json` env block does NOT propagate to hook subprocesses.** The `env` block only reaches Bash tool subprocesses, not the PreToolUse hook process. Panes restarted with the env block still had no `BST_MANIFEST_PATH` in the hook env. Fix: `export BST_MANIFEST_PATH=... BST_L0_ENFORCE=1 && claude` in the shell before launching Claude Code. `source env.sh` was also unreliable (env set in shell but not always inherited). **Runbook update needed:** each pane restart must use explicit `export VAR=val && claude`, not rely on `settings.local.json` env.
+  - **Agent3 manifest was missing `python3 *`.** ENGIN needed python3 for JSON parsing mid-task; hook blocked it. Required re-mint + pane restart. **Pre-routing checklist:** confirm manifest includes all bash capabilities the task requires before routing.
+  - **PR #87 opened from `agents/1` branch directly** (not a feat branch). ENGIN switch-off rule violation — the `agents/1` branch became the PR head, blocking `--delete-branch` on merge. Low impact (docs-only), but branch hygiene should be enforced even for rrr PRs.
+
+- **Rule change → AGENTS.md:** None promoted. Each learning is at 1 occurrence.
+
+- **NOT covered:** `settings.local.json` env propagation root cause (Claude Code version behaviour); pane 3 systematic env issue (hook still denying after restart + explicit export — root cause unresolved).
