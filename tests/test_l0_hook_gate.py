@@ -321,6 +321,91 @@ def test_two_hook_calls_same_session_both_allow(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# M6 — standing end-to-end enforcement gate (issue #78)
+# ---------------------------------------------------------------------------
+
+
+def test_m6_enforcement_e2e(tmp_path: Path) -> None:
+    """M6 standing acceptance gate for any enforcement-path PR.
+
+    Exercises the REAL deployment path: hook_gate.py as a subprocess with
+    BST_L0_ENFORCE=1 and a file-backed nonce log shared across calls.
+    Unit tests of shim.py are necessary but not sufficient — this test
+    covers the persistence boundary that has failed in production twice:
+      #65  — hook exited 1 (audit) instead of 2 (block); fail-open
+      #68-B3 — file-backed nonce bricked call 2 in a session
+
+    Four assertions, all mandatory:
+      [M6-1] call 1, granted target → exit 0  (baseline ALLOW)
+      [M6-2] call 2, same nonce log → exit 0  (B3 regression guard)
+      [M6-3] denied capability → exit 2        (#65 regression guard)
+      [M6-4] write outside granted path → exit 2  (scope enforcement)
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+
+    _write_pubkey(pub, pubkey_path)
+    target = "/opt/bst-sa/agents/3/src/bst_coffee/l0/shim.py"
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"file_write": [target]},
+        nonce="nonce-m6",
+    )
+    env = {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        "BST_L0_ENFORCE": "1",
+    }
+
+    # [M6-1] call 1, granted target → exit 0
+    r1 = _run_hook(
+        tool_name="Edit",
+        tool_input={"file_path": target, "old_string": "x", "new_string": "x"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert r1.returncode == 0, (
+        f"[M6-1] call 1 must ALLOW; got {r1.returncode} — stderr={r1.stderr!r}"
+    )
+
+    # [M6-2] call 2, same session (nonce already in log) → exit 0  — B3 regression
+    r2 = _run_hook(
+        tool_name="Edit",
+        tool_input={"file_path": target, "old_string": "x", "new_string": "x"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert r2.returncode == 0, (
+        f"[M6-2] call 2 same session must ALLOW; got {r2.returncode} — stderr={r2.stderr!r}"
+    )
+
+    # [M6-3] denied capability (bash_exec not in grant) → exit 2, not 1  — #65 regression
+    r3 = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": "rm -rf /tmp/x"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert r3.returncode == 2, (
+        f"[M6-3] denied capability must BLOCK (exit 2); got {r3.returncode} — stderr={r3.stderr!r}"
+    )
+
+    # [M6-4] write outside granted path → exit 2
+    r4 = _run_hook(
+        tool_name="Write",
+        tool_input={"file_path": "/etc/passwd"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert r4.returncode == 2, (
+        f"[M6-4] write outside granted path must BLOCK (exit 2); got {r4.returncode} — stderr={r4.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Scope guard
 # ---------------------------------------------------------------------------
 
