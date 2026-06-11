@@ -1,12 +1,15 @@
 [project]
 name = "bst_coffee"
-version = "0.4.0"
+version = "0.5.0"
 description = "BST-SA multi-agent shipped tasks."
 requires-python = ">=3.12"
 dependencies = [
     "cryptography>=43.0",
     "fastmcp>=2.0",
 ]
+
+[project.scripts]
+bst-pipeline = "bst_coffee.__main__:main"
 
 [dependency-groups]
 dev = [
