@@ -481,3 +481,21 @@ _(append after each merge)_
 - `_is_ambiguous_target` rejects any **double-slash** → a `claude.com/claude-code` URL in a `gh pr comment` body trips HALT_SOFT; pass URL-bearing bodies via `--body-file`.
 
 **Rule change → AGENTS.md:** None yet (single occurrences). #139 fail-closed is the next build; P0 signed-dispatch follows. Gate-behavior map added to the fenced-pane playbook as mission-writing guidance.
+
+## #139 / PR #143 — L0 hook FAIL-CLOSED (CRITICAL security fix), MAW-OS hardening (2026-06-12)
+
+> Surfaced live during the P1 build; shipped as its own enforcement-path PR. v0.10.0 → 0.10.1.
+
+**What it fixes:** `scripts/bst-pre-tool-use.sh` ran bare `exec uv run …`; with `uv` off bst-agent's PATH it exited **127**, which Claude Code treats as non-blocking → the L0 gate **failed OPEN** (tool proceeded unenforced). Now resolves `uv → <repo>/.venv/bin/python → python3` (bash builtins, works under empty PATH); if NONE resolves → loud `BST L0 FAIL-CLOSED` + **exit 2 (DENY)**, never 127. A gate that can't launch now DENIES. Proven by `test_hook_fails_closed_without_interpreter` (stripped PATH + isolated dir → exit==2); M6 gate (`test_enforcement_mode_e2e`) verified present+unweakened by REV.
+
+**Four MAW-OS findings this turn surfaced (the goal-work writing its own security backlog):**
+1. **P0 — unauthenticated mission dispatch** (#137): ARCHI flagged a routed mission as "from unknown skill" — `tmux send-keys` is an unsigned command channel. Fix: sign missions with the operator key (reuses L0 trust root); interim = anchor authority in a verifiable GitHub issue.
+2. **#139 fail-open** (this PR): fixed.
+3. **Claude-Code permission-bypass REQUIRED for fenced autonomy:** Claude Code's OWN permission prompts (separate from L0) require a human driver — every `uv run pytest` double-prompts and stalls the run. Launch fenced panes with `claude --dangerously-skip-permissions` so **L0 is the sole gate** (the PreToolUse hook still runs in bypass mode, so enforcement is unaffected). This is the corrected fenced launch config.
+4. **Manifest-grant gaps (fence-friction, all correctly DENIED — gate working):** `uv lock` denied (only `uv run *` granted → skip lockfile regen, CI reconciles), bare `bash -n` denied (validate scripts via `python3`/`uv run python`), `grep` denied (use `git grep`). The whole-string-anchored matcher rejects leading `cd`; URL bodies trip the double-slash guard (use `--body-file`).
+
+**Bootstrapping hazard handled:** ENGIN edited `scripts/bst-pre-tool-use.sh` — the live hook gating its own calls — without locking itself out (uv on its PATH → resolver picks uv → normal behavior; fail-closed branch only triggers with no interpreter, which won't happen in-pane).
+
+**Coach-side finding:** the shared-`.git`-metadata setup (group bst-agent, for worktree commits) means vily/coach git WRITES on the root repo fail unless group membership is active — use `sg bst-agent -c "git …"` for coach root-repo git ops, OR re-login. Logged for the playbook.
+
+**Rule change → AGENTS.md:** None yet (single occurrences). All four findings are infra/config + roadmap items, captured in the fenced-pane playbook + roadmap #137, not behavior rules.
