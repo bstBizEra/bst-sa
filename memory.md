@@ -327,3 +327,5 @@ _(append after each merge)_
 - Version policy adopted post-merge (PR #107): M4 is **grandfathered** at 0.1.0 — no retroactive bump. The 0.1.0 → 0.2.0 minor bump lands with M5 (#108), the first feature shipped under the policy.
 
 **Soft-lesson (1st application):** Review-notes-to-issues pipeline — REV defers gaps as named issues with sequencing, founder converts to milestone ladder. Below promotion bar; tracking.
+
+**Rule change → AGENTS.md: scope-guard cascade PROMOTED (Trigger b, 3rd recurrence).** PR #114 (M5) provided the awaited 3rd hit: `uv.lock` + `pyproject.toml` in the diff woke all 6 L0 guards (their expected sets include those files), and fixing the guards added the guard files themselves to the diff — second-order cascade. New hard rule: *"Update every scope guard before pushing"* — one-pass `git diff origin/main --name-only` audit, including guard files once edited. Provenance: PR #89 (M1) → PR #91 (M2, "one more hit = promote") → PR #114 (M5). Closes the open ledger item from the M2 rrr.
