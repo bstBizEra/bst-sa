@@ -315,3 +315,15 @@ _(append after each merge)_
   - **Chore bundled into feature PR without issue scope.** Logseq vault removal was not in issue #100's ACs. Even when the chore is operator-approved, bundling it creates a REV friction point and a scope audit trail gap. **Pattern:** out-of-scope chores should reference a separate issue or be noted in the PR description upfront, not discovered by REV.
 
 - **Rule change → AGENTS.md:** None. Chore-bundling friction is 1st occurrence; below Trigger (b).
+
+## #103 / PR #106 — M4 pipeline_run() end-to-end brain loop (2026-06-11)
+
+**What worked:** Clean ship — 5 planned tests + scope guard, CI green first run, REV approved on first pass. Composition-only module (`pipeline_runner.py` delegates to csv_io → pipeline → MemoryStore; zero new formula constants) kept the diff to 123 lines.
+
+**What broke:** Nothing in-task. Two latent gaps surfaced during review, deliberately deferred (not scope-crept): (1) silent run — no progress/audit signal → M5 #108; (2) first bad row crashes the whole run → M7 #110.
+
+**Learnings:**
+- Deferring observed gaps into sequenced issues (M5→M8 ladder) instead of "while we're here" fixes kept the PR atomic. The REV "Notes for next session" block is a good home for these.
+- Version policy adopted post-merge (PR #107): M4 is **grandfathered** at 0.1.0 — no retroactive bump. The 0.1.0 → 0.2.0 minor bump lands with M5 (#108), the first feature shipped under the policy.
+
+**Soft-lesson (1st application):** Review-notes-to-issues pipeline — REV defers gaps as named issues with sequencing, founder converts to milestone ladder. Below promotion bar; tracking.
