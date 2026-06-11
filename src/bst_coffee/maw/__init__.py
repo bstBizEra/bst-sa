@@ -27,6 +27,7 @@ from bst_coffee.maw.orchestrator import (
     drive,
     run_once,
 )
+from bst_coffee.maw.status import IssueStatus, render_board, summarize
 from bst_coffee.maw.templates import (
     ROLES,
     MissionSpec,
@@ -57,4 +58,7 @@ __all__ = [
     "build_state",
     "run_once",
     "drive",
+    "IssueStatus",
+    "summarize",
+    "render_board",
 ]

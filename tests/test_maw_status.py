@@ -1,0 +1,200 @@
+"""Tests for the read-only MAW status board — P4 (#169).
+
+The board is a PURE status layer over the loop cores: :func:`summarize` reuses
+``build_state`` + ``next_action`` (no new decision logic) and :func:`render_board`
+is a deterministic pure function of its input. These tests cover the five plan
+acceptance points — the state/seat mapping, the human-gate flag (``await_ci`` is
+a machine wait and stays unflagged), board determinism, distinct gate marking,
+and module purity. The thin CLI seam (``main``) reads live ``gh`` and is left
+uncovered by design, like ``build_state``.
+"""
+
+from __future__ import annotations
+
+import ast
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from bst_coffee.maw import IssueStatus, render_board, summarize
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _raw(*, comments: list[str], number: int, title: str, state: str = "OPEN",
+         pr: dict | None = None) -> dict:
+    """Build a combined issue+PR ``gh`` JSON dict shaped like the reader's output."""
+    return {
+        "issue": {
+            "number": number,
+            "title": title,
+            "state": state,
+            "comments": [{"body": b} for b in comments],
+        },
+        "pr": pr,
+    }
+
+
+def test_summarize_maps_state() -> None:
+    """An approved plan with no PR yet maps to route_build at ENGIN's seat 2."""
+    raw = _raw(
+        number=169,
+        title="maw status board",
+        comments=["<!-- agent: architect -->", "<!-- founder/operator approval -->"],
+        pr=None,
+    )
+
+    status = summarize(raw)
+
+    assert isinstance(status, IssueStatus)
+    assert status.issue == 169
+    assert status.title == "maw status board"
+    assert status.state == "building"
+    assert status.next_kind == "route_build"
+    assert status.next_seat == 2
+    assert status.gate is False
+
+
+def test_summarize_flags_gate() -> None:
+    """A posted-but-unapproved plan is the await_approval human gate (gate=True).
+
+    The machine wait ``await_ci`` (PR open, CI pending) must NOT be flagged — the
+    board surfaces where a person is owed, not where CI is churning.
+    """
+    gated = summarize(
+        _raw(number=170, title="needs a +1", comments=["<!-- agent: architect -->"])
+    )
+    assert gated.next_kind == "await_approval"
+    assert gated.next_seat is None
+    assert gated.gate is True
+    assert gated.state == "plan-review"
+
+    ci_wait = summarize(
+        _raw(
+            number=171,
+            title="ci churning",
+            comments=["<!-- agent: architect -->", "<!-- founder/operator approval -->"],
+            pr={"number": 5, "state": "OPEN", "statusCheckRollup": [{"state": "PENDING"}]},
+        )
+    )
+    assert ci_wait.next_kind == "await_ci"
+    assert ci_wait.gate is False  # machine wait, not a human gate
+
+
+def _statuses() -> list[IssueStatus]:
+    return [
+        summarize(
+            _raw(number=170, title="needs a +1", comments=["<!-- agent: architect -->"])
+        ),
+        summarize(
+            _raw(
+                number=169,
+                title="maw status board",
+                comments=[
+                    "<!-- agent: architect -->",
+                    "<!-- founder/operator approval -->",
+                ],
+            )
+        ),
+    ]
+
+
+def test_render_board_deterministic() -> None:
+    """Same statuses in -> byte-identical board out (pure, input-ordered)."""
+    statuses = _statuses()
+    first = render_board(statuses)
+    second = render_board(statuses)
+
+    assert first == second
+    # Input order is preserved (the gate row #170 precedes #169).
+    assert first.index("#170") < first.index("#169")
+    assert "legend:" in first
+    # Header columns present.
+    assert "ISSUE" in first and "STATE" in first and "NEXT" in first
+
+
+def test_render_board_marks_gates() -> None:
+    """A gate row carries the distinct ⚑ marker that a non-gate row never shows."""
+    statuses = _statuses()  # #170 is a gate (await_approval), #169 is not (route_build)
+    lines = render_board(statuses).splitlines()
+
+    gate_row = next(line for line in lines if "#170" in line)
+    nongate_row = next(line for line in lines if "#169" in line)
+
+    assert "⚑" in gate_row
+    assert "⚑" not in nongate_row
+
+
+def test_status_is_pure() -> None:
+    """status.py imports no IO module (subprocess/network/file-write) at all.
+
+    The pure layer (``summarize`` + ``render_board``) must do zero IO. The only
+    impure seam, ``main``, reaches the live world solely via ``GitHubReader``
+    imported *inside* the function — so the module never names an IO library and
+    this AST scan stays clean.
+    """
+    forbidden = {
+        "subprocess",
+        "socket",
+        "http",
+        "urllib",
+        "requests",
+        "ftplib",
+        "smtplib",
+        "asyncio",
+    }
+    source = (REPO_ROOT / "src/bst_coffee/maw/status.py").read_text()
+    tree = ast.parse(source)
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module.split(".")[0])
+
+    assert not (imported & forbidden), f"status.py imports IO modules: {imported & forbidden}"
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs main only touches the P4 status-board surface (#169).
+
+    Skips when origin/main is unavailable (e.g., shallow CI checkout); the
+    PR-review surface verifies the same property manually in that case.
+    """
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # P4 maw status board (#169): pure status layer + read-only CLI.
+        "src/bst_coffee/maw/status.py",
+        "tests/test_maw_status.py",
+        "src/bst_coffee/maw/__init__.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        # Sibling scope guards woken by the shared files above (one-pass rule).
+        "tests/test_banner_extension.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_templates.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
+    }
+    if not files & expected:
+        pytest.skip("not on the P4 status-board PR branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
