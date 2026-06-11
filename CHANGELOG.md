@@ -3,6 +3,14 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.7.0] — 2026-06-11
+
+### Added
+
+- `bst-coffee report --in IN.csv --out OUT.csv [--rate N]` CLI ([#125]): ICO price CSV → LAK landed-cost
+  CSV via `read_price_rows` → `build_cost_report` → `write_price_rows`. Exit 0 success / 1 pipeline
+  error (`Error:` to stderr, output untouched) / 2 usage error. New console script `bst-coffee`.
+
 ## [0.6.0] — 2026-06-11
 
 ### Added
