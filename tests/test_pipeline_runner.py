@@ -194,6 +194,10 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_sink_wiring.py",
         "pyproject.toml",
         "uv.lock",
+        # feat/csv-writer-99: write_price_rows + cumulative guard update
+        "CHANGELOG.md",
+        "tests/test_banner_extension.py",
+        "tests/test_one_pane_rule.py",
         # feat/cli-m8 (#111): __main__ CLI entry point
         "src/bst_coffee/__main__.py",
         "tests/test_cli.py",

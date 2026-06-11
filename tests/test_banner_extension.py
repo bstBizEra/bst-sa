@@ -39,6 +39,19 @@ def test_no_unrelated_modifications() -> None:
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
         "AGENTS.md", "tests/test_banner_extension.py", "memory.md", "tests/test_one_pane_rule.py", "CHANGELOG.md",
+        # feat/csv-writer-99: write_price_rows + cumulative guard update
+        "src/bst_coffee/csv_io.py",
+        "tests/test_csv_io.py",
+        "pyproject.toml",
+        "uv.lock",
+        "tests/test_pipeline_runner.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+
         # docs/governance-v2: version policy + per-role identity
         ".claude/ARCHITECT.md", ".claude/ENGINEER.md", ".claude/REVIEWER.md",
     }
