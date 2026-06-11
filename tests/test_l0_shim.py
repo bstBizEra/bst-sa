@@ -639,6 +639,7 @@ def test_no_unrelated_modifications() -> None:
         # G1 original deliverables
         "pyproject.toml",
         "uv.lock",
+        "knowledge/playbooks/mission-authoring.md",
         # docs/rrr-130: pilot retro + promotion + playbook
         "AGENTS.md",
         "memory.md",
