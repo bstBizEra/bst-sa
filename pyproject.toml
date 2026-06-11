@@ -1,6 +1,6 @@
 [project]
 name = "bst_coffee"
-version = "0.6.0"
+version = "0.7.0"
 description = "BST-SA multi-agent shipped tasks."
 requires-python = ">=3.12"
 dependencies = [
@@ -10,6 +10,7 @@ dependencies = [
 
 [project.scripts]
 bst-pipeline = "bst_coffee.__main__:main"
+bst-coffee = "bst_coffee.cli:main"
 
 [dependency-groups]
 dev = [
