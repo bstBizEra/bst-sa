@@ -138,6 +138,9 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/maw/templates.py",
         "tests/test_maw_templates.py",
         "src/bst_coffee/maw/__init__.py",
+        # P-BRAIN v1 orchestrator (#151): thin impure loop-driver shell
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
         "pyproject.toml",
         "CHANGELOG.md",
         # Cumulative scope-guard updates in adjacent test files (one-pass rule).

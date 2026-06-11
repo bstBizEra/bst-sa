@@ -1,0 +1,299 @@
+"""The supervised loop driver of the MAW spine — P-BRAIN v1 (the keystone).
+
+Today a human is the message bus: each mission is hand-carried pane-to-pane.
+This module closes the loop with a *thin, impure* shell. It reads GitHub state,
+asks the pure P1 core (:func:`~bst_coffee.maw.controller.next_action`) what to
+do, renders the mission with the pure P2 core
+(:func:`~bst_coffee.maw.templates.render` / ``template_for``), and dispatches via
+tmux. It owns **no decision logic and no content** — only IO and safety rails.
+
+**v1 is UNSIGNED.** P0 signing/verification
+(:mod:`bst_coffee.maw.mission`) is deliberately *not* wired here so the new
+driver and the new key-holding path never land together; signing is v2.
+
+The two human gates are structurally un-bypassable
+---------------------------------------------------
+Dispatch fires **only** for kinds in :data:`ROUTING_KINDS`. The gate/terminal
+kinds (``await_approval``, ``await_merge``, ``await_ci``, ``done``) carry
+``agent=None`` in the controller and are **absent from that set**, so they have
+no code path to the :class:`Dispatcher` at all — not a runtime check that could
+be skipped, but a *structural* exclusion. Gates emit a ``WAITING-FOR-HUMAN``
+notice and halt that issue's progression.
+
+Hard safety requirements
+------------------------
+1. **Gates never auto-resolve** — structural (the allow-list above).
+2. **Kill-switch** — a ``.maw/HALT`` sentinel is checked at the **top** of every
+   :func:`drive` iteration, so a HALT dropped mid-run stops before any further
+   dispatch.
+3. **Bounded** — :func:`drive` runs a ``for _ in range(max_iterations)`` loop
+   (never ``while True``), one issue at a time (constitution).
+4. **Dry-run default** — :func:`drive` defaults ``dry_run=True``; the caller must
+   pass ``dry_run=False`` to actually send keys.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Protocol
+
+from bst_coffee.maw.controller import Action, MawState, next_action
+from bst_coffee.maw.templates import render, template_for
+
+# The only action kinds that may reach the Dispatcher. The controller's
+# gate/terminal kinds (await_approval, await_merge, await_ci, done) are
+# deliberately ABSENT, so they have no structural path to dispatch — this set is
+# the safety primitive, not a runtime guard that could be skipped.
+ROUTING_KINDS: frozenset[str] = frozenset(
+    {"route_plan", "route_build", "route_review", "route_fix", "route_retro"}
+)
+
+# The human gates the loop must NEVER auto-resolve; reaching one halts drive().
+# (await_ci is a non-human wait — drive keeps polling for CI to flip — so it is
+# intentionally not here.)
+HUMAN_GATES: frozenset[str] = frozenset({"await_approval", "await_merge"})
+
+# Seat number -> P2 role name. Seat == tmux pane: 1=ARCHI, 2=ENGIN, 3=REV.
+_ROLE_OF: dict[int, str] = {1: "architect", 2: "engineer", 3: "reviewer"}
+
+# Default kill-switch sentinel; presence halts drive() at the next iteration top.
+HALT_PATH = Path(".maw/HALT")
+
+
+class Reader(Protocol):
+    """Reads the raw GitHub state of one issue (and its PR) as a ``gh`` JSON dict."""
+
+    def fetch(self, issue: int) -> dict: ...
+
+
+class Dispatcher(Protocol):
+    """Sends a rendered mission to a tmux pane (seat number == pane number)."""
+
+    def dispatch(self, pane: int, text: str) -> None: ...
+
+
+def role_of(agent: int | None) -> str:
+    """Map a controller seat number to its P2 role name.
+
+    Only routing actions carry a seat; the gate/terminal kinds carry
+    ``agent=None`` and never reach this function (they are excluded from
+    :data:`ROUTING_KINDS`). Raises on an unknown seat — a defensive assertion,
+    not a reachable branch under the allow-list.
+    """
+    try:
+        return _ROLE_OF[agent]  # type: ignore[index]
+    except KeyError as exc:
+        raise ValueError(f"no role for seat {agent!r}") from exc
+
+
+def build_state(raw: dict) -> MawState:
+    """Map raw ``gh`` JSON (:class:`Reader` output) into a P1 :class:`MawState`.
+
+    The expected ``raw`` shape is the combined issue+PR view::
+
+        {
+          "issue": {"state": "OPEN"|"CLOSED", "comments": [{"body": str}, ...]},
+          "pr": None | {"number": int, "state": "OPEN"|"MERGED"|"CLOSED",
+                        "statusCheckRollup": [{"conclusion"|"state": str}, ...],
+                        "reviews": [{"state": "APPROVED"|"CHANGES_REQUESTED"|...}, ...]},
+        }
+
+    *Manual-verify gap (v1):* this JSON->state mapping lives in the impure shell
+    and is **not** unit-covered (no live ``gh`` in tests) — acceptable for a
+    supervised, dry-run-default driver, flagged honestly per the plan.
+    """
+    issue = raw.get("issue") or {}
+    pr = raw.get("pr") or {}
+    comments = issue.get("comments") or []
+    bodies = [str(c.get("body", "")) for c in comments]
+
+    issue_open = str(issue.get("state", "")).upper() == "OPEN"
+    archi_plan_posted = any("<!-- agent: architect -->" in b for b in bodies)
+    human_approved = any("<!-- founder/operator approval -->" in b for b in bodies)
+
+    pr_state = str(pr.get("state", "")).upper()
+    pr_open = pr_state == "OPEN"
+    merged = pr_state == "MERGED" or bool(pr.get("merged", False))
+
+    return MawState(
+        issue_open=issue_open,
+        archi_plan_posted=archi_plan_posted,
+        human_approved=human_approved,
+        pr_open=pr_open,
+        ci=_ci_of(pr),
+        rev_verdict=_verdict_of(pr),
+        merged=merged,
+    )
+
+
+def _ci_of(pr: dict) -> str:
+    """Reduce a PR's ``statusCheckRollup`` to one of none/pending/green/red."""
+    checks = pr.get("statusCheckRollup") or []
+    if not checks:
+        return "none"
+    outcomes = [
+        str(c.get("conclusion") or c.get("state") or "").upper() for c in checks
+    ]
+    if any(o in ("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT") for o in outcomes):
+        return "red"
+    if any(o in ("", "PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED") for o in outcomes):
+        return "pending"
+    return "green"
+
+
+def _verdict_of(pr: dict) -> str:
+    """Reduce a PR's ``reviews`` to one of none/approved/changes (latest wins)."""
+    reviews = pr.get("reviews") or []
+    verdict = "none"
+    for review in reviews:
+        state = str(review.get("state", "")).upper()
+        if state == "APPROVED":
+            verdict = "approved"
+        elif state == "CHANGES_REQUESTED":
+            verdict = "changes"
+    return verdict
+
+
+def _gate_notice(action: Action, issue: int, pr: int | None) -> str:
+    """The human-readable line a non-routing action emits (never dispatches)."""
+    if action.kind == "await_approval":
+        return f"WAITING-FOR-HUMAN: +1 on #{issue}"
+    if action.kind == "await_merge":
+        return f"WAITING-FOR-HUMAN: merge PR #{pr}"
+    if action.kind == "await_ci":
+        return f"WAITING-FOR-CI: #{issue} (PR #{pr})"
+    if action.kind == "done":
+        return f"DONE: #{issue} fully wound down"
+    return f"NOTICE: {action.kind} on #{issue}"
+
+
+def run_once(
+    state: MawState,
+    *,
+    dispatcher: Dispatcher,
+    dry_run: bool,
+    issue: int,
+    pr: int | None,
+) -> Action:
+    """Decide and (maybe) dispatch the single next action for one issue.
+
+    Delegates the decision entirely to :func:`next_action` — no branching logic
+    is re-implemented here. Mission text comes only from
+    ``render(template_for(...))``. Dispatch fires **only** when
+    ``action.kind in ROUTING_KINDS and not dry_run``; the gate/terminal kinds
+    take the ``else`` branch and emit a notice, so they have no path to the
+    dispatcher. Returns the :class:`Action` either way.
+    """
+    action = next_action(state)
+    if action.kind in ROUTING_KINDS:
+        role = role_of(action.agent)
+        if dry_run:
+            print(
+                f"DRY-RUN: would dispatch {action.kind} -> {role} "
+                f"(pane {action.agent}) on #{issue}"
+            )
+        else:
+            text = render(template_for(role, issue, pr))
+            dispatcher.dispatch(action.agent, text)  # type: ignore[arg-type]
+            print(f"DISPATCH: {action.kind} -> {role} (pane {action.agent}) on #{issue}")
+    else:
+        print(_gate_notice(action, issue, pr))
+    return action
+
+
+def drive(
+    issue: int,
+    *,
+    reader: Reader,
+    dispatcher: Dispatcher,
+    max_iterations: int,
+    dry_run: bool = True,
+    halt_path: Path = HALT_PATH,
+) -> list[Action]:
+    """Run the bounded supervised loop for a single issue; return the action trace.
+
+    Each iteration, **in order**: (1) if ``halt_path`` exists -> stop cleanly
+    (kill-switch checked at the iteration TOP, so a HALT dropped mid-run stops
+    before any further dispatch); (2) ``build_state(reader.fetch(issue))``;
+    (3) :func:`run_once`; (4) if the action is a human gate or ``done`` -> stop.
+    The loop is bounded by ``max_iterations`` (never ``while True``) and drives
+    one issue at a time (constitution).
+    """
+    actions: list[Action] = []
+    for _ in range(max_iterations):
+        if halt_path.exists():
+            print(f"HALT: kill-switch present at {halt_path}; stopping cleanly.")
+            break
+        raw = reader.fetch(issue)
+        state = build_state(raw)
+        pr = _pr_number(raw)
+        action = run_once(
+            state, dispatcher=dispatcher, dry_run=dry_run, issue=issue, pr=pr
+        )
+        actions.append(action)
+        if action.kind in HUMAN_GATES or action.kind == "done":
+            break
+    return actions
+
+
+def _pr_number(raw: dict) -> int | None:
+    """Pull the PR number out of raw ``gh`` JSON, if a PR exists."""
+    pr = raw.get("pr") or {}
+    number = pr.get("number")
+    return int(number) if number is not None else None
+
+
+class GitHubReader:
+    """Real :class:`Reader`: shells ``gh`` to read an issue and its PR as JSON.
+
+    Impure shell — not unit-covered in v1 (no live ``gh`` in tests), consistent
+    with the :func:`build_state` manual-verify gap.
+    """
+
+    def fetch(self, issue: int) -> dict:
+        """Return the combined issue+PR JSON for ``build_state`` to map."""
+        import json
+
+        issue_raw = subprocess.run(
+            ["gh", "issue", "view", str(issue), "--json", "state,comments"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        pr_raw = subprocess.run(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--search",
+                f"{issue} in:body",
+                "--state",
+                "all",
+                "--json",
+                "number,state,statusCheckRollup,reviews",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        prs = json.loads(pr_raw.stdout or "[]")
+        return {"issue": json.loads(issue_raw.stdout), "pr": prs[0] if prs else None}
+
+
+class TmuxDispatcher:
+    """Real :class:`Dispatcher`: ``tmux send-keys`` to a seat's pane.
+
+    Targets ``{window}.{pane}`` (window ``brain`` by default), as the
+    vily/operator seat. Impure shell — not unit-covered in v1 (no live tmux in
+    tests).
+    """
+
+    def __init__(self, window: str = "brain") -> None:
+        self.window = window
+
+    def dispatch(self, pane: int, text: str) -> None:
+        """Send ``text`` then Enter to ``{window}.{pane}`` via ``tmux send-keys``."""
+        target = f"{self.window}.{pane}"
+        subprocess.run(["tmux", "send-keys", "-t", target, "--", text], check=True)
+        subprocess.run(["tmux", "send-keys", "-t", target, "Enter"], check=True)

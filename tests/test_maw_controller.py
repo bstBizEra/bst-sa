@@ -235,6 +235,9 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/maw/templates.py",
         "tests/test_maw_templates.py",
         "tests/test_maw_controller.py",
+        # P-BRAIN v1 orchestrator (#151): thin impure loop-driver shell
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
         "pyproject.toml",
         "uv.lock",
         "CHANGELOG.md",

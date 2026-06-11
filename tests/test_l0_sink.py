@@ -333,6 +333,9 @@ def test_no_unrelated_modifications() -> None:
         # feat/hook-fail-closed-139 (#139): wrapper fail-closed test
         "tests/test_l0_hook_wrapper.py",
         # M2 extensions (scope guard updated cumulatively)
+        # P-BRAIN v1 orchestrator (#151): thin impure loop-driver shell
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
         "pyproject.toml",
         "uv.lock",
         # docs/rrr-130: pilot retro + promotion + playbook
