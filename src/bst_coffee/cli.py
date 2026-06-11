@@ -12,6 +12,8 @@ import sys
 
 from bst_coffee.cost_report import build_cost_report
 from bst_coffee.csv_io import read_price_rows, write_price_rows
+from bst_coffee.exchange_rate import LAST_KNOWN_RATE, get_usd_lak_rate
+from bst_coffee.rate_fetchers import bcel_fetcher
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -20,8 +22,30 @@ def _build_parser() -> argparse.ArgumentParser:
     report = sub.add_parser("report", help="CSV of ICO prices → CSV of LAK landed costs")
     report.add_argument("--in", dest="in_path", required=True, help="input CSV path")
     report.add_argument("--out", dest="out_path", required=True, help="output CSV path")
-    report.add_argument("--rate", type=float, default=None, help="explicit USD→LAK rate")
+    rate_group = report.add_mutually_exclusive_group()
+    rate_group.add_argument("--rate", type=float, default=None, help="explicit USD→LAK rate")
+    rate_group.add_argument(
+        "--live-rate", action="store_true",
+        help="fetch the current USD→LAK rate from BCEL (falls back to last-known on failure)",
+    )
     return parser
+
+
+def _resolve_rate(args: argparse.Namespace) -> float | None:
+    if not args.live_rate:
+        return args.rate
+
+    def warning_fetcher() -> float:
+        try:
+            return bcel_fetcher()
+        except Exception:
+            print(
+                f"Warning: live rate unavailable, using last-known {LAST_KNOWN_RATE}",
+                file=sys.stderr,
+            )
+            raise
+
+    return get_usd_lak_rate(warning_fetcher)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -31,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"input file not found: {args.in_path}")  # exits 2
     try:
         rows = read_price_rows(args.in_path)
-        out_rows = build_cost_report(rows, exchange_rate=args.rate)
+        out_rows = build_cost_report(rows, exchange_rate=_resolve_rate(args))
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
