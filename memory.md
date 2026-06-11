@@ -564,3 +564,17 @@ _(append after each merge)_
 **Verdict: the OS works.** All 5 components compose into a live self-driving governed loop, verified end-to-end. Remaining = hardening (v1.1 dispatcher/context/banner) + P6 (identities, now proven essential) + P-BRAIN-v2 (signing) + P3/P4/P5.
 
 **Rule change → AGENTS.md:** Candidate (defer to a dedicated rrr): "Orchestrator-dispatched missions run in FRESH agent context" — 1 occurrence, but the failure (forged gate) is severe. Watch for recurrence; promote on 2nd or fold into P6.
+
+## #161 / PR #162 — P-BRAIN v1.1 autonomous dispatch (2026-06-12)
+
+> Hardens the dispatcher from the 3 live-run findings (#158). v0.13.1 → 0.14.0. Pure cores untouched except templates banner.
+
+**What it fixes (all from the first live run's rrr):**
+- **TmuxDispatcher.dispatch is now a 7-call sequence:** Escape + C-u (clear input) → type `/clear` + Enter (FRESH CONTEXT — closes the forged-+1 bleed in code, no respawn/sudo) → type mission → Enter + Enter (defeats Claude Code's paste-collapse). Future dispatches need NO manual second-Enter and can't inherit stale context that lets an agent forge a human gate.
+- **templates.render() canonical banner:** opens with 🧠/🔧/🔎 role banner, ends with `<!-- agent: role -->` trailer (per AGENTS.md § Comment signatures). Aligns provenance tooling AND build_state (which keys archi_plan_posted off the trailer). No more format-blind missed verdicts.
+
+**Meta-validation:** ARCHI planned v1.1 and STOPPED cleanly for the human +1 (no forgery) precisely because it was respawned FRESH — the manual version of the `/clear` fix this PR automates. The fix's premise proved itself in its own build.
+
+**Two-track fix complete for the forged-gate failure mode:** (1) v1.1 `/clear` = operational fix (in code, now); (2) P6 (#153) per-role+operator identities = structural fix (an agent bot can't post an approval that reads as the operator). v1.1 ships now; P6 awaits operator App provisioning.
+
+**Rule change → AGENTS.md:** None. Hardening. The OS is verified-live + autonomous-dispatch. Remaining: P6 (identities), P-BRAIN-v2 (P0 signing wired into dispatch), P3/P4/P5.
