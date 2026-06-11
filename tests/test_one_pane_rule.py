@@ -70,6 +70,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_csv_io.py",
         "pyproject.toml",
         "uv.lock",
+        # feat/report-cli-98: bst-coffee report subcommand
+        "src/bst_coffee/cli.py",
+        "tests/test_report_cli.py",
         "tests/test_pipeline_runner.py",
         "tests/test_l0_halt.py",
         "tests/test_l0_hook_gate.py",

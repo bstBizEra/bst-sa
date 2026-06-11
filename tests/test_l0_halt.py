@@ -317,6 +317,9 @@ def test_no_unrelated_modifications() -> None:
         # M2 extensions (scope guard updated cumulatively)
         "pyproject.toml",
         "uv.lock",
+        # feat/report-cli-98: bst-coffee report subcommand
+        "src/bst_coffee/cli.py",
+        "tests/test_report_cli.py",
         # feat/csv-writer-99: write_price_rows + cumulative guard update
         "CHANGELOG.md",
         "tests/test_banner_extension.py",
