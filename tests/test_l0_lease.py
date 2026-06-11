@@ -319,6 +319,10 @@ def test_no_unrelated_modifications() -> None:
         pytest.fail("git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # feat/maw-controller-p1 (#138): pure MAW decision core
+        "src/bst_coffee/maw/__init__.py",
+        "src/bst_coffee/maw/controller.py",
+        "tests/test_maw_controller.py",
         # G6 new files
         "src/bst_coffee/l0/lease.py",
         "src/bst_coffee/l0/monitor.py",

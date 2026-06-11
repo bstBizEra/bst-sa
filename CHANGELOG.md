@@ -3,6 +3,18 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.10.0] — 2026-06-12
+
+### Added
+
+- `bst_coffee.maw` package ([#138]): the pure decision core of the MAW Controller.
+  `controller.next_action(state: MawState) -> Action` maps an issue+PR's GitHub state to the single
+  next loop action via an explicit decision table (`route_plan`/`await_approval`/`route_build`/`await_ci`/
+  `route_fix`/`route_review`/`await_merge`/`route_retro`/`done`). The two human gates (`await_approval`,
+  `await_merge`) never auto-resolve, and any unmodelled state fails safe to `await_approval` — never a
+  routing action. The decision core is PURE (no IO/subprocess/network, guarded by `test_controller_is_pure`);
+  the IO shell (gh read / tmux dispatch) is deferred to its own issue.
+
 ## [0.9.0] — 2026-06-11
 
 ### Added
@@ -99,3 +111,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#118]: https://github.com/BizEraERP/bst-sa/pull/118
 [#120]: https://github.com/BizEraERP/bst-sa/pull/120
 [#130]: https://github.com/BizEraERP/bst-sa/issues/130
+[#138]: https://github.com/BizEraERP/bst-sa/issues/138
