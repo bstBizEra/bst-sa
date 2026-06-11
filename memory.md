@@ -344,3 +344,17 @@ _(append after each merge)_
 - Prefer merge-from-main over rebase for stale docs branches — rebase forced a `--force-with-lease` push (MAW-AGENTS.md forbids force flags) and was unnecessary: squash-merge tolerates a behind-main docs branch with no conflicts.
 
 **Rule change → AGENTS.md:** None new here (the cascade promotion shipped in #113).
+
+## #109 / PR #116 — M6 RunResult structured return (2026-06-11)
+
+**What worked:**
+- **Zero-guard-edit PR.** Diff (pipeline_runner.py, its test file, pyproject.toml, uv.lock) was already inside every guard's cumulative expected set from the M5 block — the promoted one-pass rule's prediction validated on its first live PR. Green first CI run.
+- **tmux role separation.** Plan posted from pane 1 (ARCHI), build + PR from pane 2 (ENGIN, agents/2 worktree), verdict from pane 3 (REV). Watcher live in the watch window.
+- **Engineer switch-off → clean `--delete-branch`.** Pane 2 parked on `agents/2` (then ff-forwarded to main) before merge; remote + local feat branch cleaned in one shot.
+- **Breaking change at minor tier** handled per Version Policy pre-1.0 rule; M4 test migration to `.results` was in-plan, so REV had no scope question.
+
+**What broke:** Nothing in-task. One transient `1 error` in a local full-suite run right after the M5 merges (vanished on re-run; suspected tmp-file race with the watcher) — watch for recurrence.
+
+**Soft-lesson (2nd application):** Review-notes-to-issues pipeline — M6 was born from the REV note on PR #106, shipped two tasks later with zero re-litigation. One more clean application = Trigger (a).
+
+**Rule change → AGENTS.md:** None.
