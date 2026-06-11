@@ -590,3 +590,21 @@ _(append after each merge)_
 **Pattern:** the OS's own governance (review-notes-to-issues) generated this hardening task from a reviewer's nit, then drove it through its own loop. Self-improving in practice. Fresh-context discipline held (ARCHI + ENGIN both clean, no forge).
 
 **Rule change → AGENTS.md:** None. Security completeness. L0 fail-closed is now total. Remaining: P-BRAIN v2 (P0 signing in dispatch), P3/P4/P5, P6 (operator identities).
+
+## #166 / PR #167 — P-BRAIN v2 signed dispatch (authenticated autonomous loop) (2026-06-12)
+
+> Wires P0's pure signing core into live dispatch. v0.14.1 → 0.15.0. The trust architecture's code side is now complete.
+
+**What it does:** TmuxDispatcher signs each mission (operator.key.pem, via injectable signer) and prepends a MAW-SIGNED header (issue/ts/nonce/sig); render(spec, envelope=) emits a Step-0 verify (verify_mission against BST_OPERATOR_PUBKEY_PATH; ok=False → STOP + MISSION-REJECTED) wrapping the canonical body VERBATIM. Agent verifies-then-acts: a forged/tampered mission fails its own check.
+
+**The crux (ARCHI caught, REV verified):** SIGN THE CANONICAL v1.1 BODY (render with no envelope), then wrap that exact body verbatim beneath the verify-instruction + header. The Step-0 verify text sits OUTSIDE the signed bytes (else circular — the sig would cover text describing the sig). So signed payload == acted-on payload; the agent reconstructs the same bytes (header fields + own seat + BEGIN/END body) and verify matches. roundtrip test proves ok=True; tampered (steps+'!') → ok=False.
+
+**Security:** ts/nonce minted in the impure dispatcher (pure cores stay clock-free). operator.key.pem (vily-600) read only by the operator-side signer, never by an agent, never in mission text/header/logs (only the sig — a signature, not the key). Same trust root as mint-manifest.py.
+
+**Enforcement boundary (honest, stated in the PR):** verify-then-act (the agent self-verifies + refuses) — strong in practice, NOT yet structural. The L0 layer rejecting any action not traceable to a signed mission = deliberate v3 (noted, not built). P6 (#153) = complementary structural identity fix.
+
+**Inbound/outbound trust now both have code:** #59 authenticated OUTBOUND agent actions (bot identity); P0+v2 authenticate INBOUND missions (signed dispatch). P6 makes both STRUCTURAL.
+
+**Coach friction (2nd occurrence):** token re-mint cwd-drift — heredoc-heavy commands sometimes leave cwd off /opt/bst-sa, so `keys/.gh-token` misses. Prefix `cd /opt/bst-sa`. Durable fix = token-broker auto-refresh (a top-class OS wouldn't manual-remint hourly).
+
+**Rule change → AGENTS.md:** None. Capstone of the trust architecture (code). Remaining: P3/P4/P5 (enhancements), P6 (operator structural identities), v3 (structural mission enforcement).
