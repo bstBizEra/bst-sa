@@ -188,6 +188,9 @@ def test_no_unrelated_modifications() -> None:
         # P0 signed missions (#146): pure verify/sign core
         "src/bst_coffee/maw/mission.py",
         "tests/test_maw_mission.py",
+        # feat/maw-templates-p2 (#148): pure mission-template core
+        "src/bst_coffee/maw/templates.py",
+        "tests/test_maw_templates.py",
         "src/bst_coffee/pipeline_runner.py",
         "tests/test_pipeline_runner.py",
         # feat/log-emit-m5 (#108): emit wiring + cumulative guard update

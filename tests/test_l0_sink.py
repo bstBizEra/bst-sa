@@ -305,6 +305,9 @@ def test_no_unrelated_modifications() -> None:
         # P0 signed missions (#146): pure verify/sign core
         "src/bst_coffee/maw/mission.py",
         "tests/test_maw_mission.py",
+        # feat/maw-templates-p2 (#148): pure mission-template core
+        "src/bst_coffee/maw/templates.py",
+        "tests/test_maw_templates.py",
         # G5 original deliverables
         "src/bst_coffee/l0/sink_server.py",
         "src/bst_coffee/l0/sink_client.py",
