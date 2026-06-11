@@ -123,7 +123,11 @@ def build_state(raw: dict) -> MawState:
 
     pr_state = str(pr.get("state", "")).upper()
     pr_open = pr_state == "OPEN"
-    merged = pr_state == "MERGED" or bool(pr.get("merged", False))
+    # An OPEN issue is never terminal: a loosely-matched merged PR (#137, #153)
+    # must NOT read as merged. `and not issue_open` is the merge-blocking
+    # invariant — pure, cheap, total — that fixes both the board mislabel and the
+    # route_retro mis-route at the seam, leaving next_action untouched (#172).
+    merged = (pr_state == "MERGED" or bool(pr.get("merged", False))) and not issue_open
 
     return MawState(
         issue_open=issue_open,
@@ -272,24 +276,39 @@ class GitHubReader:
             text=True,
             check=True,
         )
-        pr_raw = subprocess.run(
-            [
-                "gh",
-                "pr",
-                "list",
-                "--search",
-                f"{issue} in:body",
-                "--state",
-                "all",
-                "--json",
-                "number,state,statusCheckRollup,reviews",
-            ],
+        # Resolve the issue's *actually-linked* closing PR, not any body-mention:
+        # the loose `in:body` search mis-matched unrelated PRs (#172). The
+        # closedByPullRequestsReferences edge is GitHub's own link; we take its
+        # number and re-read that single PR for the fields build_state maps.
+        ref_raw = subprocess.run(
+            ["gh", "issue", "view", str(issue), "--json", "closedByPullRequestsReferences"],
             capture_output=True,
             text=True,
             check=False,
         )
-        prs = json.loads(pr_raw.stdout or "[]")
-        return {"issue": json.loads(issue_raw.stdout), "pr": prs[0] if prs else None}
+        refs = (json.loads(ref_raw.stdout or "{}") or {}).get(
+            "closedByPullRequestsReferences"
+        ) or []
+        pr = None
+        if refs:
+            pr_number = refs[0].get("number")
+            if pr_number is not None:
+                pr_raw = subprocess.run(
+                    [
+                        "gh",
+                        "pr",
+                        "view",
+                        str(pr_number),
+                        "--json",
+                        "number,state,statusCheckRollup,reviews",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if pr_raw.stdout.strip():
+                    pr = json.loads(pr_raw.stdout)
+        return {"issue": json.loads(issue_raw.stdout), "pr": pr}
 
 
 # Env var naming the operator private-key PEM file the default signer reads. The
