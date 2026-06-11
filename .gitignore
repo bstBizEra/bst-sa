@@ -27,3 +27,15 @@ venv/
 .env
 .env.*
 !.env.example
+
+# Secrets / key material — NEVER commit (added 2026-06-12 secret-exposure audit)
+keys/*.pem
+keys/*.key.pem
+keys/bst-sa-agent.app-id
+keys/bst-sa-agent.private-key.pem
+keys/*.gh-token
+keys/.gh-token
+agents/**/.gh-token
+agents/.bst-agent-gh-token
+keys/manifest-agent*.json
+keys/archive/
