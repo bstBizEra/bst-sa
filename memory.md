@@ -397,3 +397,23 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None beyond the in-PR Version Policy clarification (governance section, not Hard Rules).
 
 **Session close-out 2026-06-11:** M4→M8 + #112 + 6 rrr PRs all merged in one operator-supervised session. v0.1.0 → v0.5.0. Two promotions (scope-guard one-pass, review-notes-to-issues), both validated in later PRs the same day. tmux ai-bst-sa: full loop ran via panes 1/2/3 + watcher. Remaining backlog: #98/#99 (Phase-2 report features), #59/#60 (operator-action L0).
+
+## #99 / PR #124 — write_price_rows CSV writer (2026-06-11)
+
+**What worked:** Operator routed "#98 then #99"; ARCHI pre-flight caught the inversion (#98's wiring consumes #99's function; #98's own Depends-on says so) and swapped — require-artifact rule applied to sequencing. `newline=""` pre-flight note prevented the platform byte-determinism trap before it existed. First PR under the bump↔CHANGELOG coupling; the [#124] self-reference required predicting the PR number (worked, but fragile — see soft-lesson).
+
+**What broke:** Nothing. Sixth consecutive clean ship.
+
+**Soft-lesson (1st):** CHANGELOG PR-number self-reference is written before the PR exists. Safe alternative: link the issue instead, or amend after open. Watch for a miss.
+
+## #98 / PR #125 — bst-coffee report CLI (2026-06-11)
+
+**What worked:** Pure composition again — argparse shell over read→build_cost_report→write (#99). Compute-before-write ordering satisfied "out not created on error" with zero special-casing. Rate pre-flight math (2.0×21500×1.15=49450) asserted via pytest.approx — live smoke showed exactly the float repr the approx guard anticipated. Direct `main([...])` testing (no subprocess) per issue spec kept the 5 tests fast.
+
+**What broke:** Live smoke initially ran from the PARKED agents/2 worktree → `uv run` rebuilt the env from pre-#98 code and "Failed to spawn bst-coffee". Not a code defect; smoke must run from a checkout containing the change (root main post-merge). **Soft-lesson (1st): post-merge smoke runs from root@main, never from a parked worktree.**
+
+**Transient "1 error" in full-suite run, 2nd occurrence** (1st: post-M5-merge main run; 2nd: pane-2 run during #98). Vanishes on re-run, never reproduces in CI. Hypothesis: concurrent pytest invocations (pane + direct) colliding on tmp/cwd. At Trigger-(b) threshold IF it recurs with a prevented-failure rule shape — for now: don't run two suites concurrently in the same worktree.
+
+**Rule change → AGENTS.md:** None. Three soft-lessons logged, all at 1st-2nd occurrence.
+
+**Addendum (caught during this rrr's own prep):** the rrr branch was accidentally created from the PARKED agents/2 worktree HEAD (stale, pre-#125) because shell cwd had silently reverted — the one-pane guard FAILED locally with cli.py/test_report_cli.py as "unexpected" (correct stale-base detection), but a `pytest | tail` pipe masked the exit code and the PR opened anyway. Healed by merging origin/main (no force). **Two soft-lessons (1st each): (1) never pipe the gating pytest run — pipe exit masks failure (`pytest -q; test ${PIPESTATUS[0]}` or run unpiped); (2) verify `pwd` + `git branch --show-current` before branching — cwd persistence across tool calls is not guaranteed.** Sync-before-you-start violation, self-caught by the guard doing exactly its job.
