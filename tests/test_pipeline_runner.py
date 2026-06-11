@@ -19,17 +19,20 @@ def _csv(tmp_path: Path, lines: list[str], name: str = "prices.csv") -> Path:
     return p
 
 
+TWO_ROWS = [
+    "price_usd,origin,date",
+    "100.0,Colombia,2024-01-01",
+    "200.0,Ethiopia,2024-01-02",
+]
+
+
 def test_well_formed(tmp_path: Path) -> None:
     """2-row CSV with price_usd, origin, date → 2 dicts each with selling_price float."""
-    csv_file = _csv(tmp_path, [
-        "price_usd,origin,date",
-        "100.0,Colombia,2024-01-01",
-        "200.0,Ethiopia,2024-01-02",
-    ])
+    csv_file = _csv(tmp_path, TWO_ROWS)
     store = MemoryStore(":memory:")
-    results = pipeline_run(csv_file, store=store)
-    assert len(results) == 2
-    assert all(isinstance(r["selling_price"], float) for r in results)
+    run = pipeline_run(csv_file, store=store)
+    assert len(run.results) == 2
+    assert all(isinstance(r["selling_price"], float) for r in run.results)
 
 
 def test_stores_in_memory(tmp_path: Path) -> None:
@@ -55,11 +58,11 @@ def test_key_fallback(tmp_path: Path) -> None:
 
 
 def test_empty_csv(tmp_path: Path) -> None:
-    """Header-only file → [] and MemoryStore has 0 entries."""
+    """Header-only file → empty results and MemoryStore has 0 entries."""
     csv_file = _csv(tmp_path, ["price_usd"])
     store = MemoryStore(":memory:")
-    results = pipeline_run(csv_file, store=store)
-    assert results == []
+    run = pipeline_run(csv_file, store=store)
+    assert run.results == []
     assert store.all() == []
 
 
@@ -67,6 +70,42 @@ def test_propagates_errors(tmp_path: Path) -> None:
     """Non-existent file → FileNotFoundError propagates unchanged."""
     with pytest.raises(FileNotFoundError):
         pipeline_run(tmp_path / "nonexistent.csv")
+
+
+# ---------------------------------------------------------------------------
+# M6 RunResult (issue #109)
+# ---------------------------------------------------------------------------
+
+
+def test_run_result_fields_present(tmp_path: Path) -> None:
+    """RunResult exposes rows_processed, rows_failed, elapsed_ms, results, errors."""
+    run = pipeline_run(_csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"))
+    assert run.rows_processed == 2
+    assert run.rows_failed == 0
+    assert isinstance(run.elapsed_ms, float)
+    assert isinstance(run.results, list)
+    assert isinstance(run.errors, list)
+
+
+def test_run_result_counts(tmp_path: Path) -> None:
+    """2-row CSV → rows_processed=2, rows_failed=0, errors==[]."""
+    run = pipeline_run(_csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"))
+    assert run.rows_processed == 2
+    assert run.rows_failed == 0
+    assert run.errors == []
+
+
+def test_run_result_elapsed_ms_positive(tmp_path: Path) -> None:
+    """elapsed_ms is strictly positive for a non-empty run."""
+    run = pipeline_run(_csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"))
+    assert run.elapsed_ms > 0
+
+
+def test_empty_csv_run_result(tmp_path: Path) -> None:
+    """Header-only CSV → rows_processed=0 and results==[]."""
+    run = pipeline_run(_csv(tmp_path, ["price_usd"]), store=MemoryStore(":memory:"))
+    assert run.rows_processed == 0
+    assert run.results == []
 
 
 # ---------------------------------------------------------------------------
