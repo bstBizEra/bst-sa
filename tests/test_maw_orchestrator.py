@@ -432,6 +432,35 @@ def test_build_state_maps_empty_issue() -> None:
     assert state.merged is False
 
 
+def test_build_state_open_issue_never_merged() -> None:
+    """An OPEN issue is never terminal, even loosely matched to a MERGED PR (#172).
+
+    The bug: #137/#153 (OPEN roadmap/operator issues) read as ``merged=True`` from
+    a body-matched merged PR, mis-routing to route_retro. The ``and not issue_open``
+    invariant in build_state blocks that at the seam.
+    """
+    raw = {
+        "issue": {"state": "OPEN", "comments": []},
+        "pr": {"number": 999, "state": "MERGED"},
+    }
+    state = build_state(raw)
+    assert state.merged is False
+
+
+def test_build_state_closed_issue_merged_respected() -> None:
+    """A CLOSED issue with a merged PR still reads ``merged=True`` — no regression.
+
+    The invariant only gates on OPEN issues; the genuine terminal case must keep
+    flowing through to route_retro.
+    """
+    raw = {
+        "issue": {"state": "CLOSED", "comments": []},
+        "pr": {"number": 999, "state": "MERGED"},
+    }
+    state = build_state(raw)
+    assert state.merged is True
+
+
 def test_no_unrelated_modifications() -> None:
     """Branch diff vs main only touches the orchestrator surface (#151).
 

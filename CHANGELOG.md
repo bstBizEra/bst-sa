@@ -3,6 +3,32 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.16.1] — 2026-06-12
+
+### Fixed
+
+- `bst_coffee.maw.orchestrator.build_state` ([#172]): an **OPEN issue is now
+  never terminal**. `merged` previously derived from PR state alone, so an OPEN
+  non-task issue (#137, #153) loosely matched to a merged PR read as
+  `merged=True` → `next_action` mis-routed to `route_retro` and the board
+  mislabelled it. The fix is a pure merge-blocking invariant at the seam —
+  `merged = (pr_state == "MERGED" or bool(pr.get("merged", False))) and not
+  issue_open` — fixing both the board and the routing in one cheap guard, with
+  `next_action`/`controller.py` left untouched. Unit-covered by
+  `test_build_state_open_issue_never_merged` and
+  `test_build_state_closed_issue_merged_respected` (no regression on the genuine
+  CLOSED-and-merged terminal case).
+
+### Changed
+
+- `bst_coffee.maw.orchestrator.GitHubReader.fetch` ([#172]): resolves the issue's
+  *actually-linked* closing PR via `gh issue view --json
+  closedByPullRequestsReferences` (then re-reads that one PR for the
+  `state,statusCheckRollup,reviews` fields), replacing the loose
+  `gh pr list --search "{issue} in:body"` text match that surfaced unrelated PRs.
+  Falls back to `pr=None` cleanly. Impure shell — **manual-verify only** (no live
+  `gh` in tests), consistent with the existing `build_state` manual-verify gap.
+
 ## [0.16.0] — 2026-06-12
 
 ### Added
@@ -320,3 +346,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#161]: https://github.com/BizEraERP/bst-sa/issues/161
 [#166]: https://github.com/BizEraERP/bst-sa/issues/166
 [#169]: https://github.com/BizEraERP/bst-sa/issues/169
+[#172]: https://github.com/BizEraERP/bst-sa/issues/172
