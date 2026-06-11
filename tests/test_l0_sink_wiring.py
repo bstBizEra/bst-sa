@@ -347,6 +347,9 @@ def test_no_unrelated_modifications() -> None:
         # M2 extensions (scope guard updated cumulatively)
         "pyproject.toml",
         "uv.lock",
+        # feat/cli-m8 (#111): __main__ CLI entry point
+        "src/bst_coffee/__main__.py",
+        "tests/test_cli.py",
         # feat/row-error-tolerance-m7 (#110): csv_io errors collector
         "src/bst_coffee/csv_io.py",
         "tests/test_csv_io.py",
