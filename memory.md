@@ -40,6 +40,7 @@ Three objective triggers — (a) ≥3 clean applications across distinct tasks, 
 | Require artifact before low-anchor directives | (a) 3 apps | #69 |
 | Check pane state on 2nd overdue poll | (b) 2 recurrences | #69 |
 | Enforcement-path PRs require M6 subprocess gate | (b) 2 recurrences (#65, #68-B3) | #80 |
+| Update every scope guard before pushing | (b) 3 recurrences (#89, #91, #114) | #113 |
 
 ## Archive: Phase 1/2 + Governance (2026-06-06/07)
 
