@@ -417,3 +417,17 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Three soft-lessons logged, all at 1st-2nd occurrence.
 
 **Addendum (caught during this rrr's own prep):** the rrr branch was accidentally created from the PARKED agents/2 worktree HEAD (stale, pre-#125) because shell cwd had silently reverted — the one-pane guard FAILED locally with cli.py/test_report_cli.py as "unexpected" (correct stale-base detection), but a `pytest | tail` pipe masked the exit code and the PR opened anyway. Healed by merging origin/main (no force). **Two soft-lessons (1st each): (1) never pipe the gating pytest run — pipe exit masks failure (`pytest -q; test ${PIPESTATUS[0]}` or run unpiped); (2) verify `pwd` + `git branch --show-current` before branching — cwd persistence across tool calls is not guaranteed.** Sync-before-you-start violation, self-caught by the guard doing exactly its job.
+
+## #127 / PR #128 — BCEL live rate fetcher, FIRST REAL-DOMAIN TASK (2026-06-11)
+
+**What worked:**
+- **Fixture-from-reality pattern.** Fetched the live BCEL page BEFORE designing the parser; the test fixture is a captured snippet of the real HTML. Mock-only CI (locked decision) + reality-grounded parser — no guessed formats. Live smoke post-merge: `lak_cost = 50,924.3` from the real 22,141 rate (vs 49,450 at the stale hardcoded 21,500 — a 3% real-money correction on day one).
+- **Seam designed in Phase 1 paid out**: `get_usd_lak_rate(fetcher)` accepted the live fetcher with ZERO contract change; the warning-wrapper added stderr visibility without forking the fallback logic.
+- **Both new soft-lessons applied first try**: pwd+branch verified before branching; suite exit checked via PIPESTATUS — each now at 1 clean application post-incident.
+- **Issue→plan→ship same day** under operator three-action directive; human gate honored via explicit operator +1 comment before ARCHI planned.
+
+**What broke:** Nothing. Eighth consecutive clean ship.
+
+**Watch:** BCEL parser is HTML-regex over an unversioned page — WILL break someday. When it does: fetcher raises → CLI warns + falls back (designed degradation, not failure). Add the breakage date here when it happens; 2 occurrences = provider-abstraction issue.
+
+**Rule change → AGENTS.md:** None.
