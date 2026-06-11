@@ -578,3 +578,15 @@ _(append after each merge)_
 **Two-track fix complete for the forged-gate failure mode:** (1) v1.1 `/clear` = operational fix (in code, now); (2) P6 (#153) per-role+operator identities = structural fix (an agent bot can't post an approval that reads as the operator). v1.1 ships now; P6 awaits operator App provisioning.
 
 **Rule change → AGENTS.md:** None. Hardening. The OS is verified-live + autonomous-dispatch. Remaining: P6 (identities), P-BRAIN-v2 (P0 signing wired into dispatch), P3/P4/P5.
+
+## #144 / PR #164 — L0 hook fail-closed completeness (uv-broken-python edge) (2026-06-12)
+
+> Sibling of #139, auto-surfaced by the review-notes-to-issues rule (from REV's #143 nit). v0.14.0 → 0.14.1. The L0 gate is now fail-closed across ALL interpreter-failure modes.
+
+**The gap (defense in depth):** #139 closed uv-ABSENT (interpreter resolves uv→.venv→python3, exit 2 if none). But the uv branch still did `exec uv run python` after only checking the uv LAUNCHER exists — if uv is present but its managed Python is broken/missing, `uv run` exits non-2 → Claude Code non-blocking → fail OPEN again, same class, different trigger.
+
+**The fix + the subtle trap:** add a cheap if-guarded pre-flight probe `if command -v uv && uv run python -c '' >/dev/null 2>&1; then` — broken-uv falls through to .venv/bin/python then python3, exit 2 if none. **CRITICAL trap (ARCHI/operator flagged, REV verified):** the probe MUST be inside the `if` condition's `&&` chain — that's a *tested context* where `set -euo pipefail` is inert, so a failing probe yields false→fallthrough. An UNGUARDED probe (bare `uv run python -c ''` on its own line) would abort non-2 under set -e and RE-OPEN the gate it's meant to close. The fix's correctness hinges on this guard placement.
+
+**Pattern:** the OS's own governance (review-notes-to-issues) generated this hardening task from a reviewer's nit, then drove it through its own loop. Self-improving in practice. Fresh-context discipline held (ARCHI + ENGIN both clean, no forge).
+
+**Rule change → AGENTS.md:** None. Security completeness. L0 fail-closed is now total. Remaining: P-BRAIN v2 (P0 signing in dispatch), P3/P4/P5, P6 (operator identities).
