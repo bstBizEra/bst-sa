@@ -89,6 +89,10 @@ def test_no_unrelated_modifications() -> None:
     expected = {
         "src/bst_coffee/pipeline_runner.py",
         "tests/test_pipeline_runner.py",
+        # feat/log-emit-m5 (#108): emit wiring + version bump
+        "src/bst_coffee/log_emit.py",
+        "tests/test_log_emit.py",
+        "pyproject.toml",
     }
     if not files & expected:
         pytest.skip("not on the feat/pipeline-runner-m4 PR branch (expected files not in diff)")
