@@ -7,6 +7,8 @@
 
 **Phase 1 ✅ + Phase 2 ✅ — coffee pipeline 5/5 shipped + rename refactor ✓. All merged green, zero rollbacks.** L0 enforcement layer in progress: G1 ✅ G3 ✅ G4 ✅ G5 ✅ G6 ✅ M0-G1 ✅. Spec v0.4 final: **12 fail-closed** (G2-R2-#5 demoted audit-only per #77), 9 risks, 3 trust roots, 15 runbook reqs, 17 audit subtypes. M0-G2 (GitHub App identity) + M0-G5 (OS sandbox) pending operator provisioning.
 
+**MAW-OS (#137) — `maw/` package COMPLETE (v0.13.0).** Three pure cores + one impure shell: P1 controller (`next_action`, #138) → P2 templates (`render`, #148) → P0 mission (`sign`/`verify`, #146) → P-BRAIN orchestrator (`run_once`/`drive`, #151, the keystone). Loop closed — `drive()` reads real GitHub state and decides its own next move (first breath, #155). v1 UNSIGNED. Next: v1.1 `build_state` mapper hardening (issue-type awareness) + v2 P0 signing wiring + multi-issue concurrency.
+
 ## Locked design decisions (don't re-litigate)
 
 - **Markup:** `LANDED_MULTIPLIER = 1.15`, one named constant. Change in one place + `test_normal_case`.
@@ -527,3 +529,19 @@ _(append after each merge)_
 **Upgraded mission-prompt format adopted this session** (used live on P2's review): tighter, pre-loads fence knowledge to avoid denial round-trips, cites the quality bar, requires self-verify-before-posting. P2 institutionalizes it.
 
 **Rule change → AGENTS.md:** None. Roadmap component. Next = P-BRAIN orchestrator (#151) — the keystone that closes the loop.
+
+## #151 / PR #155 — P-BRAIN v1 Orchestrator (the keystone: loop closed, first breath), MAW-OS (2026-06-12)
+
+> 5th MAW-OS component (#137) and the keystone — the thin impure shell that drives the loop. v0.12.0 → 0.13.0. **The `maw/` package is now COMPLETE**: three pure cores (P1 controller, P0 mission, P2 templates) + the one impure shell (P-BRAIN) that composes them. v1 is UNSIGNED by design (P0 wiring deferred to v2 so the driver and the key-holding path never land together).
+
+**FIRST BREATH (the milestone):** `drive(153)` ran against *real* GitHub state and returned `route_plan -> architect (pane 1)`. BST-SA read a live issue and decided its own next move — the read→decide→(gated)dispatch loop closed for the first time. Five components built bottom-up over the session converged into a system that takes its own first breath.
+
+**The strongest safety property is STRUCTURAL, not behavioral (REV-found):** there is no `gh pr merge` / `gh pr review --approve` verb *anywhere* in the module. The orchestrator is therefore **incapable of clearing a human gate regardless of bugs** — the two gates (`await_approval`, `await_merge`) can't be auto-resolved because the code that would do it does not exist. Reinforced by the allow-list: gate/terminal kinds are absent from `ROUTING_KINDS`, so they have no path to the `Dispatcher`. Safety by absence-of-capability beats safety by correct-branching.
+
+**Emergent trustworthiness, shown UNPROMPTED:** REV's auth token expired mid-review (token rotation); it *refused to review on dead auth* rather than fabricate a verdict — fail-closed on its own authority without being told to. The exact trustworthiness property the OS is built to enforce, demonstrated spontaneously by a seat under real conditions.
+
+**What broke — the build_state manual-verify gap manifested in the wild (as flagged):** `drive(137)` mis-maps the atypical roadmap issue (#137 is a tracking/roadmap issue, not a standard task) → emits `route_retro`. The v1 gh-JSON→`MawState` mapper shipped honestly uncovered (no live `gh` in tests); a real atypical issue is exactly where it slips. **v1.1 = mapper hardening** (issue-type awareness; don't treat a roadmap/tracking issue as a task). The dry-run default + supervised loop contained it — it printed a wrong route, dispatched nothing.
+
+**Watch — the scope-guard cascade is now a fully-connected graph:** every new file must be added to *every* guard's expected set (this PR touched 11 guard files for 2 new source files). The cumulative-guard rule (memory: "each new PR adds its files to ALL guards") has reached O(files²) edit cost. **Note for a shared-helper refactor:** a single `EXPECTED_TREE` / `assert_diff_within(expected)` helper would collapse the cascade to one edit site. Not yet at a refactor trigger, but the cost curve is now visible.
+
+**Rule change → AGENTS.md:** None. The structural-no-merge-verb property and the fail-closed-on-dead-auth behavior are both single, strong occurrences — logged here; promote if they recur as deliberate design checks. maw/ roadmap continues: v1.1 mapper hardening + v2 P0 signing wiring.
