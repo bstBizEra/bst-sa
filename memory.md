@@ -499,3 +499,17 @@ _(append after each merge)_
 **Coach-side finding:** the shared-`.git`-metadata setup (group bst-agent, for worktree commits) means vily/coach git WRITES on the root repo fail unless group membership is active — use `sg bst-agent -c "git …"` for coach root-repo git ops, OR re-login. Logged for the playbook.
 
 **Rule change → AGENTS.md:** None yet (single occurrences). All four findings are infra/config + roadmap items, captured in the fenced-pane playbook + roadmap #137, not behavior rules.
+
+## #146 / PR #147 — P0 Signed mission dispatch (security spine), MAW-OS (2026-06-12)
+
+> Third MAW-OS component (#137). v0.10.1 → 0.11.0. Pure verify/sign core; IO-shell + replay deferred.
+
+**What it closes:** the unauthenticated-dispatch gap ARCHI surfaced ("from unknown skill"). `tmux send-keys` lets anything that can write a pane impersonate the operator. P0 lets an agent verify a mission's authorship BEFORE acting.
+
+**The security crux (REV-verified):** `canonical_bytes(env)` is **byte-identical to `mint-manifest.py:123`** — `json.dumps(payload, sort_keys=True, separators=(",",":")).encode()` over signed-fields-only (sig excluded). So the SAME operator Ed25519 key that signs capability manifests verifies missions, with zero canonicalization drift — no new trust root, no new crypto. `verify_mission` is fail-closed (3 `except → ok=False` guards; `ok=True` only after `verify()` returns; never raises into a pass). `sign_mission` is the single operator-side private-key touch.
+
+**Pattern proven (3rd time):** pure-core discipline (P1 controller, P0 mission, both pure + IO-deferred) makes each OS component independently testable AND fence-immune (no IO surface → no cross-user tmux boundary). The three pure cores compose into the governed dispatch path: controller decides → templates structure (P2) → mission signs/verifies (P0) → IO shell dispatches (future).
+
+**Inbound/outbound symmetry achieved:** #59 (bot identity) authenticated OUTBOUND agent actions; P0 authenticates INBOUND commands. Both ends of the autonomous loop now have structural authorship, not body-text labels.
+
+**Rule change → AGENTS.md:** None. Roadmap component; on to P2 (templates) → P3/P4/P5.
