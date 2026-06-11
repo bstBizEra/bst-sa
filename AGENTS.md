@@ -97,6 +97,23 @@ Example:
 - **PRs:** Linked to an issue, small, with a clear description. Merged by a human after Reviewer approval.
 - **`main` is protected:** requires a PR + green CI before merge.
 
+## Version Policy (SemVer)
+
+`pyproject.toml` version follows `MAJOR.MINOR.PATCH`. All bumps happen in the `rrr` PR for the task that earned them — never mid-task.
+
+| Change type | Bump | Examples |
+| ----------- | ---- | -------- |
+| Breaking public API (rename/remove function, incompatible signature) | **Major** `X.0.0` | Rename `pipeline_run`, change return type |
+| New public feature, new module, new MCP tool — backward-compatible | **Minor** `0.X.0` | Add `pipeline_run`, add `log_emit`, new MCP endpoint |
+| Bug fix, test addition, doc update, governance-only change | **Patch** `0.0.X` | Fix wrong fallback key, update AGENTS.md, add test |
+
+**Rules:**
+
+- Architect validates the bump tier in the plan comment. If the tier is wrong, it is a plan defect — catch it before Engineer codes.
+- When in doubt, go **one tier lower** (patch over minor; minor over major).
+- During `0.x.y` (pre-1.0): breaking changes at minor tier are allowed — API is not yet stable.
+- One bump per PR. If a PR contains both a new feature and a bug fix, the minor tier wins.
+
 ## Tech Stack
 
 - **Language:** Python (managed with [`uv`](https://docs.astral.sh/uv/)).
