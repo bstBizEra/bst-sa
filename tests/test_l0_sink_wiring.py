@@ -322,6 +322,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.fail("git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # py.typed marker (#158): PEP 561 packaging metadata
+        "src/bst_coffee/py.typed",
+        "tests/test_py_typed.py",
         # feat/maw-controller-p1 (#138): pure MAW decision core
         "src/bst_coffee/maw/__init__.py",
         "src/bst_coffee/maw/controller.py",

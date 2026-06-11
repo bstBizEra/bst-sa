@@ -134,6 +134,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # py.typed marker (#158): PEP 561 packaging metadata
+        "src/bst_coffee/py.typed",
+        "tests/test_py_typed.py",
         # P2 mission templates (#148): pure scope-fenced render core.
         "src/bst_coffee/maw/templates.py",
         "tests/test_maw_templates.py",

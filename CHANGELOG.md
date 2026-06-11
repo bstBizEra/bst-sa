@@ -3,6 +3,15 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.13.1] — 2026-06-12
+
+### Added
+
+- `src/bst_coffee/py.typed` ([#158]): PEP 561 marker so downstream type-checkers
+  (mypy/pyright) read the inline type hints `bst_coffee` already ships. An explicit
+  hatchling `force-include` guarantees the empty marker lands package-adjacent in the
+  wheel. Packaging metadata only — no type hints added or changed, no behavior change.
+
 ## [0.13.0] — 2026-06-12
 
 ### Added
@@ -196,3 +205,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#146]: https://github.com/BizEraERP/bst-sa/issues/146
 [#148]: https://github.com/BizEraERP/bst-sa/issues/148
 [#151]: https://github.com/BizEraERP/bst-sa/issues/151
+[#158]: https://github.com/BizEraERP/bst-sa/issues/158

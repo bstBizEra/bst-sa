@@ -64,7 +64,10 @@ def test_no_unrelated_modifications() -> None:
     if result.returncode != 0:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    expected = {"src/bst_coffee/maw/__init__.py", "src/bst_coffee/maw/controller.py", "tests/test_maw_controller.py",
+    expected = {
+        # py.typed marker (#158): PEP 561 packaging metadata
+        "src/bst_coffee/py.typed", "tests/test_py_typed.py",
+        "src/bst_coffee/maw/__init__.py", "src/bst_coffee/maw/controller.py", "tests/test_maw_controller.py",
         # P0 signed missions (#146): pure verify/sign core
         "src/bst_coffee/maw/mission.py", "tests/test_maw_mission.py",
         # feat/maw-templates-p2 (#148): pure mission-template core
