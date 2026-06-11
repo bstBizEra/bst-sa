@@ -513,3 +513,17 @@ _(append after each merge)_
 **Inbound/outbound symmetry achieved:** #59 (bot identity) authenticated OUTBOUND agent actions; P0 authenticates INBOUND commands. Both ends of the autonomous loop now have structural authorship, not body-text labels.
 
 **Rule change → AGENTS.md:** None. Roadmap component; on to P2 (templates) → P3/P4/P5.
+
+## #148 / PR #150 — P2 Mission templates (scope-fenced render), MAW-OS (2026-06-12)
+
+> 4th MAW-OS component (#137). v0.11.0 → 0.12.0. Pure template core; the 3rd of three pure cores in `maw/`.
+
+**What it is:** `templates.py` — `MissionSpec` + `render(spec)->str` (deterministic) + `template_for(role, issue, pr)` for the 3 canonical role templates with the gate-behavior map baked in AS DATA (no cd / --body-file / git grep / granted-prefixes) plus per-role sacred-gate markers (architect STOPs, engineer switch-off, reviewer comment-not-merge). render output drops straight into a P0 `MissionEnvelope.steps`.
+
+**Why it matters (operator's "prompt them for better performance"):** P2 turns mission dispatch from ad-hoc coach-typed prose into a structured, fence-carrying, TESTED artifact. The "better prompt" stops being hand-tuned per mission and becomes versioned data the orchestrator (P-BRAIN) emits automatically. The structure: ROLE → AUTHORITY → QUALITY-BAR → FENCE → THINK → DO → SELF-VERIFY → OUTPUT → STOP.
+
+**The three pure cores now compose the governed dispatch path:** controller decides (P1 `next_action`) → templates structure (P2 `render`) → mission signs/verifies (P0 `sign`/`verify`) → IO shell dispatches (P-BRAIN, next). All three PURE → independently testable + fence-immune (no IO → no cross-user tmux boundary). The impurity is quarantined to the one shell (P-BRAIN).
+
+**Upgraded mission-prompt format adopted this session** (used live on P2's review): tighter, pre-loads fence knowledge to avoid denial round-trips, cites the quality bar, requires self-verify-before-posting. P2 institutionalizes it.
+
+**Rule change → AGENTS.md:** None. Roadmap component. Next = P-BRAIN orchestrator (#151) — the keystone that closes the loop.
