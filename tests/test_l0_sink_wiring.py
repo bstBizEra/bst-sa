@@ -322,6 +322,25 @@ def test_no_unrelated_modifications() -> None:
         pytest.fail("git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # P4 maw status board (#169) — one-pass scope-guard closure.
+        "src/bst_coffee/maw/status.py",
+        "tests/test_maw_status.py",
+        "src/bst_coffee/maw/__init__.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "tests/test_banner_extension.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_templates.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
         # py.typed marker (#158): PEP 561 packaging metadata
         "src/bst_coffee/py.typed",
         "tests/test_py_typed.py",

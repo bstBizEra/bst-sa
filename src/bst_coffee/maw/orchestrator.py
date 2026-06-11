@@ -265,7 +265,9 @@ class GitHubReader:
         import json
 
         issue_raw = subprocess.run(
-            ["gh", "issue", "view", str(issue), "--json", "state,comments"],
+            # title,number are surfaced for the read-only status board (#169);
+            # build_state ignores them, summarize() reads them off raw["issue"].
+            ["gh", "issue", "view", str(issue), "--json", "state,comments,title,number"],
             capture_output=True,
             text=True,
             check=True,

@@ -3,6 +3,35 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.16.0] — 2026-06-12
+
+### Added
+
+- `bst_coffee.maw.status` ([#169]): **P4 — `maw status`, a read-only loop
+  dashboard over the cores.** A PURE status layer that adds zero new decision
+  logic: `summarize(raw)` reuses `build_state` + `next_action` verbatim and
+  returns a frozen `IssueStatus` (`issue`, `title`, `state`, `next_kind`,
+  `next_seat`, `gate`); `state` is a short presentation phase label
+  (`planning`/`plan-review`/`building`/`ci`/`code-review`/`approved`/…) that
+  names the lifecycle phase but makes no routing choice. `gate` flags the two
+  **human** gates only (`await_approval`/`await_merge` from `HUMAN_GATES`) —
+  `await_ci` is a machine wait and is deliberately **not** flagged, so the board
+  surfaces where a person is owed, not where CI is churning. `render_board` is a
+  deterministic fixed-width table (same list in → byte-identical string out)
+  whose human-gate rows carry a distinct leading `⚑` marker plus a legend. A
+  thin **read-only** CLI (`python -m bst_coffee.maw.status <issue> …`) reads each
+  issue via the existing `GitHubReader`, summarizes, and prints — it never
+  dispatches and never writes. `IssueStatus`/`summarize`/`render_board` are
+  re-exported from `bst_coffee.maw`.
+
+### Changed
+
+- `bst_coffee.maw.orchestrator.GitHubReader` ([#169]): the issue read now also
+  surfaces `title,number` (`gh issue view --json state,comments,title,number`) so
+  the status board can label rows. `build_state` ignores the new fields;
+  `summarize` reads them off `raw["issue"]`. Reader-shell change only — no new
+  decision logic.
+
 ## [0.15.0] — 2026-06-12
 
 ### Added
@@ -290,3 +319,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#158]: https://github.com/BizEraERP/bst-sa/issues/158
 [#161]: https://github.com/BizEraERP/bst-sa/issues/161
 [#166]: https://github.com/BizEraERP/bst-sa/issues/166
+[#169]: https://github.com/BizEraERP/bst-sa/issues/169
