@@ -142,6 +142,7 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/maw/orchestrator.py",
         "tests/test_maw_orchestrator.py",
         "pyproject.toml",
+        "uv.lock",
         "CHANGELOG.md",
         # Cumulative scope-guard updates in adjacent test files (one-pass rule).
         "tests/test_maw_controller.py",
