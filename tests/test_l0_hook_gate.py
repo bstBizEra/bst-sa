@@ -428,6 +428,9 @@ def test_no_unrelated_modifications() -> None:
         # feat/maw-controller-p1 (#138): pure MAW decision core
         "src/bst_coffee/maw/__init__.py",
         "src/bst_coffee/maw/controller.py",
+        # P0 signed missions (#146): pure verify/sign core
+        "src/bst_coffee/maw/mission.py",
+        "tests/test_maw_mission.py",
         "tests/test_maw_controller.py",
         "scripts/mint-manifest.py",
         "scripts/bst-pre-tool-use.sh",
