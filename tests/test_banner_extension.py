@@ -39,6 +39,7 @@ def test_no_unrelated_modifications() -> None:
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
         "AGENTS.md", "tests/test_banner_extension.py", "memory.md", "tests/test_one_pane_rule.py", "CHANGELOG.md",
+        "knowledge/playbooks/fenced-pane-operations.md",
         # feat/csv-writer-99: write_price_rows + cumulative guard update
         "src/bst_coffee/csv_io.py",
         "tests/test_csv_io.py",

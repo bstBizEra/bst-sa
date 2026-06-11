@@ -42,6 +42,7 @@ Three objective triggers — (a) ≥3 clean applications across distinct tasks, 
 | Enforcement-path PRs require M6 subprocess gate | (b) 2 recurrences (#65, #68-B3) | #80 |
 | Update every scope guard before pushing | (b) 3 recurrences (#89, #91, #114) | #113 |
 | Review notes become issues, not fixes | (a) 3 apps (#108, #109, #110) | #119 |
+| Agent-worktree git/gh only under worktree owner | (b) 4 recurrences (#59/#132/#133×2 posts) | #135 |
 
 ## Archive: Phase 1/2 + Governance (2026-06-06/07)
 
