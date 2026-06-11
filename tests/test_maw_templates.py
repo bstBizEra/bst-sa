@@ -76,6 +76,25 @@ def test_all_templates_carry_scope_fence() -> None:
         assert "Scope discipline" in out
 
 
+def test_render_has_canonical_banner() -> None:
+    """Each role's render starts with its banner and ends with the agent trailer.
+
+    v1.1 (#161): the canonical banner (first line) + ``<!-- agent: role -->``
+    trailer (last line) per AGENTS.md § Comment signatures, so provenance tooling
+    and ``build_state``'s ``archi_plan_posted`` key match orchestrator-emitted text.
+    """
+    expected = {
+        "architect": "🧠 **ARCHI (agent-1)**",
+        "engineer": "🔧 **ENGIN (agent-2)**",
+        "reviewer": "🔎 **REV (agent-3)**",
+    }
+    for role, banner in expected.items():
+        out = render(template_for(role, issue=161, pr=162))
+        lines = out.split("\n")
+        assert lines[0].startswith(banner), f"{role} banner missing on first line"
+        assert lines[-1] == f"<!-- agent: {role} -->", f"{role} trailer not last line"
+
+
 def test_render_is_pure() -> None:
     """Static guard: templates.py imports no IO modules and makes no IO calls.
 

@@ -3,6 +3,30 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.14.0] — 2026-06-12
+
+### Changed
+
+- `bst_coffee.maw.orchestrator.TmuxDispatcher.dispatch` ([#161]): **P-BRAIN v1.1 —
+  autonomous dispatch.** The first supervised live run advanced only because a human
+  hand-keyed every dispatch, and stale `--continue` context let ARCHI mistake itself for
+  the coordinator and forge a "Human +1." `dispatch` now emits an ordered seven-call
+  `tmux send-keys` sequence — each step its own call — `Escape` → `C-u` (clear stray
+  input) → type `/clear` → `Enter` (fresh context, closing the forged-+1 bleed) → type
+  the mission → `Enter` → `Enter` (the second submit defeats Claude Code's paste-collapse
+  "paste again to expand"). The only non-`send-keys` action is a negligible inter-Enter
+  pause kept in the impure shell and absent from the asserted sequence. No respawn, no
+  `sudo`. **v1.1 stays UNSIGNED** — no P0 signing wired.
+- `bst_coffee.maw.templates.render` ([#161]): the one pure-core touch — emit the
+  **canonical role banner** as the first line (`🧠 **ARCHI (agent-1)**` / `🔧 **ENGIN
+  (agent-2)**` / `🔎 **REV (agent-3)**`) and the `<!-- agent: role -->` trailer as the
+  **last** line, per AGENTS.md § Comment signatures. This replaces the old
+  `=== MAW MISSION · ROLE · target ===` / `=== END MISSION ===` framing; the `⏸️`
+  sacred-gate marker and scope-discipline preamble are unchanged (the trailer is the
+  final line, just below the marker). Aligns provenance tooling and `build_state`, which
+  already keys `archi_plan_posted` off `<!-- agent: architect -->`. `render` stays
+  pure/deterministic. **Output-contract change** — minor bump pre-1.0.
+
 ## [0.13.1] — 2026-06-12
 
 ### Added
@@ -206,3 +230,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#148]: https://github.com/BizEraERP/bst-sa/issues/148
 [#151]: https://github.com/BizEraERP/bst-sa/issues/151
 [#158]: https://github.com/BizEraERP/bst-sa/issues/158
+[#161]: https://github.com/BizEraERP/bst-sa/issues/161

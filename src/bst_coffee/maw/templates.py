@@ -45,8 +45,18 @@ _GATE_BEHAVIOR: tuple[str, ...] = (
     "`git grep`, never bare `grep`",
 )
 
+# Canonical role banner (first rendered line) per AGENTS.md § Comment signatures.
+# The emoji + ROLE (agent-N) form is what provenance tooling scans for; the
+# trailer (`<!-- agent: role -->`) is the matching last line that build_state
+# keys ``archi_plan_posted`` off of.
+_ROLE_BANNER: dict[str, str] = {
+    "architect": "🧠 **ARCHI (agent-1)**",
+    "engineer": "🔧 **ENGIN (agent-2)**",
+    "reviewer": "🔎 **REV (agent-3)**",
+}
+
 # One sacred human gate per role — mirrors the controller's ``await_approval`` /
-# ``await_merge`` gates that NEVER auto-resolve. Rendered as the role trailer.
+# ``await_merge`` gates that NEVER auto-resolve. Rendered as the ⏸️ marker line.
 _SACRED_GATE: dict[str, str] = {
     "architect": "STOP — post the plan and await the human +1 before any code.",
     "engineer": "switch this seat OFF before the PR is merged — never self-merge.",
@@ -119,19 +129,20 @@ class MissionSpec:
 def render(spec: MissionSpec) -> str:
     """Render ``spec`` to a deterministic plain-text mission body.
 
-    Structure: role banner → scope-discipline preamble (the standard
-    gate-behavior reminders followed by the spec's own scope fence) → numbered
-    steps → the role's sacred-gate trailer → closing banner. The same spec always
-    yields a byte-identical string (no clock, no ordering nondeterminism), and
-    the result is valid as a P0 ``MissionEnvelope.steps`` field. An unknown role
-    simply renders without a sacred-gate trailer — :func:`render` never raises.
+    Structure: canonical role banner (first line) + inline target → scope-discipline
+    preamble (the standard gate-behavior reminders followed by the spec's own scope
+    fence) → numbered steps → the role's ``⏸️`` sacred-gate marker → the
+    ``<!-- agent: role -->`` trailer (last line). The same spec always yields a
+    byte-identical string (no clock, no ordering nondeterminism), and the result is
+    valid as a P0 ``MissionEnvelope.steps`` field. An unknown role renders with a
+    fallback banner and no sacred-gate marker — :func:`render` never raises.
     """
-    banner_role = spec.role.upper()
     target = f"issue #{spec.issue}"
     if spec.pr is not None:
         target += f" · PR #{spec.pr}"
 
-    lines: list[str] = [f"=== MAW MISSION · {banner_role} · {target} ===", ""]
+    banner = _ROLE_BANNER.get(spec.role, f"**{spec.role.upper()}**")
+    lines: list[str] = [f"{banner} — {target}", ""]
 
     lines.append("Scope discipline — gate-fenced, do not drift:")
     for fence in _GATE_BEHAVIOR:
@@ -148,7 +159,7 @@ def render(spec: MissionSpec) -> str:
     marker = _SACRED_GATE.get(spec.role)
     if marker is not None:
         lines.append(f"⏸️ {marker}")
-    lines.append(f"=== END MISSION · {banner_role} ===")
+    lines.append(f"<!-- agent: {spec.role} -->")
 
     return "\n".join(lines)
 

@@ -289,11 +289,47 @@ class TmuxDispatcher:
     tests).
     """
 
-    def __init__(self, window: str = "brain") -> None:
+    def __init__(self, window: str = "brain", enter_gap: float = 0.0) -> None:
         self.window = window
+        # Tiny inter-Enter pause (impure shell only) so Claude Code registers the
+        # first submit before the second; it is NOT a send-keys and must stay out
+        # of the asserted dispatch sequence.
+        self.enter_gap = enter_gap
 
     def dispatch(self, pane: int, text: str) -> None:
-        """Send ``text`` then Enter to ``{window}.{pane}`` via ``tmux send-keys``."""
+        """Autonomously dispatch ``text`` to ``{window}.{pane}`` with a fresh context.
+
+        Fix 1+2 (#161): emit the ordered v1.1 sequence, each step its own
+        ``tmux send-keys``, so a forged-+1 context bleed can't survive a dispatch:
+
+        1. ``Escape``   — drop any stray/partial input
+        2. ``C-u``      — kill the input line
+        3. ``-- /clear``— type ``/clear`` (fresh context)
+        4. ``Enter``    — submit ``/clear``
+        5. ``-- <text>``— type the mission
+        6. ``Enter``    — submit (1st)
+        7. ``Enter``    — submit (2nd; defeats paste-collapse "paste again to expand")
+
+        The only non-``send-keys`` action is a negligible inter-Enter pause, kept
+        in this impure shell and absent from the asserted call list.
+        """
         target = f"{self.window}.{pane}"
-        subprocess.run(["tmux", "send-keys", "-t", target, "--", text], check=True)
-        subprocess.run(["tmux", "send-keys", "-t", target, "Enter"], check=True)
+
+        def send(*keys: str) -> None:
+            subprocess.run(["tmux", "send-keys", "-t", target, *keys], check=True)
+
+        send("Escape")  # 1. drop stray/partial input
+        send("C-u")  # 2. kill the input line
+        send("--", "/clear")  # 3. type /clear
+        send("Enter")  # 4. submit /clear → fresh context
+        send("--", text)  # 5. type the mission
+        send("Enter")  # 6. submit (1st)
+        self._pause()  # inter-Enter gap (NOT a send-keys)
+        send("Enter")  # 7. submit (2nd; defeats paste-collapse)
+
+    def _pause(self) -> None:
+        """Negligible inter-Enter delay; impure, never an asserted send-keys."""
+        if self.enter_gap > 0:
+            import time
+
+            time.sleep(self.enter_gap)
