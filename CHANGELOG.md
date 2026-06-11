@@ -3,6 +3,20 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.10.1] — 2026-06-12
+
+### Fixed
+
+- L0 PreToolUse hook now fails CLOSED when no Python interpreter can be launched ([#139]).
+  `scripts/bst-pre-tool-use.sh` previously ran a bare `exec uv run python -m bst_coffee.l0.hook_gate`;
+  under the fenced `bst-agent` panes `uv` is off PATH, so `exec` died **127** — which Claude Code treats
+  as a non-blocking hook exit, silently making the L0 capability gate **fail OPEN**. The wrapper now
+  resolves an interpreter via the chain `uv -> <repo>/.venv/bin/python -> python3` before exec, and if
+  NONE resolves prints a loud `BST L0 FAIL-CLOSED` message to stderr and **exits 2 (DENY)** — never 127,
+  never a pass-through. When an interpreter resolves, `hook_gate`'s own exit code (incl. 2 = DENY) is
+  preserved unchanged. New `tests/test_l0_hook_wrapper.py` proves fail-closed under the fence
+  (stripped PATH + isolated dir → exit 2) and that an interpreter-present run propagates the gate's exit code.
+
 ## [0.10.0] — 2026-06-12
 
 ### Added
@@ -112,3 +126,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#120]: https://github.com/BizEraERP/bst-sa/pull/120
 [#130]: https://github.com/BizEraERP/bst-sa/issues/130
 [#138]: https://github.com/BizEraERP/bst-sa/issues/138
+[#139]: https://github.com/BizEraERP/bst-sa/issues/139
