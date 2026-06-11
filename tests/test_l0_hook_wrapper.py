@@ -119,3 +119,106 @@ def test_hook_delegates_when_interpreter_present(tmp_path: Path, stub_exit: int)
         f"wrapper must propagate hook_gate's exit code; expected {stub_exit}, "
         f"got {result.returncode}. stderr={result.stderr!r}"
     )
+
+
+# --- issue #144: uv present-but-broken (managed Python missing/corrupt) -----
+#
+# #139 closed the case where `uv` is ABSENT from PATH. #144 closes the sibling:
+# `uv` is on PATH but `uv run python …` exits non-2 (typically 1) because its
+# managed Python is unavailable/corrupt. Without the pre-flight probe the
+# wrapper would `exec uv run …`, propagate that non-2 exit, and Claude Code
+# would treat it as non-blocking → the L0 gate fails OPEN (same doctrine
+# violation as #139, different trigger).
+
+# A fake `uv` whose every invocation — including the `uv run python -c ''`
+# probe — exits 1 (the typical broken-managed-Python value), i.e. non-2. If the
+# wrapper ever passed this through instead of failing closed, a test asserting
+# the exact value 2 would catch it (a "non-zero" assertion would not).
+_BROKEN_UV = "#!/bin/sh\n# Simulated broken uv managed Python: any invocation fails non-2.\nexit 1\n"
+
+
+def _fake_broken_uv(bin_dir: Path) -> None:
+    """Install a fake `uv` in ``bin_dir`` that fails non-2 on every invocation."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    uv = bin_dir / "uv"
+    uv.write_text(_BROKEN_UV)
+    uv.chmod(0o755)
+
+
+def test_hook_fails_closed_when_uv_python_broken(tmp_path: Path) -> None:
+    """uv on PATH but broken + no .venv + no python3 → exit 2 (fail CLOSED).
+
+    The pre-flight probe (``uv run python -c ''``) fails, so the wrapper must
+    fall through the chain; with no working interpreter anywhere it must DENY
+    (**exact** exit 2) with a FAIL-CLOSED banner — never propagate the fake's
+    non-2 exit, which Claude Code would treat as non-blocking (fails OPEN).
+    """
+    wrapper = _isolated_wrapper(tmp_path, "uvbroken")
+
+    # PATH holds ONLY the broken uv — no python3, and the isolated dir has no .venv.
+    bin_dir = tmp_path / "uvbroken" / "bin"
+    _fake_broken_uv(bin_dir)
+
+    result = subprocess.run(
+        [BASH, str(wrapper)],
+        input=PAYLOAD,
+        capture_output=True,
+        text=True,
+        env={"PATH": str(bin_dir)},
+    )
+
+    assert result.returncode == 2, (
+        f"broken uv managed Python with no fallback must fail CLOSED (exact exit 2); "
+        f"got {result.returncode} — any non-2 (incl. the fake's 1) means the gate "
+        f"fails OPEN. stderr={result.stderr!r}"
+    )
+    assert "FAIL-CLOSED" in result.stderr, (
+        f"expected a loud BST L0 FAIL-CLOSED message on stderr; got {result.stderr!r}"
+    )
+
+
+@pytest.mark.parametrize("stub_exit", [0, 2])
+def test_hook_falls_through_when_uv_python_broken(tmp_path: Path, stub_exit: int) -> None:
+    """Broken uv + working python3 + stub hook_gate → falls through, propagates exit.
+
+    The probe fails on the broken uv, so the wrapper falls through to ``python3``
+    (no ``.venv`` in the isolated dir) and execs the stub ``hook_gate``,
+    propagating its 0/2 exit — proving fall-through is wired and does not get
+    short-circuited by the broken uv branch.
+    """
+    real_python3 = shutil.which("python3")
+    assert real_python3, "python3 must be available to run this test"
+
+    base = tmp_path / f"case{stub_exit}"
+    wrapper = _isolated_wrapper(base, "wrap")
+
+    # Stub package: bst_coffee.l0.hook_gate that exits with the parametrized code.
+    pylib = base / "pylib"
+    pkg = pylib / "bst_coffee" / "l0"
+    pkg.mkdir(parents=True)
+    (pylib / "bst_coffee" / "__init__.py").write_text("")
+    (pkg / "__init__.py").write_text("")
+    (pkg / "hook_gate.py").write_text(f"import sys\nsys.exit({stub_exit})\n")
+
+    # PATH holds the broken uv AND a working python3 — the broken uv probe fails,
+    # so the wrapper must fall through to python3.
+    bin_dir = base / "wrap" / "bin"
+    _fake_broken_uv(bin_dir)
+    (bin_dir / "python3").symlink_to(real_python3)
+
+    result = subprocess.run(
+        [BASH, str(wrapper)],
+        input=PAYLOAD,
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": str(bin_dir),
+            "PYTHONPATH": str(pylib),
+            "HOME": os.environ.get("HOME", ""),
+        },
+    )
+
+    assert result.returncode == stub_exit, (
+        f"wrapper must fall through broken uv to python3 and propagate hook_gate's "
+        f"exit; expected {stub_exit}, got {result.returncode}. stderr={result.stderr!r}"
+    )

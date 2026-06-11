@@ -10,6 +10,17 @@
 # BEFORE exec; if NONE resolves we DENY (exit 2) loudly — never 127, never
 # proceed. When an interpreter resolves, exec preserves hook_gate's own exit
 # code (incl. 2 = DENY).
+#
+# Hardening (issue #144): `command -v uv` only proves the LAUNCHER exists. If
+# uv is on PATH but its managed Python is missing/corrupt/network-gated, an
+# `exec uv run …` exits non-2 (typically 1) — which Claude Code again treats as
+# non-blocking → fails OPEN, the same doctrine violation via a different
+# trigger. So the uv branch now runs a cheap pre-flight probe (`uv run python
+# -c ''`) that proves a Python actually LAUNCHES; on failure we fall through to
+# .venv/bin/python then python3, and DENY (exit 2) only if the whole chain has
+# no working interpreter. The probe is if-guarded (part of the `if` condition),
+# so a failing probe yields a false test and falls through — it never aborts
+# under `set -e` (an uncaught abort would exit non-2 and RE-OPEN the gate).
 set -euo pipefail
 
 # Resolve the project venv python relative to this script (scripts/ -> repo root),
@@ -22,8 +33,12 @@ fi
 venv_py="${here}/../.venv/bin/python"
 
 # `command -v` returns non-zero when not found; placing it in the `if` test
-# keeps `set -e` from aborting on a missing candidate.
-if command -v uv >/dev/null 2>&1; then
+# keeps `set -e` from aborting on a missing candidate. The `&& uv run python
+# -c ''` probe (issue #144) likewise sits inside the `if` condition: if uv's
+# managed Python is broken the probe exits non-zero, the compound test is false,
+# and we fall through to the next candidate — never an abort, never a non-2
+# pass-through that would fail OPEN.
+if command -v uv >/dev/null 2>&1 && uv run python -c '' >/dev/null 2>&1; then
     exec uv run python -m bst_coffee.l0.hook_gate "$@"
 elif [ -x "$venv_py" ]; then
     exec "$venv_py" -m bst_coffee.l0.hook_gate "$@"

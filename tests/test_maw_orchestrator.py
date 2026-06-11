@@ -317,6 +317,9 @@ def test_no_unrelated_modifications() -> None:
         "uv.lock",
         "CHANGELOG.md",
         "knowledge/playbooks/mission-authoring.md",
+        # feat/hook-uv-broken-failclosed-144 (#144): L0 wrapper uv-broken hardening.
+        "scripts/bst-pre-tool-use.sh",
+        "tests/test_l0_hook_wrapper.py",
         # Cumulative scope-guard updates in adjacent test files (one-pass rule).
         "tests/test_banner_extension.py",
         "tests/test_one_pane_rule.py",
