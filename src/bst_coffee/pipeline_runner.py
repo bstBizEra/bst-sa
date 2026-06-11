@@ -33,22 +33,32 @@ def pipeline_run(
     emit_fn = make_emit(emit)
     if store is None:
         store = MemoryStore(":memory:")
-    rows = read_price_rows(csv_path)
+    errors: list[str] = []
+    rows = read_price_rows(csv_path, errors=errors)
     emit_fn(event("pipeline.start", csv_path=str(csv_path)))
+    for message in errors:
+        emit_fn(event("pipeline.row_error", level="error", error=message))
     results: list[dict] = []
     for row in rows:
-        selling_price = compute_selling_price(price_cents_per_lb=row["price_usd"])
         key = f"{row.get('origin', 'unknown')}_{row.get('date', 'unknown')}"
-        result = {**row, "selling_price": selling_price}
-        store.add(topic=key, content=json.dumps(result), source_task="pipeline_run")
+        try:
+            selling_price = compute_selling_price(price_cents_per_lb=row["price_usd"])
+            result = {**row, "selling_price": selling_price}
+            store.add(topic=key, content=json.dumps(result), source_task="pipeline_run")
+        except Exception as exc:
+            message = f"Row {key!r} failed: {exc}"
+            errors.append(message)
+            emit_fn(event("pipeline.row_error", level="error", error=message))
+            continue
         results.append(result)
         emit_fn(event("pipeline.row_stored", key=key))
     elapsed_ms = (time.monotonic() - started) * 1000.0
     run_result = RunResult(
         rows_processed=len(results),
-        rows_failed=0,
+        rows_failed=len(errors),
         elapsed_ms=elapsed_ms,
         results=results,
+        errors=errors,
     )
     emit_fn(event(
         "pipeline.complete",

@@ -109,6 +109,61 @@ def test_empty_csv_run_result(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# M7 row-level error tolerance (issue #110)
+# ---------------------------------------------------------------------------
+
+MIXED_ROWS = [
+    "price_usd,origin,date",
+    "100.0,Colombia,2024-01-01",
+    "not-a-number,Mars,2024-01-02",
+    "200.0,Ethiopia,2024-01-03",
+]
+
+
+def test_bad_row_skipped(tmp_path: Path) -> None:
+    """One invalid price_usd → 0 results, 1 error, rows_failed=1."""
+    csv_file = _csv(tmp_path, ["price_usd,origin,date", "oops,Mars,2024-01-02"])
+    run = pipeline_run(csv_file, store=MemoryStore(":memory:"))
+    assert run.results == []
+    assert run.rows_failed == 1
+    assert len(run.errors) == 1
+
+
+def test_good_rows_continue_after_bad(tmp_path: Path) -> None:
+    """[valid, invalid, valid] → 2 results, 1 error."""
+    run = pipeline_run(_csv(tmp_path, MIXED_ROWS), store=MemoryStore(":memory:"))
+    assert run.rows_processed == 2
+    assert run.rows_failed == 1
+    assert len(run.results) == 2
+    assert len(run.errors) == 1
+
+
+def test_row_error_event_emitted(tmp_path: Path) -> None:
+    """Bad row → exactly one pipeline.row_error event; 5 events total."""
+    events: list[dict] = []
+    pipeline_run(_csv(tmp_path, MIXED_ROWS), store=MemoryStore(":memory:"), emit=events.append)
+    names = [e["event"] for e in events]
+    assert names.count("pipeline.row_error") == 1
+    assert names.count("pipeline.row_stored") == 2
+    assert len(events) == 5  # start + row_error + 2 row_stored + complete
+
+
+def test_all_bad_rows(tmp_path: Path) -> None:
+    """All invalid → rows_processed=0, rows_failed=N, no raise."""
+    csv_file = _csv(tmp_path, ["price_usd", "a", "b", "c"])
+    run = pipeline_run(csv_file, store=MemoryStore(":memory:"))
+    assert run.rows_processed == 0
+    assert run.rows_failed == 3
+    assert len(run.errors) == 3
+
+
+def test_file_not_found_still_raises(tmp_path: Path) -> None:
+    """FileNotFoundError propagates — caller error, not data error."""
+    with pytest.raises(FileNotFoundError):
+        pipeline_run(tmp_path / "missing.csv")
+
+
+# ---------------------------------------------------------------------------
 # Scope guard
 # ---------------------------------------------------------------------------
 
@@ -139,6 +194,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_sink_wiring.py",
         "pyproject.toml",
         "uv.lock",
+        # feat/row-error-tolerance-m7 (#110): csv_io errors collector
+        "src/bst_coffee/csv_io.py",
+        "tests/test_csv_io.py",
     }
     if not files & expected:
         pytest.skip("not on the feat/pipeline-runner-m4 PR branch (expected files not in diff)")

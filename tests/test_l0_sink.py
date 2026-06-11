@@ -323,6 +323,9 @@ def test_no_unrelated_modifications() -> None:
         # M2 extensions (scope guard updated cumulatively)
         "pyproject.toml",
         "uv.lock",
+        # feat/row-error-tolerance-m7 (#110): csv_io errors collector
+        "src/bst_coffee/csv_io.py",
+        "tests/test_csv_io.py",
         # feat/log-emit-m5 (#108): emit wiring + cumulative guard update
         "src/bst_coffee/log_emit.py",
         "src/bst_coffee/pipeline_runner.py",

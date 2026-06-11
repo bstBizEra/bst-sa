@@ -47,3 +47,27 @@ def test_extras_preserved(tmp_path: Path) -> None:
     assert rows[0]["origin"] == "Brazil"
     assert rows[0]["stock"] == "50"
     assert isinstance(rows[0]["price_usd"], float)
+
+
+# ---------------------------------------------------------------------------
+# M7 errors collector (issue #110)
+# ---------------------------------------------------------------------------
+
+
+def test_csv_io_errors_collector(tmp_path: Path) -> None:
+    """errors list ⇒ bad-price rows skipped + collected; default still raises."""
+    f = _csv(tmp_path, "mixed.csv", "item,price_usd\ngood,1.00\nbad,N/A\n")
+    errors: list[str] = []
+    rows = read_price_rows(f, errors=errors)
+    assert len(rows) == 1
+    assert rows[0]["price_usd"] == 1.0
+    assert len(errors) == 1 and "row 1" in errors[0]
+    with pytest.raises(ValueError, match="row 1"):
+        read_price_rows(f)
+
+
+def test_csv_io_missing_column_raises_even_lenient(tmp_path: Path) -> None:
+    """Missing price_usd column raises even with an errors collector passed."""
+    f = _csv(tmp_path, "nocol.csv", "item,cost\ncoffee,4.50\n")
+    with pytest.raises(ValueError, match="price_usd"):
+        read_price_rows(f, errors=[])
