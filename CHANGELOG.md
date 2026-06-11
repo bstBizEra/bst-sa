@@ -3,6 +3,16 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.8.0] — 2026-06-11
+
+### Added
+
+- `rate_fetchers.bcel_fetcher()` ([#128]): live USD→LAK sell rate from BCEL (stdlib urllib; raises on
+  any failure — fallback stays in `get_usd_lak_rate`). First real-domain task: replaces a 3%-stale
+  hardcoded rate at report time.
+- `bst-coffee report --live-rate`: fetch the BCEL rate (mutually exclusive with `--rate`); on failure
+  warns to stderr and falls back to the last-known rate. Omitted → behavior unchanged.
+
 ## [0.7.0] — 2026-06-11
 
 ### Added

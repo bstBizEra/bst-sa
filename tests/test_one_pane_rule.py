@@ -70,6 +70,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_csv_io.py",
         "pyproject.toml",
         "uv.lock",
+        # feat/bcel-rate-127: live BCEL rate fetcher
+        "src/bst_coffee/rate_fetchers.py",
+        "tests/test_rate_fetchers.py",
         # feat/report-cli-98: bst-coffee report subcommand
         "src/bst_coffee/cli.py",
         "tests/test_report_cli.py",
