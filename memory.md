@@ -384,3 +384,16 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Nothing at bar.
 
 **Coffee-pipeline backlog state:** M1–M8 ALL SHIPPED (v0.5.0). Remaining open: #112 (CHANGELOG, docs-only), #98/#99 (Phase-2 report features, pre-date the M-ladder), #59/#60 (operator-action L0 identity/sandbox).
+
+## #112 / PR #122 — CHANGELOG.md governance (2026-06-11)
+
+**What worked:**
+- **Retro-documenting AFTER the ladder completed** meant the version history wrote itself from merged PRs — no speculation, every line PR-linked and spot-checkable against git log.
+- **Bump↔CHANGELOG coupling + docs-only-no-bump** added to § Version Policy closes the recursion question (bumping for the CHANGELOG itself) before anyone hits it.
+- **Guard pre-flight in the PLAN** (which two guards hold AGENTS.md, what to add) — 4th consecutive one-pass, zero cascade.
+
+**What broke:** Nothing. Fifth consecutive clean ship today.
+
+**Rule change → AGENTS.md:** None beyond the in-PR Version Policy clarification (governance section, not Hard Rules).
+
+**Session close-out 2026-06-11:** M4→M8 + #112 + 6 rrr PRs all merged in one operator-supervised session. v0.1.0 → v0.5.0. Two promotions (scope-guard one-pass, review-notes-to-issues), both validated in later PRs the same day. tmux ai-bst-sa: full loop ran via panes 1/2/3 + watcher. Remaining backlog: #98/#99 (Phase-2 report features), #59/#60 (operator-action L0).
