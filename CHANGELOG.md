@@ -3,6 +3,26 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.12.0] — 2026-06-12
+
+### Added
+
+- `bst_coffee.maw.templates` ([#148]): the pure mission-template core — P2 of the MAW spine.
+  Turns a structured `MissionSpec` (frozen dataclass: `role`/`issue`/`pr`/`scope_fence`/`steps`)
+  into the plain-text `steps` body that P0 (`mission.py`) signs, so a mission's scope fence and
+  gate-behavior reminders are **built from data**, not freehand coach prose that drifts (the
+  fenced pilot's review wandered into tmux probing — exactly the drift a template prevents).
+  `render(spec)` is PURE (no IO/subprocess/network/clock, guarded by `test_render_is_pure`) and
+  **deterministic** — the same spec renders byte-identically — and its output drops straight into
+  a `MissionEnvelope.steps` field with no structural coupling beyond "it's a string".
+  `template_for(role, issue, pr=None)` builds the three canonical role templates with the L0
+  gate-behavior fences baked in as data (granted prefixes only, no leading `cd`, `--body-file`
+  for URL/multi-line bodies, `git grep` not bare `grep`) **plus** each role's sacred-gate marker
+  mirroring the controller's human gates the loop never auto-resolves: the architect STOPs for
+  the +1, the engineer switches its seat off before merge, the reviewer posts a comment verdict
+  and never merges. Wiring render → sign → dispatch and per-task step *content* are out of scope
+  (the caller supplies `steps`; templates supply structure + fences).
+
 ## [0.11.0] — 2026-06-12
 
 ### Added
@@ -147,3 +167,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#138]: https://github.com/BizEraERP/bst-sa/issues/138
 [#139]: https://github.com/BizEraERP/bst-sa/issues/139
 [#146]: https://github.com/BizEraERP/bst-sa/issues/146
+[#148]: https://github.com/BizEraERP/bst-sa/issues/148
