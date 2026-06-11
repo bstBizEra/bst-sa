@@ -38,7 +38,7 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
-        "AGENTS.md", "tests/test_banner_extension.py", "memory.md", "tests/test_one_pane_rule.py",
+        "AGENTS.md", "tests/test_banner_extension.py", "memory.md", "tests/test_one_pane_rule.py", "CHANGELOG.md",
         # docs/governance-v2: version policy + per-role identity
         ".claude/ARCHITECT.md", ".claude/ENGINEER.md", ".claude/REVIEWER.md",
     }
