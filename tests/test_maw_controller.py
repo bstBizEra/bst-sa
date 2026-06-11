@@ -1,0 +1,249 @@
+"""Tests for the pure MAW Controller decision core (#138).
+
+Covers every row of the decision table, the two human gates that must never
+auto-resolve, the fail-safe default, and a static purity guard on the module
+source.
+"""
+
+from __future__ import annotations
+
+import inspect
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from bst_coffee.maw import Action, MawState, next_action
+from bst_coffee.maw import controller as controller_mod
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def make_state(
+    *,
+    issue_open: bool = True,
+    archi_plan_posted: bool = False,
+    human_approved: bool = False,
+    pr_open: bool = False,
+    ci: str = "none",
+    rev_verdict: str = "none",
+    merged: bool = False,
+) -> MawState:
+    """Build a MawState with sensible defaults (fresh, just-opened issue)."""
+    return MawState(
+        issue_open=issue_open,
+        archi_plan_posted=archi_plan_posted,
+        human_approved=human_approved,
+        pr_open=pr_open,
+        ci=ci,
+        rev_verdict=rev_verdict,
+        merged=merged,
+    )
+
+
+def test_empty_issue_routes_plan() -> None:
+    """An open issue with no plan routes ARCHI (agent 1) to plan it."""
+    action = next_action(make_state())
+    assert action.kind == "route_plan"
+    assert action.agent == 1
+
+
+def test_plan_posted_awaits_approval() -> None:
+    """A posted-but-unapproved plan holds at the human gate — never auto-approves."""
+    action = next_action(make_state(archi_plan_posted=True, human_approved=False))
+    assert action.kind == "await_approval"
+    assert action.agent is None
+
+
+def test_approved_routes_build() -> None:
+    """An approved plan with no PR yet routes ENGIN (agent 2) to build."""
+    action = next_action(
+        make_state(archi_plan_posted=True, human_approved=True, pr_open=False)
+    )
+    assert action.kind == "route_build"
+    assert action.agent == 2
+
+
+def test_ci_pending_awaits() -> None:
+    """An open PR with CI pending (or not yet reporting) waits on CI."""
+    base = dict(archi_plan_posted=True, human_approved=True, pr_open=True)
+    assert next_action(make_state(**base, ci="pending")).kind == "await_ci"
+    assert next_action(make_state(**base, ci="none")).kind == "await_ci"
+
+
+def test_ci_red_routes_fix() -> None:
+    """An open PR with red CI routes ENGIN (agent 2) to fix it."""
+    action = next_action(
+        make_state(
+            archi_plan_posted=True, human_approved=True, pr_open=True, ci="red"
+        )
+    )
+    assert action.kind == "route_fix"
+    assert action.agent == 2
+
+
+def test_ci_green_routes_review() -> None:
+    """Green CI with no verdict yet routes REV (agent 3) to review."""
+    action = next_action(
+        make_state(
+            archi_plan_posted=True,
+            human_approved=True,
+            pr_open=True,
+            ci="green",
+            rev_verdict="none",
+        )
+    )
+    assert action.kind == "route_review"
+    assert action.agent == 3
+
+
+def test_changes_routes_fix() -> None:
+    """A 'changes' review verdict routes ENGIN (agent 2) back to fix."""
+    action = next_action(
+        make_state(
+            archi_plan_posted=True,
+            human_approved=True,
+            pr_open=True,
+            ci="green",
+            rev_verdict="changes",
+        )
+    )
+    assert action.kind == "route_fix"
+    assert action.agent == 2
+
+
+def test_approved_verdict_awaits_merge() -> None:
+    """An approved verdict on an unmerged PR holds at the human merge gate."""
+    action = next_action(
+        make_state(
+            archi_plan_posted=True,
+            human_approved=True,
+            pr_open=True,
+            ci="green",
+            rev_verdict="approved",
+            merged=False,
+        )
+    )
+    assert action.kind == "await_merge"
+    assert action.agent is None
+
+
+def test_merged_routes_retro() -> None:
+    """A merged PR (issue still open) routes a retro; a closed issue is done."""
+    retro = next_action(
+        make_state(
+            archi_plan_posted=True,
+            human_approved=True,
+            pr_open=False,
+            ci="green",
+            rev_verdict="approved",
+            merged=True,
+            issue_open=True,
+        )
+    )
+    assert retro.kind == "route_retro"
+
+    done = next_action(
+        make_state(
+            archi_plan_posted=True,
+            human_approved=True,
+            merged=True,
+            issue_open=False,
+        )
+    )
+    assert done.kind == "done"
+
+
+def test_unknown_state_fails_safe_to_await() -> None:
+    """Any unmodelled state collapses to await_approval — never a routing action."""
+    # All-false: not open, no plan, nothing in flight.
+    fallback = next_action(
+        make_state(
+            issue_open=False,
+            archi_plan_posted=False,
+            human_approved=False,
+            pr_open=False,
+            ci="none",
+            rev_verdict="none",
+            merged=False,
+        )
+    )
+    assert fallback.kind == "await_approval"
+
+    # Garbage CI value on an approved, open PR also fails safe.
+    garbage_ci = next_action(
+        make_state(
+            archi_plan_posted=True,
+            human_approved=True,
+            pr_open=True,
+            ci="exploded",
+        )
+    )
+    assert garbage_ci.kind == "await_approval"
+
+    # Garbage verdict on green CI also fails safe (never a routing action).
+    garbage_verdict = next_action(
+        make_state(
+            archi_plan_posted=True,
+            human_approved=True,
+            pr_open=True,
+            ci="green",
+            rev_verdict="maybe",
+        )
+    )
+    assert garbage_verdict.kind == "await_approval"
+
+
+def test_action_is_frozen() -> None:
+    """Action is a frozen dataclass — a returned action cannot be mutated."""
+    action = next_action(make_state())
+    with pytest.raises(Exception):
+        action.kind = "mutated"  # type: ignore[misc]
+
+
+def test_controller_is_pure() -> None:
+    """Static guard: the controller source contains no IO/dispatch primitives."""
+    source = inspect.getsource(controller_mod)
+    forbidden = ["subprocess", "os.system", "exec", "requests", "open(", "gh ", "tmux"]
+    present = [tok for tok in forbidden if tok in source]
+    assert not present, f"controller.py must stay pure; found: {present}"
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs main only touches the MAW controller surface (#138).
+
+    Skips when origin/main is unavailable (e.g., shallow CI checkout); the
+    PR-review surface verifies the same property manually in that case.
+    """
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        "src/bst_coffee/maw/__init__.py",
+        "src/bst_coffee/maw/controller.py",
+        "tests/test_maw_controller.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        # Cumulative scope-guard updates in adjacent test files (one-pass rule).
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_pipeline_runner.py",
+        "tests/test_banner_extension.py",
+        "tests/test_one_pane_rule.py",
+    }
+    if not files & expected:
+        pytest.skip("not on the MAW controller PR branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
