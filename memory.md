@@ -608,3 +608,17 @@ _(append after each merge)_
 **Coach friction (2nd occurrence):** token re-mint cwd-drift — heredoc-heavy commands sometimes leave cwd off /opt/bst-sa, so `keys/.gh-token` misses. Prefix `cd /opt/bst-sa`. Durable fix = token-broker auto-refresh (a top-class OS wouldn't manual-remint hourly).
 
 **Rule change → AGENTS.md:** None. Capstone of the trust architecture (code). Remaining: P3/P4/P5 (enhancements), P6 (operator structural identities), v3 (structural mission enforcement).
+
+## #169 / PR #170 — P4 status board (loop observability) (2026-06-12)
+
+> Read-only dashboard over the cores. v0.15.0 → 0.16.0. The OS is now WATCHABLE.
+
+**What it is:** `maw/status.py` (PURE) — `summarize(raw)->IssueStatus` (reuses build_state+next_action, gate=HUMAN gates only {await_approval,await_merge}, NOT await_ci) + `render_board(list)->str` (deterministic table, gate rows flagged). Thin read-only CLI over GitHubReader. Never dispatches/writes.
+
+**Live demo proved it works AND found a real gap:** ran the board over #137/#153/#158/#166. #158/#166 correctly showed `closed → done`. But #137 + #153 (OPEN issues — roadmap + P6 operator-action) MIS-SHOWED `merged → route_retro`. This is the build_state manual-verify gap (first seen #158 live run: drive(137)→route_retro) — the gh-JSON→MawState mapper mis-maps NON-TASK issues (roadmap trackers, operator-action issues without a normal task PR lifecycle) as 'merged'. **The observability layer found a correctness gap in the mapper — exactly its job.** => NEXT code item: build_state hardening (correctly map open-no-PR issues; don't read atypical issues as merged).
+
+**Operating notes this round:**
+- **API overload (external) interrupted ENGIN mid-build** — it paused with work preserved, resumed cleanly on a nudge. Capacity blips don't corrupt the loop; the agent doesn't fabricate.
+- **Token-remint cwd-drift (3rd occurrence) ROOT-FIXED:** use the ABSOLUTE broker path (/opt/bst-sa/keys/.gh-token) in re-mint commands — eliminates cwd dependence. The recurring coach papercut is gone.
+
+**Rule change → AGENTS.md:** None. Observability shipped. Next: build_state mapping hardening (the board's first real finding), then P3/P5, P6 (operator), v3 (future).
