@@ -527,3 +527,20 @@ _(append after each merge)_
 **Upgraded mission-prompt format adopted this session** (used live on P2's review): tighter, pre-loads fence knowledge to avoid denial round-trips, cites the quality bar, requires self-verify-before-posting. P2 institutionalizes it.
 
 **Rule change → AGENTS.md:** None. Roadmap component. Next = P-BRAIN orchestrator (#151) — the keystone that closes the loop.
+
+## #151 / PR #155 — P-BRAIN v1 Orchestrator (THE KEYSTONE), MAW-OS (2026-06-12)
+
+> 5th MAW-OS component (#137) — the loop driver. v0.12.0 → 0.13.0. **The `maw/` package is now complete: controller(P1)+templates(P2)+mission(P0)+orchestrator(P-BRAIN).** First breath proven live in dry-run.
+
+**What it is:** thin impure shell composing the three pure cores — reads GitHub state → `next_action` (P1 decide) → `render(template_for(...))` (P2 structure) → `tmux send-keys` (dispatch). Owns NO decision logic, NO content — only IO + safety rails. v1 UNSIGNED (P0 wiring = v2).
+
+**The strongest safety property (REV found it, deeper than the plan):** the orchestrator module contains **NO `gh pr merge` and NO `gh pr review --approve` anywhere** — it is STRUCTURALLY INCAPABLE of clearing a human gate, regardless of any state-mapping bug. Plus the allow-list: dispatch fires only for ROUTING_KINDS; gate kinds (await_approval/await_merge/await_ci/done, agent=None) take the else branch → emit notice, never dispatch. Default-deny: any unknown kind fails safe. `test_gate_kinds_never_dispatch` proves dispatcher empty for ALL gate states under dry_run=False (live mode — emptiness is structural, not dry-run-masked). dry_run=True is the default; run_once's dry_run is a required kwarg (omitting = TypeError, never silent live dispatch). Kill-switch (.maw/HALT) checked at iteration TOP; bounded for-loop.
+
+**FIRST BREATH (live dry-run on real GitHub state, 2026-06-12):** `drive(153)` → `route_plan -> architect (pane 1)` — CORRECT for an open issue with no plan. BST-SA read a real issue and autonomously decided its next move. The loop closes.
+
+**Findings:**
+- **build_state manual-verify gap is real:** `drive(137)` (the roadmap tracking issue, atypical) → `route_retro` — the impure gh-JSON→MawState mapper mis-maps non-standard issues. v1.1 refinement (the mapper needs hardening for non-task issues); core decision logic (P1) is fine. Flagged in the PR honestly.
+- **Token-rotation fail-closed (REV, during this very review):** REV's hourly GH_TOKEN expired mid-review; it got 401s and REFUSED to review on dead auth — held rather than fabricate a verdict. Fixed by re-mint + respawn --continue. The agent reviewing the orchestrator showed the exact fail-closed trustworthiness the OS is built for, unprompted.
+- **Scope-guard cascade is now a fully-connected GRAPH:** the doctrine PR (#154) showed adding ANY new top-level file requires touching EVERY guard (banner→L0→maw guards all cross-reference). The "one-pass" rule now means "all guards, always." Real fix = a shared expected-set helper (refactor, post-OS).
+
+**Rule change → AGENTS.md:** None. The OS core (self-driving governed loop) is now real + proven. Remaining: P-BRAIN-v2 (signing), build_state hardening, P3/P4/P5, P6 (per-role identities).
