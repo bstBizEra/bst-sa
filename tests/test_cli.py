@@ -1,10 +1,18 @@
-"""Tests for M8 CLI entry point — python -m bst_coffee (issue #111)."""
+"""Tests for M8 CLI entry point — python -m bst_coffee (issue #111).
+
+Also covers `bst-coffee --version` from `bst_coffee.cli:main` (issue #130).
+"""
 
 from __future__ import annotations
 
+import importlib.metadata
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
+
+from bst_coffee.cli import main as cli_main
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess:
@@ -57,3 +65,21 @@ def test_cli_partial_failure(tmp_path: Path) -> None:
     result = _run_cli(str(csv_file))
     assert result.returncode == 1
     assert "1 failed" in result.stdout
+
+
+# --- issue #130: bst-coffee --version (top-level argparse version action) ---
+
+
+def test_version_flag_exits_0() -> None:
+    """`bst-coffee --version` raises SystemExit(0)."""
+    with pytest.raises(SystemExit) as exc:
+        cli_main(["--version"])
+    assert exc.value.code == 0
+
+
+def test_version_matches_metadata(capsys: pytest.CaptureFixture[str]) -> None:
+    """Captured stdout equals importlib.metadata.version('bst_coffee')."""
+    with pytest.raises(SystemExit):
+        cli_main(["--version"])
+    out = capsys.readouterr().out
+    assert out.strip() == importlib.metadata.version("bst_coffee")

@@ -3,6 +3,14 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.9.0] — 2026-06-11
+
+### Added
+
+- `bst-coffee --version` ([#130]): top-level argparse `action="version"` reads
+  `importlib.metadata.version("bst_coffee")` (no hardcoded literal); exits 0. Fenced-run pilot — first
+  task shipped end-to-end inside the L0 fence (`bst-agent` OS user, `BST_L0_ENFORCE=1`, bot attribution).
+
 ## [0.8.0] — 2026-06-11
 
 ### Added
@@ -90,3 +98,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#116]: https://github.com/BizEraERP/bst-sa/pull/116
 [#118]: https://github.com/BizEraERP/bst-sa/pull/118
 [#120]: https://github.com/BizEraERP/bst-sa/pull/120
+[#130]: https://github.com/BizEraERP/bst-sa/issues/130

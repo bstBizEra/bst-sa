@@ -83,6 +83,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_shim.py",
         "tests/test_l0_sink.py",
         "tests/test_l0_sink_wiring.py",
+        # feat/bst-coffee-version-flag (#130): top-level --version action
+        "tests/test_cli.py",
 }
     if not files & expected:
         pytest.skip("not on the one-pane-rule PR branch (expected files not in diff)")

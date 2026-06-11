@@ -7,6 +7,7 @@ stdlib argparse only; main(argv) is importable for direct testing.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import os
 import sys
 
@@ -18,6 +19,11 @@ from bst_coffee.rate_fetchers import bcel_fetcher
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bst-coffee")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=importlib.metadata.version("bst_coffee"),
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     report = sub.add_parser("report", help="CSV of ICO prices → CSV of LAK landed costs")
     report.add_argument("--in", dest="in_path", required=True, help="input CSV path")
