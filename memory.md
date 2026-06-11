@@ -462,3 +462,22 @@ _(append after each merge)_
 **Session close-out 2026-06-11 (pilot leg):** Issue #130 shipped end-to-end under the L0 fence. PR #134 merged 16:50:06Z by human, branch auto-deleted. v0.8.0 → v0.9.0 (the first version bump shipped by a fenced agent). Two un-promoted fence-friction items captured for the operator. ARCHI/ENGIN/REV all standing down.
 
 **Addendum (coach, post-merge):** this retro commit was nearly lost — the coach deleted the local `docs/rrr-130` branch (assumed stale duplicate name) before reading it, then STOPPED on seeing the deletion message referenced a real commit, preserved the SHA, and recovered via `git switch -C docs/rrr-130 50ed729`. **First clean application of the stop-the-line distillation** (halt + preserve evidence before continuing). Counter: stop-the-line 1/3; uid+socket-trace 0/3 (defined above).
+
+## #138 / PR #140 — P1 MAW Controller (pure decision core), GOAL: become an OS (2026-06-12)
+
+> First component of the MAW-OS roadmap (#137). Goal set: "BST-SA → top-class Multi-Agent Worktree OS." Shipped end-to-end fenced as bst-sa-agent[bot]; v0.9.0 → v0.10.0.
+
+**What worked:**
+- **The OS spine is a PURE function.** `next_action(MawState) -> Action` — total, deterministic, zero IO. It encodes the constitution: the two human gates are `await_approval`/`await_merge` actions the controller SURFACES but never auto-resolves; any unmodelled state fails safe to `await_approval`, never a routing action. Purity is what makes it both unit-testable AND unable to misfire on the unauthenticated dispatch channel (it has no dispatch surface). 413 LOC, 11 plan tests + purity guard, CI green, REV row-by-row approved.
+- **`--continue` mid-build recovery proven (2nd time).** ENGIN was respawned mid-build (to fix the gate, below) with `claude --continue` + corrected PATH; its committed work + conversation survived intact, zero loss.
+
+**What broke — two GENUINE OS findings the goal-work surfaced (neither was pre-planned):**
+1. **P0 — unauthenticated mission dispatch.** ARCHI flagged its routed mission as "from unknown skill" — correctly refusing an unsigned command. `tmux send-keys` is an unauthenticated channel; the constitution's "labels not authorization" warning applies to INBOUND commands too. Fix (reuses L0 trust root): operator-key-signed mission envelopes, agent verifies before acting, fail-closed. Interim: anchor every mission's authority in a verifiable GitHub issue, agent confirms it independently. Logged on #137.
+2. **#139 (CRITICAL) — L0 hook fails OPEN.** `scripts/bst-pre-tool-use.sh` shells `exec uv run ...`; `uv` was off bst-agent's PATH → hook exit 127 → Claude Code treats non-2 as non-blocking → **tool proceeds unenforced**. Verified live (uv present→exit 2/DENY; absent→127/pass-through). No breach (ENGIN's work within-manifest) but the gate was void. **Infra fix (applied, no sudo): bake `uv` onto the pane launch PATH** (`env PATH=/opt/bst_Intel_VC/.venv_hub/bin:/usr/local/bin:/usr/bin:/bin ...`). **Code fix (deferred, #139): hook must resolve interpreter via uv→venv-python→python3 fallback and exit 2 if none — never 127.** Enforcement-path → needs M6 gate.
+
+**Gate-behavior map (ENGIN's fence-friction, now reference for all fenced missions):**
+- The gate matches the **WHOLE bash command string, anchored at start** → a leading `cd /path; uv ...` is DENIED (string starts with `cd`). Worktree is already cwd; start commands with a granted prefix (`git`/`gh`/`uv run`/`python3`).
+- Grant `uv run *` → bare `uv --version` denied; use `uv run python --version`.
+- `_is_ambiguous_target` rejects any **double-slash** → a `claude.com/claude-code` URL in a `gh pr comment` body trips HALT_SOFT; pass URL-bearing bodies via `--body-file`.
+
+**Rule change → AGENTS.md:** None yet (single occurrences). #139 fail-closed is the next build; P0 signed-dispatch follows. Gate-behavior map added to the fenced-pane playbook as mission-writing guidance.
