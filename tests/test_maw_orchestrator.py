@@ -259,6 +259,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # py.typed marker (#158): PEP 561 packaging metadata
+        "src/bst_coffee/py.typed",
+        "tests/test_py_typed.py",
         # P-BRAIN v1 orchestrator (#151): thin impure loop-driver shell
         "src/bst_coffee/maw/orchestrator.py",
         "tests/test_maw_orchestrator.py",
