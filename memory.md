@@ -330,3 +330,17 @@ _(append after each merge)_
 **Soft-lesson (1st application):** Review-notes-to-issues pipeline — REV defers gaps as named issues with sequencing, founder converts to milestone ladder. Below promotion bar; tracking.
 
 **Rule change → AGENTS.md: scope-guard cascade PROMOTED (Trigger b, 3rd recurrence).** PR #114 (M5) provided the awaited 3rd hit: `uv.lock` + `pyproject.toml` in the diff woke all 6 L0 guards (their expected sets include those files), and fixing the guards added the guard files themselves to the diff — second-order cascade. New hard rule: *"Update every scope guard before pushing"* — one-pass `git diff origin/main --name-only` audit, including guard files once edited. Provenance: PR #89 (M1) → PR #91 (M2, "one more hit = promote") → PR #114 (M5). Closes the open ledger item from the M2 rrr.
+
+## #108 / PR #114 — M5 log_emit JSONL event emitter (2026-06-11)
+
+**What worked:** Plan-approval amendment declared scope-guard updates in-scope UPFRONT — REV had no scope question to raise. 6 planned tests green on first CI run. First live application of the Version Policy: tier (minor, 0.1.0 → 0.2.0) validated at plan time, bump landed in the feature PR.
+
+**What broke:**
+- **Pushed before running the full suite.** The `uv.lock` follow-up commit went up while 6 L0 guards were red locally (their expected sets contain `pyproject.toml`/`uv.lock`). Caught one commit later; fix `803a88d`. This was the 3rd cascade recurrence → rule promoted in PR #113.
+- **Forgot `uv.lock` in the initial commit.** Version bump regenerates the lock; it must ride in the same PR.
+
+**Soft-lessons (1st occurrence each, below bar):**
+- Run `uv run pytest` before EVERY push, not only before opening the PR.
+- Prefer merge-from-main over rebase for stale docs branches — rebase forced a `--force-with-lease` push (MAW-AGENTS.md forbids force flags) and was unnecessary: squash-merge tolerates a behind-main docs branch with no conflicts.
+
+**Rule change → AGENTS.md:** None new here (the cascade promotion shipped in #113).
