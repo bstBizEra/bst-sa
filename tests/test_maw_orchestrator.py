@@ -23,10 +23,12 @@ from bst_coffee.maw import (
     Action,
     MawState,
     ROUTING_KINDS,
+    TmuxDispatcher,
     build_state,
     drive,
     run_once,
 )
+from bst_coffee.maw import orchestrator as orchestrator_mod
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -92,7 +94,9 @@ def test_routes_plan_when_empty() -> None:
     assert len(disp.sent) == 1
     pane, text = disp.sent[0]
     assert pane == 1
-    assert "ARCHITECT" in text
+    # v1.1 (#161): the canonical banner replaced the old uppercase "ARCHITECT".
+    assert text.startswith("🧠 **ARCHI (agent-1)**")
+    assert text.rstrip().endswith("<!-- agent: architect -->")
 
 
 def test_halts_at_await_approval(capsys: pytest.CaptureFixture[str]) -> None:
@@ -195,6 +199,42 @@ def test_bounded_iterations(tmp_path: Path) -> None:
     assert len(actions) == 3
     assert len(disp.sent) == 3
     assert all(a.kind == "route_plan" for a in actions)
+
+
+# --- TmuxDispatcher: the v1.1 autonomous send-keys sequence (#161) --------
+
+
+def test_dispatcher_sequence_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real dispatcher emits the ordered 7-call autonomous sequence.
+
+    Monkeypatch ``subprocess.run`` with a recording shim and assert the
+    ``send-keys`` argv *tails* (everything after ``-t {target}``) appear in the
+    plan's order: input-clear (Escape, C-u) → ``/clear`` + Enter → mission text →
+    Enter → Enter. The inter-Enter pause is NOT a ``send-keys`` and must not appear.
+    """
+    calls: list[list[str]] = []
+
+    def recording_run(argv, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append(list(argv))
+        return None
+
+    monkeypatch.setattr(orchestrator_mod.subprocess, "run", recording_run)
+
+    TmuxDispatcher(window="brain").dispatch(2, "MISSION-BODY")
+
+    target = "brain.2"
+    # Every call is a tmux send-keys to the same target; assert the tails in order.
+    assert [c[:4] for c in calls] == [["tmux", "send-keys", "-t", target]] * 7
+    tails = [c[4:] for c in calls]
+    assert tails == [
+        ["Escape"],
+        ["C-u"],
+        ["--", "/clear"],
+        ["Enter"],
+        ["--", "MISSION-BODY"],
+        ["Enter"],
+        ["Enter"],
+    ]
 
 
 # --- the two recommended guard tests -------------------------------------
