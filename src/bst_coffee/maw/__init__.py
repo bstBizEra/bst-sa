@@ -1,9 +1,10 @@
 """MAW (Multi-Agent Workflow) OS — controller package.
 
 Public surface: the pure decision core, the pure mission verify/sign core (the
-security spine), and the pure mission-template core (scope-fenced ``steps`` built
-from data). The IO shell (state reader / dispatcher / nonce-replay tracking)
-lands in separate issues and is intentionally absent here.
+security spine), the pure mission-template core (scope-fenced ``steps`` built
+from data), and — as of P-BRAIN v1 (#151) — the thin impure orchestrator that
+drives the supervised loop (reader / dispatcher / ``run_once`` / ``drive``).
+The orchestrator is UNSIGNED in v1: P0 signing/verification is deferred to v2.
 """
 
 from bst_coffee.maw.controller import Action, MawState, next_action
@@ -13,6 +14,16 @@ from bst_coffee.maw.mission import (
     canonical_bytes,
     sign_mission,
     verify_mission,
+)
+from bst_coffee.maw.orchestrator import (
+    ROUTING_KINDS,
+    Dispatcher,
+    GitHubReader,
+    Reader,
+    TmuxDispatcher,
+    build_state,
+    drive,
+    run_once,
 )
 from bst_coffee.maw.templates import ROLES, MissionSpec, render, template_for
 
@@ -29,4 +40,12 @@ __all__ = [
     "MissionSpec",
     "render",
     "template_for",
+    "ROUTING_KINDS",
+    "Reader",
+    "Dispatcher",
+    "GitHubReader",
+    "TmuxDispatcher",
+    "build_state",
+    "run_once",
+    "drive",
 ]
