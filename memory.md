@@ -459,3 +459,5 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Single pilot — none of the lessons here clear the promotion bar yet. The two fence-friction items are environment/protocol observations for the operator/L0-design loop, not behavior rules for agents.
 
 **Session close-out 2026-06-11 (pilot leg):** Issue #130 shipped end-to-end under the L0 fence. PR #134 merged 16:50:06Z by human, branch auto-deleted. v0.8.0 → v0.9.0 (the first version bump shipped by a fenced agent). Two un-promoted fence-friction items captured for the operator. ARCHI/ENGIN/REV all standing down.
+
+**Addendum (coach, post-merge):** this retro commit was nearly lost — the coach deleted the local `docs/rrr-130` branch (assumed stale duplicate name) before reading it, then STOPPED on seeing the deletion message referenced a real commit, preserved the SHA, and recovered via `git switch -C docs/rrr-130 50ed729`. **First clean application of the stop-the-line distillation** (halt + preserve evidence before continuing). Counter: stop-the-line 1/3; uid+socket-trace 0/3 (defined above).
