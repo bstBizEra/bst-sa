@@ -65,6 +65,8 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {"src/bst_coffee/maw/__init__.py", "src/bst_coffee/maw/controller.py", "tests/test_maw_controller.py",
+        # P0 signed missions (#146): pure verify/sign core
+        "src/bst_coffee/maw/mission.py", "tests/test_maw_mission.py",
         "AGENTS.md", "memory.md", "tests/test_one_pane_rule.py", "tests/test_banner_extension.py", "CHANGELOG.md",
         "knowledge/playbooks/fenced-pane-operations.md",
         # feat/csv-writer-99: write_price_rows + cumulative guard update

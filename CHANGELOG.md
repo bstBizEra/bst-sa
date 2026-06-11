@@ -3,6 +3,25 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.11.0] — 2026-06-12
+
+### Added
+
+- `bst_coffee.maw.mission` ([#146]): the pure verify/sign core for signed missions — the
+  security spine. `tmux send-keys` is an unauthenticated command channel; this module lets an
+  agent **verify a mission's authorship before acting**, reusing the L0 Ed25519 operator key
+  (the same trust root that signs capability manifests in `scripts/mint-manifest.py` — no new
+  crypto). `MissionEnvelope`/`MissionVerdict` are frozen dataclasses; `canonical_bytes(env)`
+  serializes the signed fields only (`issue`/`agent`/`steps`/`ts`/`nonce`, excluding `sig`) via
+  the same `json.dumps(..., sort_keys=True, separators=(",", ":"))` pattern as the manifest, so
+  the mission trust root is byte-consistent with the manifest trust root. `verify_mission` is
+  PURE (no IO/subprocess/network/clock, guarded by `test_verify_is_pure`) and **fail-closed**:
+  `ok=True` only when the Ed25519 signature validates over the canonical bytes; any error (bad
+  sig, malformed, wrong key, decode failure) → `ok=False` with a reason, never raising into a
+  pass. `sign_mission` is the single operator-side touch of the private key. The IO dispatch
+  shell (`tmux send-keys`) and cross-session nonce-replay tracking are deferred to their own
+  issues; `mission.py` stays pure.
+
 ## [0.10.1] — 2026-06-12
 
 ### Fixed
@@ -127,3 +146,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#130]: https://github.com/BizEraERP/bst-sa/issues/130
 [#138]: https://github.com/BizEraERP/bst-sa/issues/138
 [#139]: https://github.com/BizEraERP/bst-sa/issues/139
+[#146]: https://github.com/BizEraERP/bst-sa/issues/146
