@@ -370,3 +370,17 @@ _(append after each merge)_
 **What broke:** Nothing. Green first CI run; first-pass approval.
 
 **Rule change → AGENTS.md: review-notes-to-issues PROMOTED (Trigger a, 3 clean applications).** M5 #108, M6 #109, M7 #110 — three distinct tasks born as review-deferred issues (REV "Notes for next session" on PR #106 → founder converted to sequenced issues with ACs + test lists + version tiers), each shipped with zero re-litigation and first-pass review. New rule: *"Review notes become issues, not fixes."*
+
+## #111 / PR #120 — M8 CLI entry point (2026-06-11)
+
+**What worked:**
+- **The ladder completed itself.** M5 (events) + M6 (RunResult) + M7 (tolerance) composed into a 25-line CLI: events→stderr, summary→stdout, exit code = pure function of RunResult. Zero new logic — only wiring. Sequencing the issues with explicit dependencies paid out exactly as designed.
+- **`main(argv=None)` importable pattern** — subprocess tests for the contract, but the function stays unit-testable without spawning.
+- **One-pass guard update, 3rd consecutive clean application** (M6 zero-new-files, M7 +2 files, M8 +2 files). The promoted rule is now routine.
+- **Scope fence held under temptation**: issue #98 (report CLI) is adjacent; plan flagged it explicitly as NOT absorbed.
+
+**What broke:** Nothing. Green first CI run, first-pass approval, fourth consecutive clean ship today.
+
+**Rule change → AGENTS.md:** None. Nothing at bar.
+
+**Coffee-pipeline backlog state:** M1–M8 ALL SHIPPED (v0.5.0). Remaining open: #112 (CHANGELOG, docs-only), #98/#99 (Phase-2 report features, pre-date the M-ladder), #59/#60 (operator-action L0 identity/sandbox).
