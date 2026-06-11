@@ -441,6 +441,11 @@ def test_no_unrelated_modifications() -> None:
         # M2 extensions (scope guard updated cumulatively)
         "pyproject.toml",
         "uv.lock",
+        # feat/log-emit-m5 (#108): emit wiring + cumulative guard update
+        "src/bst_coffee/log_emit.py",
+        "src/bst_coffee/pipeline_runner.py",
+        "tests/test_log_emit.py",
+        "tests/test_pipeline_runner.py",
         ".mcp.json",
         "src/bst_coffee/memory/mcp_server.py",
         "scripts/migrate_memory_md.py",
