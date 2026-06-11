@@ -629,6 +629,10 @@ def test_no_unrelated_modifications() -> None:
         # G1 original deliverables
         "pyproject.toml",
         "uv.lock",
+        # docs/rrr-130: pilot retro + promotion + playbook
+        "AGENTS.md",
+        "memory.md",
+        "knowledge/playbooks/fenced-pane-operations.md",
         # feat/bcel-rate-127: live BCEL rate fetcher
         "src/bst_coffee/rate_fetchers.py",
         "tests/test_rate_fetchers.py",
