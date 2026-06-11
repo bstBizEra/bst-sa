@@ -346,6 +346,8 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/l0/hook_gate.py",
         ".claude/settings.json",
         "tests/test_l0_hook_gate.py",
+        # feat/hook-fail-closed-139 (#139): wrapper fail-closed test
+        "tests/test_l0_hook_wrapper.py",
         # M2 extensions (scope guard updated cumulatively)
         "pyproject.toml",
         "uv.lock",

@@ -81,6 +81,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_pipeline_runner.py",
         "tests/test_l0_halt.py",
         "tests/test_l0_hook_gate.py",
+        # feat/hook-fail-closed-139 (#139): wrapper fail-closed fix
+        "scripts/bst-pre-tool-use.sh",
+        "tests/test_l0_hook_wrapper.py",
         "tests/test_l0_lease.py",
         "tests/test_l0_shim.py",
         "tests/test_l0_sink.py",
