@@ -41,6 +41,7 @@ Three objective triggers — (a) ≥3 clean applications across distinct tasks, 
 | Check pane state on 2nd overdue poll | (b) 2 recurrences | #69 |
 | Enforcement-path PRs require M6 subprocess gate | (b) 2 recurrences (#65, #68-B3) | #80 |
 | Update every scope guard before pushing | (b) 3 recurrences (#89, #91, #114) | #113 |
+| Review notes become issues, not fixes | (a) 3 apps (#108, #109, #110) | #119 |
 
 ## Archive: Phase 1/2 + Governance (2026-06-06/07)
 
@@ -358,3 +359,14 @@ _(append after each merge)_
 **Soft-lesson (2nd application):** Review-notes-to-issues pipeline — M6 was born from the REV note on PR #106, shipped two tasks later with zero re-litigation. One more clean application = Trigger (a).
 
 **Rule change → AGENTS.md:** None.
+
+## #110 / PR #118 — M7 row-level error tolerance (2026-06-11)
+
+**What worked:**
+- **ARCHI pre-flight caught a design conflict at plan time.** The issue's `test_bad_row_skipped` assumed bad rows reach the pipeline loop, but `csv_io.read_price_rows` raises at parse time. The plan resolved it (optional `errors` collector, default-None backward compatible) BEFORE coding — zero Engineer/Reviewer friction. Pre-flight is for design contracts, not just math.
+- **One-pass guard update under new files.** csv_io.py + test_csv_io.py added to all 7 engaged guards before pushing — first new-file PR under the promoted rule; zero cascade iterations (vs 2-3 historically).
+- **Event-count pre-flight math** (5 events for [valid, invalid, valid]) verified exactly in `test_row_error_event_emitted`.
+
+**What broke:** Nothing. Green first CI run; first-pass approval.
+
+**Rule change → AGENTS.md: review-notes-to-issues PROMOTED (Trigger a, 3 clean applications).** M5 #108, M6 #109, M7 #110 — three distinct tasks born as review-deferred issues (REV "Notes for next session" on PR #106 → founder converted to sequenced issues with ACs + test lists + version tiers), each shipped with zero re-litigation and first-pass review. New rule: *"Review notes become issues, not fixes."*
