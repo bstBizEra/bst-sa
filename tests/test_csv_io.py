@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from bst_coffee.csv_io import read_price_rows
+from bst_coffee.csv_io import read_price_rows, write_price_rows
 
 
 def _csv(tmp_path: Path, name: str, content: str) -> Path:
@@ -71,3 +71,54 @@ def test_csv_io_missing_column_raises_even_lenient(tmp_path: Path) -> None:
     f = _csv(tmp_path, "nocol.csv", "item,cost\ncoffee,4.50\n")
     with pytest.raises(ValueError, match="price_usd"):
         read_price_rows(f, errors=[])
+
+
+# ---------------------------------------------------------------------------
+# #99 write_price_rows
+# ---------------------------------------------------------------------------
+
+
+def test_round_trip_with_reader(tmp_path: Path) -> None:
+    """write → read is identity for 3 rows (price_usd re-parsed to float)."""
+    rows = [
+        {"item": "a", "price_usd": 1.5, "origin": "Laos"},
+        {"item": "b", "price_usd": 2.0, "origin": "Brazil"},
+        {"item": "c", "price_usd": 3.25, "origin": "Kenya"},
+    ]
+    out = tmp_path / "out.csv"
+    write_price_rows(rows, out)
+    assert read_price_rows(out) == rows
+
+
+def test_extras_preserved_writer(tmp_path: Path) -> None:
+    """Extra string columns survive the round trip."""
+    rows = [{"price_usd": 4.0, "note": "single origin", "stock": "12"}]
+    out = tmp_path / "out.csv"
+    write_price_rows(rows, out)
+    back = read_price_rows(out)
+    assert back[0]["note"] == "single origin"
+    assert back[0]["stock"] == "12"
+
+
+def test_empty_rows(tmp_path: Path) -> None:
+    """Empty input → file exists with 0 bytes."""
+    out = tmp_path / "empty.csv"
+    write_price_rows([], out)
+    assert out.exists() and out.stat().st_size == 0
+
+
+def test_deterministic_output(tmp_path: Path) -> None:
+    """Same input written twice → byte-identical files."""
+    rows = [{"price_usd": 1.0, "x": "y"}]
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    write_price_rows(rows, a)
+    write_price_rows(rows, b)
+    assert a.read_bytes() == b.read_bytes()
+
+
+def test_header_order_stable(tmp_path: Path) -> None:
+    """First-row keys first, then later keys in first-seen order → a,b,c."""
+    rows = [{"a": 1, "b": 2}, {"b": 3, "a": 4, "c": 5}]
+    out = tmp_path / "h.csv"
+    write_price_rows(rows, out)
+    assert out.read_text().splitlines()[0] == "a,b,c"

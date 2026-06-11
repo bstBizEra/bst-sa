@@ -3,6 +3,13 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.6.0] — 2026-06-11
+
+### Added
+
+- `csv_io.write_price_rows(rows, path)` ([#124]): pure write-side CSV dump (DictWriter; deterministic
+  first-seen header order; empty rows → 0-byte file; no mkdir). Round-trip-safe with `read_price_rows`.
+
 ## [0.5.0] — 2026-06-11
 
 ### Added
