@@ -60,6 +60,8 @@ def test_no_unrelated_modifications() -> None:
 
         # docs/governance-v2: version policy + per-role identity
         ".claude/ARCHITECT.md", ".claude/ENGINEER.md", ".claude/REVIEWER.md",
+        # feat/bst-coffee-version-flag (#130): top-level --version action
+        "tests/test_cli.py",
     }
     if not files & expected:
         pytest.skip("not on the banner-ext branch (expected files not in diff)")
