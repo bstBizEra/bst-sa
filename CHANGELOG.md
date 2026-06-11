@@ -3,6 +3,33 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.13.0] — 2026-06-12
+
+### Added
+
+- `bst_coffee.maw.orchestrator` ([#151]): the supervised loop driver — P-BRAIN v1, the
+  keystone of the MAW spine. A **thin, impure** shell that reads GitHub state, asks the pure P1
+  core (`next_action`) what to do, renders the mission with the pure P2 core (`render` /
+  `template_for`), and dispatches via tmux. It owns **no decision logic and no content** — only
+  IO and safety rails. **v1 is UNSIGNED**: P0 signing/verification (`mission.py`) is deliberately
+  deferred to v2 so the new driver and the new key-holding path never land together.
+  The centerpiece is **two structurally un-bypassable human gates**: dispatch fires only for
+  kinds in `ROUTING_KINDS = {route_plan, route_build, route_review, route_fix, route_retro}`;
+  the gate/terminal kinds (`await_approval`, `await_merge`, `await_ci`, `done`) carry `agent=None`
+  and are **absent from that set**, so they have no code path to the `Dispatcher` at all — a
+  structural exclusion, not a runtime check that could be skipped. Gates emit `WAITING-FOR-HUMAN`
+  and halt that issue's progression. `run_once(state, *, dispatcher, dry_run, issue, pr)`
+  delegates the decision entirely to `next_action` (no duplicated branching) and renders mission
+  text only via P2. `drive(issue, *, reader, dispatcher, max_iterations, dry_run=True,
+  halt_path=.maw/HALT)` is a **bounded** `for`-loop (never `while True`) that checks the
+  `.maw/HALT` kill-switch at the **top** of every iteration, builds state, runs once, and stops
+  at a human gate or `done` — one issue at a time. **Dry-run default ON**: the caller must pass
+  `dry_run=False` to send keys. `Reader`/`Dispatcher` are `Protocol`s (real `GitHubReader` /
+  `TmuxDispatcher`; tests inject `FakeReader` / `RecordingDispatcher`, all mock-only — no live
+  tmux/gh). The raw `gh`-JSON → `MawState` mapper (`build_state`) lives in the impure shell and
+  is a documented manual-verify gap in v1 (not unit-covered without live `gh`). Out of scope
+  (v2+): P0 signing/verification wiring; multi-issue concurrency; ever auto-filling a human gate.
+
 ## [0.12.0] — 2026-06-12
 
 ### Added
@@ -168,3 +195,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#139]: https://github.com/BizEraERP/bst-sa/issues/139
 [#146]: https://github.com/BizEraERP/bst-sa/issues/146
 [#148]: https://github.com/BizEraERP/bst-sa/issues/148
+[#151]: https://github.com/BizEraERP/bst-sa/issues/151

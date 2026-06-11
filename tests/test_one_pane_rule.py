@@ -75,6 +75,9 @@ def test_no_unrelated_modifications() -> None:
         # feat/csv-writer-99: write_price_rows + cumulative guard update
         "src/bst_coffee/csv_io.py",
         "tests/test_csv_io.py",
+        # P-BRAIN v1 orchestrator (#151): thin impure loop-driver shell
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
         "pyproject.toml",
         "uv.lock",
         # feat/bcel-rate-127: live BCEL rate fetcher

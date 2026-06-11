@@ -451,6 +451,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_sink.py",
         "tests/test_l0_sink_wiring.py",
         # M2 extensions (scope guard updated cumulatively)
+        # P-BRAIN v1 orchestrator (#151): thin impure loop-driver shell
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
         "pyproject.toml",
         "uv.lock",
         "knowledge/playbooks/mission-authoring.md",
