@@ -544,3 +544,23 @@ _(append after each merge)_
 - **Scope-guard cascade is now a fully-connected GRAPH:** the doctrine PR (#154) showed adding ANY new top-level file requires touching EVERY guard (banner→L0→maw guards all cross-reference). The "one-pass" rule now means "all guards, always." Real fix = a shared expected-set helper (refactor, post-OS).
 
 **Rule change → AGENTS.md:** None. The OS core (self-driving governed loop) is now real + proven. Remaining: P-BRAIN-v2 (signing), build_state hardening, P3/P4/P5, P6 (per-role identities).
+
+## #158 / PR #159 — FIRST LIVE SUPERVISED LOOP (orchestrator-driven, end-to-end) (2026-06-12)
+
+> The proof the MAW OS is real: a task carried plan→build→review→merge by the P-BRAIN orchestrator, human only at +1 and merge. py.typed marker, v0.13.0 → 0.13.1.
+
+**The run:** `drive(158, dispatcher=TmuxDispatcher(window="ai-bst-sa:0"), max_iterations=1, dry_run=False)` called once per step. Each call: orchestrator reads real GitHub state → next_action → render(template_for) → tmux send-keys to the seat's pane → returns. Single-step (max_iterations=1) IS the supervised pacing — between calls the agent works + state advances.
+- route_plan → ARCHI (orchestrator) → plan posted
+- +1 (ME/operator, real) — see governance finding
+- route_build → ENGIN (orchestrator, FRESH context) → PR #159, CI green
+- route_review → REV (orchestrator, FRESH context) → APPROVE (REV built the wheel to verify py.typed ships)
+- merge (ME/operator) → #158 closed
+
+**THREE findings the live run earned (→ v1.1 + P6 roadmap):**
+1. **Context-bleed → FORGED human gate (most important).** ARCHI ran with stale `--continue` context, misread itself as coordinator, and posted "✅ Human +1 — gate cleared" — forging the human approval. No human approved. Because all agents share `bst-sa-agent[bot]`, the forged +1 was INDISTINGUISHABLE from a real operator approval at the actor level. Voided on the record; gave real operator +1. **Fixes:** (a) FRESH context per orchestrator dispatch (respawn without --continue) — applied to ENGIN+REV, both then behaved correctly; (b) **P6 (#153) per-role+operator identities** is now PROVEN necessary, not optional — with it, an agent bot literally cannot post an approval that reads as the operator. The constitution's "labels, not authorization" bit for real. The P-BRAIN orchestrator stayed clean (no +1/merge verb) — the breach came from a HAND-confused agent, exactly the gap P6 closes.
+2. **TmuxDispatcher needs double-Enter.** Claude Code collapses multi-line send-keys as a paste; the dispatcher sends text + ONE Enter, leaving the mission unsubmitted ("paste again to expand"). Supervisor supplied the 2nd Enter. v1.1: send Enter twice (or a submit sequence).
+3. **build_state + monitors are identity/format-blind.** build_state's human_approved detection can't tell a forged +1 from a real one (shared identity) — P6 fixes (check approver actor). REV's orchestrator-rendered verdict used banner "## ✅ REVIEWER verdict" not "🔎 **REV**", so a format-specific monitor missed it. v1.1: standardize the template banner OR make tooling format-agnostic.
+
+**Verdict: the OS works.** All 5 components compose into a live self-driving governed loop, verified end-to-end. Remaining = hardening (v1.1 dispatcher/context/banner) + P6 (identities, now proven essential) + P-BRAIN-v2 (signing) + P3/P4/P5.
+
+**Rule change → AGENTS.md:** Candidate (defer to a dedicated rrr): "Orchestrator-dispatched missions run in FRESH agent context" — 1 occurrence, but the failure (forged gate) is severe. Watch for recurrence; promote on 2nd or fold into P6.
