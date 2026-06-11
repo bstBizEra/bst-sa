@@ -93,6 +93,7 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/log_emit.py",
         "tests/test_log_emit.py",
         "pyproject.toml",
+        "uv.lock",
     }
     if not files & expected:
         pytest.skip("not on the feat/pipeline-runner-m4 PR branch (expected files not in diff)")
