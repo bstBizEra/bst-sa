@@ -15,7 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from bst_coffee.maw import MissionSpec, render, template_for
+from bst_coffee.maw import (
+    MissionEnvelope,
+    MissionSpec,
+    render,
+    render_signed,
+    template_for,
+)
 from bst_coffee.maw import templates as templates_mod
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +101,60 @@ def test_render_has_canonical_banner() -> None:
         assert lines[-1] == f"<!-- agent: {role} -->", f"{role} trailer not last line"
 
 
+def test_render_without_envelope_unchanged() -> None:
+    """No envelope → byte-identical v1.1 body (back-compat); no signed wrapping.
+
+    ``render(spec)`` and ``render(spec, envelope=None)`` must agree, and neither
+    may carry the ``MAW-SIGNED`` header — the unsigned path is untouched by #166.
+    """
+    spec = template_for("engineer", issue=166, pr=167)
+    body = render(spec)
+    assert render(spec, envelope=None) == body
+    assert "MAW-SIGNED" not in body
+    # Still the v1.1 shape: banner first line, agent trailer last line.
+    assert body.startswith("🔧 **ENGIN (agent-2)**")
+    assert body.rstrip().endswith("<!-- agent: engineer -->")
+
+
+def test_render_with_envelope_has_verify_step() -> None:
+    """With an envelope → verify-first Step 0 + reject-on-invalid, wrapping the
+    verbatim canonical body beneath a ``MAW-SIGNED`` header (#166).
+
+    The signed payload (``envelope.steps``) is what the agent acts on, so it must
+    appear verbatim; the Step-0 instruction (which is NOT in the signed bytes)
+    must name the verify call, the pubkey path, and the STOP/reject behavior.
+    """
+    spec = template_for("engineer", issue=166, pr=167)
+    body = render(spec)
+    env = MissionEnvelope(
+        issue=166,
+        agent=2,
+        steps=body,
+        ts="2026-06-11T00:00:00+00:00",
+        nonce="deadbeef",
+        sig="ff" * 8,
+    )
+    out = render(spec, envelope=env)
+
+    # Verify-first Step 0 + reject-on-invalid.
+    assert "Step 0" in out
+    assert "verify_mission" in out
+    assert "BST_OPERATOR_PUBKEY_PATH" in out
+    assert "MISSION-REJECTED" in out
+    assert "STOP" in out
+
+    # MAW-SIGNED header carries the envelope's signed fields.
+    assert "MAW-SIGNED" in out
+    assert "issue: 166" in out
+    assert "nonce: deadbeef" in out
+    assert "sig: " + "ff" * 8 in out
+
+    # The exact canonical body is wrapped verbatim (signed payload == acted-on).
+    assert body in out
+    # render(spec, envelope=) defers entirely to render_signed(envelope).
+    assert out == render_signed(env)
+
+
 def test_render_is_pure() -> None:
     """Static guard: templates.py imports no IO modules and makes no IO calls.
 
@@ -109,15 +169,28 @@ def test_render_is_pure() -> None:
     """
     source = inspect.getsource(templates_mod)
 
-    imported: set[str] = set()
+    imported_top: set[str] = set()
+    imported_modules: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
-            imported.update(alias.name.split(".")[0] for alias in node.names)
+            imported_top.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module.split(".")[0])
-    allowed = {"__future__", "dataclasses"}
-    leaked = imported - allowed
-    assert not leaked, f"templates.py must import only {allowed}; found: {sorted(leaked)}"
+            imported_top.add(node.module.split(".")[0])
+            imported_modules.add(node.module)
+    # Stdlib-only at the top level, plus ``bst_coffee`` — permitted SOLELY for the
+    # TYPE_CHECKING type ref to the pure ``MissionEnvelope`` that ``render`` now
+    # wraps (#166). None of these is an IO module; the real IO guard is the
+    # forbidden-call substring scan below.
+    allowed_top = {"__future__", "dataclasses", "typing", "bst_coffee"}
+    leaked = imported_top - allowed_top
+    assert not leaked, f"templates.py must import only {allowed_top}; found: {sorted(leaked)}"
+    # Any ``bst_coffee`` import must be the PURE P0 sibling only — never the impure
+    # orchestrator or any IO-bearing module — so the no-coupling intent survives
+    # even though the reference is type-only.
+    bst_modules = {m for m in imported_modules if m.split(".")[0] == "bst_coffee"}
+    assert bst_modules <= {"bst_coffee.maw.mission"}, (
+        f"templates.py may only type-ref the pure mission sibling; found: {sorted(bst_modules)}"
+    )
 
     # Call/usage patterns that signal IO or dynamic execution — none rely on
     # words that legitimately appear in the fence data (which has no parens).

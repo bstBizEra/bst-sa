@@ -4,7 +4,9 @@ Public surface: the pure decision core, the pure mission verify/sign core (the
 security spine), the pure mission-template core (scope-fenced ``steps`` built
 from data), and — as of P-BRAIN v1 (#151) — the thin impure orchestrator that
 drives the supervised loop (reader / dispatcher / ``run_once`` / ``drive``).
-The orchestrator is UNSIGNED in v1: P0 signing/verification is deferred to v2.
+As of P-BRAIN v2 (#166) the dispatcher SIGNS each mission with the operator key
+and dispatches a verify-first body (``render_signed``); the agent verifies the
+operator signature before acting (verify-then-act).
 """
 
 from bst_coffee.maw.controller import Action, MawState, next_action
@@ -25,7 +27,13 @@ from bst_coffee.maw.orchestrator import (
     drive,
     run_once,
 )
-from bst_coffee.maw.templates import ROLES, MissionSpec, render, template_for
+from bst_coffee.maw.templates import (
+    ROLES,
+    MissionSpec,
+    render,
+    render_signed,
+    template_for,
+)
 
 __all__ = [
     "Action",
@@ -39,6 +47,7 @@ __all__ = [
     "ROLES",
     "MissionSpec",
     "render",
+    "render_signed",
     "template_for",
     "ROUTING_KINDS",
     "Reader",

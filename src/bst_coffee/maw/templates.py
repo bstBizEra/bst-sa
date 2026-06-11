@@ -30,6 +30,13 @@ never merges.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    # Type-only: the pure P0 sibling whose envelope :func:`render` now wraps. Kept
+    # behind TYPE_CHECKING so the runtime module imports nothing but stdlib — the
+    # purity guard stays honest (no IO, no coupling that survives to runtime).
+    from bst_coffee.maw.mission import MissionEnvelope
 
 # The three workflow seats, matching the controller / AGENTS roster.
 ROLES = ("architect", "engineer", "reviewer")
@@ -126,8 +133,84 @@ class MissionSpec:
     steps: tuple[str, ...]
 
 
-def render(spec: MissionSpec) -> str:
+# The signed-mission wrapping (P-BRAIN v2, #166). When :func:`render` is given a
+# signed envelope, it emits a VERIFY-first preamble that brackets the *verbatim*
+# canonical body (the bytes the operator signed) between BEGIN/END markers, so an
+# agent can recover the exact ``steps`` and re-check the signature before acting.
+# The Step-0 instruction lives OUTSIDE the signed bytes (no circularity); ``agent``
+# is the seat's own pane, so the ``MAW-SIGNED`` header (issue/ts/nonce/sig) plus
+# the verbatim body lets the agent rebuild all five signed fields.
+SIGNED_HEADER = "=== MAW-SIGNED ==="
+SIGNED_BEGIN = "----- BEGIN SIGNED MISSION -----"
+SIGNED_END = "----- END SIGNED MISSION -----"
+
+# The verify-first Step 0 — pure data describing a ``python3`` ``verify_mission``
+# check the agent runs first. It names only the public-key *path* env var, never
+# key material, and is phrased to avoid bare IO call tokens so the module's purity
+# guard stays honest (this template carries no IO of its own).
+_VERIFY_STEP: tuple[str, ...] = (
+    "Step 0 — VERIFY THIS MISSION before doing anything else:",
+    "  This mission is operator-signed. Reconstruct the envelope and check the signature first.",
+    "    - issue, ts, nonce, sig: read them from the MAW-SIGNED header above.",
+    "    - agent: your own seat number (the pane this mission was dispatched to).",
+    "    - steps: the verbatim text between the BEGIN/END markers below (byte-for-byte).",
+    "  Run a python3 check calling verify_mission(envelope, pubkey) from bst_coffee.maw, with the",
+    "  operator public key loaded from the path in the BST_OPERATOR_PUBKEY_PATH environment variable.",
+    "  If the verdict's ok is False: STOP — post `MISSION-REJECTED: bad signature` and do nothing else.",
+    "  Proceed past Step 0 only when ok is True.",
+)
+
+
+def render(spec: MissionSpec, *, envelope: "MissionEnvelope | None" = None) -> str:
     """Render ``spec`` to a deterministic plain-text mission body.
+
+    With ``envelope=None`` (the default) this is the byte-identical v1.1 body and
+    nothing else changes — back-compat is preserved. When a signed ``envelope`` is
+    supplied, the output is the **verify-first** signed mission produced by
+    :func:`render_signed`: the body shown is the envelope's own signed ``steps``
+    (so the displayed bytes are exactly what was signed), wrapped beneath the
+    Step-0 verify instruction + ``MAW-SIGNED`` header. ``spec`` is used only for
+    the unsigned path; the envelope path defers entirely to its signed ``steps``.
+    :func:`render` never raises.
+    """
+    if envelope is not None:
+        return render_signed(envelope)
+    return _render_body(spec)
+
+
+def render_signed(envelope: "MissionEnvelope") -> str:
+    """Wrap a signed envelope's verbatim ``steps`` beneath a verify-first Step 0.
+
+    The impure dispatcher mints ``ts``/``nonce``, signs the canonical body
+    (``envelope.steps``) with the operator key, then calls this PURE wrapper to
+    build the dispatched text. The body shown is ``envelope.steps`` *verbatim*
+    (delimited by :data:`SIGNED_BEGIN` / :data:`SIGNED_END`) — the bytes the
+    operator signed are exactly the bytes the agent reconstructs and acts on
+    (signed payload == acted-on payload; the Step-0 instruction sits outside the
+    signed bytes, so there is no circularity). The :data:`SIGNED_HEADER` block
+    carries ``issue``/``ts``/``nonce``/``sig``; ``agent`` is the seat's own pane,
+    so the agent can rebuild all five signed fields and re-run ``verify_mission``.
+    No key material is ever placed here — only the public-key *path* env var is
+    named in the Step-0 text.
+    """
+    lines: list[str] = [
+        SIGNED_HEADER,
+        f"issue: {envelope.issue}",
+        f"ts: {envelope.ts}",
+        f"nonce: {envelope.nonce}",
+        f"sig: {envelope.sig}",
+        "",
+    ]
+    lines.extend(_VERIFY_STEP)
+    lines.append("")
+    lines.append(SIGNED_BEGIN)
+    lines.append(envelope.steps)
+    lines.append(SIGNED_END)
+    return "\n".join(lines)
+
+
+def _render_body(spec: MissionSpec) -> str:
+    """Render the canonical v1.1 mission body — the bytes P0 signs.
 
     Structure: canonical role banner (first line) + inline target → scope-discipline
     preamble (the standard gate-behavior reminders followed by the spec's own scope
@@ -135,7 +218,7 @@ def render(spec: MissionSpec) -> str:
     ``<!-- agent: role -->`` trailer (last line). The same spec always yields a
     byte-identical string (no clock, no ordering nondeterminism), and the result is
     valid as a P0 ``MissionEnvelope.steps`` field. An unknown role renders with a
-    fallback banner and no sacred-gate marker — :func:`render` never raises.
+    fallback banner and no sacred-gate marker — it never raises.
     """
     target = f"issue #{spec.issue}"
     if spec.pr is not None:

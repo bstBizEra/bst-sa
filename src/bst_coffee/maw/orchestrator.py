@@ -34,12 +34,16 @@ Hard safety requirements
 
 from __future__ import annotations
 
+import os
+import secrets
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from bst_coffee.maw.controller import Action, MawState, next_action
-from bst_coffee.maw.templates import render, template_for
+from bst_coffee.maw.mission import MissionEnvelope, sign_mission
+from bst_coffee.maw.templates import render, render_signed, template_for
 
 # The only action kinds that may reach the Dispatcher. The controller's
 # gate/terminal kinds (await_approval, await_merge, await_ci, done) are
@@ -68,9 +72,14 @@ class Reader(Protocol):
 
 
 class Dispatcher(Protocol):
-    """Sends a rendered mission to a tmux pane (seat number == pane number)."""
+    """Sends a rendered mission to a tmux pane (seat number == pane number).
 
-    def dispatch(self, pane: int, text: str) -> None: ...
+    ``issue`` is keyword-only (P-BRAIN v2, #166): the real dispatcher needs it to
+    assemble the signed :class:`MissionEnvelope`, so it is threaded through from
+    :func:`run_once` rather than embedded in ``text``.
+    """
+
+    def dispatch(self, pane: int, text: str, *, issue: int) -> None: ...
 
 
 def role_of(agent: int | None) -> str:
@@ -195,7 +204,7 @@ def run_once(
             )
         else:
             text = render(template_for(role, issue, pr))
-            dispatcher.dispatch(action.agent, text)  # type: ignore[arg-type]
+            dispatcher.dispatch(action.agent, text, issue=issue)  # type: ignore[arg-type]
             print(f"DISPATCH: {action.kind} -> {role} (pane {action.agent}) on #{issue}")
     else:
         print(_gate_notice(action, issue, pr))
@@ -281,38 +290,96 @@ class GitHubReader:
         return {"issue": json.loads(issue_raw.stdout), "pr": prs[0] if prs else None}
 
 
+# Env var naming the operator private-key PEM file the default signer reads. The
+# key is file-only — read straight into sign_mission, never logged or written
+# into mission text (same trust root / key as scripts/mint-manifest.py).
+_OPERATOR_KEY_ENV = "BST_OPERATOR_KEY_PATH"
+_DEFAULT_OPERATOR_KEY_PATH = "operator.key.pem"
+
+# The operator-side signer: builds a fully-signed envelope from an unsigned one.
+# Injectable into TmuxDispatcher (record-and-passthrough in tests); the default
+# touches the private key.
+Signer = Callable[[MissionEnvelope], MissionEnvelope]
+
+
+def _operator_key_signer(env_unsigned: MissionEnvelope) -> MissionEnvelope:
+    """Default :data:`Signer`: sign with the operator key from the key-path env var.
+
+    Reads ``$BST_OPERATOR_KEY_PATH`` (default ``operator.key.pem``) as raw PEM
+    bytes and delegates to the P0 :func:`sign_mission`. The single private-key
+    touch in the live path. Key material is read straight into ``sign_mission``
+    and never returned, logged, or placed in the mission text — only the
+    resulting signature ever leaves this function.
+    """
+    key_path = os.environ.get(_OPERATOR_KEY_ENV, _DEFAULT_OPERATOR_KEY_PATH)
+    privkey_pem = Path(key_path).read_bytes()
+    return sign_mission(env_unsigned, privkey_pem)
+
+
 class TmuxDispatcher:
-    """Real :class:`Dispatcher`: ``tmux send-keys`` to a seat's pane.
+    """Real :class:`Dispatcher`: signs a mission, then ``tmux send-keys`` to a pane.
 
     Targets ``{window}.{pane}`` (window ``brain`` by default), as the
-    vily/operator seat. Impure shell — not unit-covered in v1 (no live tmux in
-    tests).
+    vily/operator seat. P-BRAIN v2 (#166): the dispatcher is the impure shell that
+    **signs** each mission. It mints the ``ts``/``nonce`` here (clock/randomness is
+    impure — kept out of the pure cores), builds the unsigned
+    :class:`MissionEnvelope` over the canonical body (``text``), signs it via
+    ``signer`` (default: the operator key), and dispatches the verify-first wrapped
+    text from :func:`~bst_coffee.maw.templates.render_signed`. Impure shell — not
+    unit-covered for live tmux/key IO (the signing seam IS covered via an injected
+    signer).
     """
 
-    def __init__(self, window: str = "brain", enter_gap: float = 0.0) -> None:
+    def __init__(
+        self,
+        window: str = "brain",
+        enter_gap: float = 0.0,
+        signer: Signer | None = None,
+    ) -> None:
         self.window = window
         # Tiny inter-Enter pause (impure shell only) so Claude Code registers the
         # first submit before the second; it is NOT a send-keys and must stay out
         # of the asserted dispatch sequence.
         self.enter_gap = enter_gap
+        # Operator-side signer (impure: touches the private key). Default reads
+        # operator.key.pem; injectable for tests (record-and-passthrough).
+        self.signer: Signer = signer if signer is not None else _operator_key_signer
 
-    def dispatch(self, pane: int, text: str) -> None:
-        """Autonomously dispatch ``text`` to ``{window}.{pane}`` with a fresh context.
+    def dispatch(self, pane: int, text: str, *, issue: int) -> None:
+        """Sign ``text`` then autonomously dispatch it to ``{window}.{pane}``.
 
-        Fix 1+2 (#161): emit the ordered v1.1 sequence, each step its own
-        ``tmux send-keys``, so a forged-+1 context bleed can't survive a dispatch:
+        P-BRAIN v2 (#166): ``text`` is the canonical v1.1 body (the bytes P0
+        signs). The dispatcher mints ``ts``/``nonce`` (impure clock/randomness),
+        builds the unsigned envelope ``(issue, agent=pane, steps=text, ts, nonce,
+        sig="")``, signs it, and renders the verify-first signed text via
+        ``render_signed`` — the operator-signed bytes are wrapped verbatim beneath
+        the Step-0 verify instruction + ``MAW-SIGNED`` header, so the agent
+        reconstructs and re-checks the exact signed bytes before acting.
 
-        1. ``Escape``   — drop any stray/partial input
-        2. ``C-u``      — kill the input line
-        3. ``-- /clear``— type ``/clear`` (fresh context)
-        4. ``Enter``    — submit ``/clear``
-        5. ``-- <text>``— type the mission
-        6. ``Enter``    — submit (1st)
-        7. ``Enter``    — submit (2nd; defeats paste-collapse "paste again to expand")
+        It then emits the ordered v1.1 seven-call ``tmux send-keys`` sequence, each
+        step its own call, so a forged-context bleed can't survive a dispatch:
+
+        1. ``Escape``        — drop any stray/partial input
+        2. ``C-u``           — kill the input line
+        3. ``-- /clear``     — type ``/clear`` (fresh context)
+        4. ``Enter``         — submit ``/clear``
+        5. ``-- <signed>``   — type the signed mission
+        6. ``Enter``         — submit (1st)
+        7. ``Enter``         — submit (2nd; defeats paste-collapse "paste again to expand")
 
         The only non-``send-keys`` action is a negligible inter-Enter pause, kept
         in this impure shell and absent from the asserted call list.
         """
+        unsigned = MissionEnvelope(
+            issue=issue,
+            agent=pane,
+            steps=text,
+            ts=self._mint_ts(),
+            nonce=self._mint_nonce(),
+            sig="",
+        )
+        signed_text = render_signed(self.signer(unsigned))
+
         target = f"{self.window}.{pane}"
 
         def send(*keys: str) -> None:
@@ -322,10 +389,18 @@ class TmuxDispatcher:
         send("C-u")  # 2. kill the input line
         send("--", "/clear")  # 3. type /clear
         send("Enter")  # 4. submit /clear → fresh context
-        send("--", text)  # 5. type the mission
+        send("--", signed_text)  # 5. type the signed mission
         send("Enter")  # 6. submit (1st)
         self._pause()  # inter-Enter gap (NOT a send-keys)
         send("Enter")  # 7. submit (2nd; defeats paste-collapse)
+
+    def _mint_ts(self) -> str:
+        """Mint an ISO-8601 UTC timestamp for the envelope (impure clock)."""
+        return datetime.now(timezone.utc).isoformat()
+
+    def _mint_nonce(self) -> str:
+        """Mint a random hex nonce for the envelope (impure randomness)."""
+        return secrets.token_hex(16)
 
     def _pause(self) -> None:
         """Negligible inter-Enter delay; impure, never an asserted send-keys."""
