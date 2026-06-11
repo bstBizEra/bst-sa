@@ -8,12 +8,33 @@
 ```bash
 TOK=$(bash /opt/bst-sa/keys/agent-token.sh)   # run as vily — key material is vily-600
 tmux respawn-pane -k -t ai-bst-sa:0.N \
-  "sudo -u bst-agent env GH_TOKEN=$TOK \
+  "sudo -u bst-agent env \
+     PATH=/opt/bst_Intel_VC/.venv_hub/bin:/usr/local/bin:/usr/bin:/bin \
+     GH_TOKEN=$TOK \
      BST_MANIFEST_PATH=/opt/bst-sa/keys/manifest-agentN.json \
      BST_OPERATOR_PUBKEY_PATH=/opt/bst-sa/keys/operator.pub.pem \
      BST_L0_ENFORCE=1 DISABLE_AUTOUPDATER=1 \
      bash -c 'cd /opt/bst-sa/agents/N && exec claude'"
 ```
+
+> ⚠️ **The `PATH=…venv_hub/bin…` prefix is NOT optional (issue #139).** The L0 hook
+> (`scripts/bst-pre-tool-use.sh`) shells `exec uv run …`; if `uv` isn't on the hook's
+> PATH it exits 127, which Claude Code treats as non-blocking → **the gate fails OPEN**.
+> Omitting this prefix silently disables enforcement. (System symlink `/usr/local/bin/uv`
+> is the cleaner fix but needs operator sudo.) The durable fix — hook fails CLOSED on a
+> missing interpreter — is tracked in #139.
+
+## Gate-behavior map (write missions to avoid these denials — from #138 build)
+
+- The gate matches the **WHOLE bash command string, anchored at the start**. A leading
+  `cd /path; …` is DENIED (the string starts with `cd`, which no manifest pattern grants).
+  The worktree is already the cwd — start commands with a granted prefix (`git …`, `gh pr …`,
+  `uv run …`, `python3 …`).
+- Grant `uv run *` means a **bare `uv --version` is denied** — only `uv run …` forms pass.
+  Use `uv run python --version`.
+- `_is_ambiguous_target` rejects any command containing a **double-slash** (`//`). A URL like
+  `claude.com/claude-code` in a `gh pr comment`/`issue comment` body trips a HALT_SOFT — pass
+  URL-bearing bodies via `--body-file`, never inline.
 
 ## One-time provisioning already done (do NOT redo blindly)
 
