@@ -622,3 +622,21 @@ _(append after each merge)_
 - **Token-remint cwd-drift (3rd occurrence) ROOT-FIXED:** use the ABSOLUTE broker path (/opt/bst-sa/keys/.gh-token) in re-mint commands — eliminates cwd dependence. The recurring coach papercut is gone.
 
 **Rule change → AGENTS.md:** None. Observability shipped. Next: build_state mapping hardening (the board's first real finding), then P3/P5, P6 (operator), v3 (future).
+
+## #172 / PR #173 — build_state fix: open issues never read as merged (2026-06-12)
+
+> The first bug FOUND BY the OS's own observability (P4 board), FIXED through its own loop, CONFIRMED by re-running the board. Self-improvement cycle demonstrated end-to-end. v0.16.0 → 0.16.1.
+
+**Bug:** GitHubReader.fetch found the issue's PR via `gh pr list --search "{issue} in:body"` — matched ANY PR mentioning the number. The roadmap #137 is referenced in dozens of PR bodies → matched a merged one → build_state read the open issue as merged → next_action returned route_retro → board showed "merged → route_retro" for open issues.
+
+**Fix (2-part, defense in depth):**
+1. PURE invariant at the seam: `merged = (pr merged) AND NOT issue_open` — an OPEN issue is never terminal. Cheap, total, unit-tested (test_build_state_open_issue_never_merged). No controller.py change (the pure decide-core stays untouched; the invariant lives at the build_state seam).
+2. Reader precision: GitHubReader.fetch resolves the issue's LINKED/closing PR via `gh issue view {issue} --json closedByPullRequestsReferences`, not a body-text match. Impure seam, manual-verify.
+
+**Verified live:** re-ran the board post-merge. #137 → ⚑ await_approval (human gate, correctly flagged), #153 → route_plan. The open-reads-as-merged bug is GONE.
+
+**Minor residual (noted, not fixed — future polish):** closed #158 shows `route_build` not `done` — cosmetic, on an already-closed issue (no routing risk; closed issues aren't driven). Much smaller edge than the fixed bug.
+
+**The pattern that matters:** P4 (observability) → ran against real state → found a real correctness bug in build_state → governed fix → P4 re-confirms. The OS's instruments surfacing the OS's defects, fixed through the OS's own loop. This is what self-improving means in practice.
+
+**Rule change → AGENTS.md:** None. Correctness fix. Remaining: P3/P5 (code enhancements), P6 (operator identities), v3 (future structural enforcement), + minor closed-issue board polish.
