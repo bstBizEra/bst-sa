@@ -115,6 +115,7 @@ Example:
 - When in doubt, go **one tier lower** (patch over minor; minor over major).
 - During `0.x.y` (pre-1.0): breaking changes at minor tier are allowed — API is not yet stable.
 - One bump per PR. If a PR contains both a new feature and a bug fix, the minor tier wins.
+- Every version bump is accompanied by a `CHANGELOG.md` section in the same PR (Keep a Changelog format). Docs-only PRs (rrr, governance) do NOT bump — the CHANGELOG records released code, not paperwork.
 
 ## Tech Stack
 

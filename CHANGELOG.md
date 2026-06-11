@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to `bst_coffee` are documented here.
+Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
+
+## [0.5.0] — 2026-06-11
+
+### Added
+
+- M8 CLI entry point: `python -m bst_coffee <csv_path>` and `bst-pipeline` console script ([#120]).
+  JSONL events to stderr, one-line summary to stdout, exit `0` clean / `1` any failed rows / `2` fatal
+  (usage error, missing file, missing `price_usd` column).
+
+## [0.4.0] — 2026-06-11
+
+### Added
+
+- M7 row-level error tolerance ([#118]): `read_price_rows(path, errors=None)` collector mode skips and
+  collects bad-price rows; `pipeline_run` emits `pipeline.row_error` per failure and populates
+  `RunResult.errors` / `rows_failed`. All-fail runs return a result instead of raising.
+
+### Changed
+
+- `FileNotFoundError` and missing-column `ValueError` remain raising (caller errors, not data errors).
+
+## [0.3.0] — 2026-06-11
+
+### Changed
+
+- **Breaking** (allowed at minor pre-1.0): M6 `pipeline_run()` returns a `RunResult` dataclass
+  (`rows_processed`, `rows_failed`, `elapsed_ms`, `results`, `errors`) instead of `list[dict]` ([#116]).
+  Migrate via `.results`.
+- `pipeline.complete` event carries `rows_processed`, `rows_failed`, `elapsed_ms`.
+
+## [0.2.0] — 2026-06-11
+
+### Added
+
+- M5 log governance ([#114]): pure `log_emit` module (`EmitFn`, `event()`, `make_emit()`) and optional
+  `emit` parameter on `pipeline_run()`. Event sequence `pipeline.start` → `pipeline.row_stored`* →
+  `pipeline.complete`; default sink is stderr JSONL.
+
+## [0.1.0] — 2026-06-10 (pre-versioning history, consolidated)
+
+### Added
+
+- Phase 1/2 coffee pipeline: `coffee_cost`, `exchange_rate`, `ico_normalizer`, `selling_price`,
+  `consolidate`, `cost_report`, `pipeline.compute_selling_price` ([#102]).
+- M1 SQLite `MemoryStore` ([#89]); M2 FastMCP server (`remember`/`recall`/`search_memory`) ([#91]).
+- `csv_io.read_price_rows` DictReader wrapper with `price_usd` validation ([#101]).
+- M4 `pipeline_run()` end-to-end brain loop: CSV → compute → MemoryStore ([#106]).
+- L0 enforcement layer (hook gate, shim, halt, lease, monitor, sink) — governance substrate, not public API.
+
+### Removed
+
+- M3 Logseq vault ([#95]) — added then removed by operator decision 2026-06-11 ([#102]).
+
+[#89]: https://github.com/BizEraERP/bst-sa/pull/89
+[#91]: https://github.com/BizEraERP/bst-sa/pull/91
+[#95]: https://github.com/BizEraERP/bst-sa/pull/95
+[#101]: https://github.com/BizEraERP/bst-sa/pull/101
+[#102]: https://github.com/BizEraERP/bst-sa/pull/102
+[#106]: https://github.com/BizEraERP/bst-sa/pull/106
+[#114]: https://github.com/BizEraERP/bst-sa/pull/114
+[#116]: https://github.com/BizEraERP/bst-sa/pull/116
+[#118]: https://github.com/BizEraERP/bst-sa/pull/118
+[#120]: https://github.com/BizEraERP/bst-sa/pull/120
