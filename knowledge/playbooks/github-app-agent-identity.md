@@ -9,7 +9,7 @@ All agents sharing the operator's PAT means self-approval is blocked only by con
 audit log attributes agent actions to a human. A GitHub App gives a structural `…[bot]` actor:
 authorship becomes provable, not asserted (see AGENTS.md § Comment signatures warning).
 
-## The five traps we hit (in order)
+## The six traps we hit (in order)
 
 1. **Manifest flow: `hook_attributes.url` is required even when `active: false`.**
    GitHub's error says only `"url" wasn't supplied` — it means the *webhook* URL, not the
@@ -27,6 +27,13 @@ authorship becomes provable, not asserted (see AGENTS.md § Comment signatures w
    `{"total_count": 0, "repository_selection": "selected"}` — zero repos. Verify with
    `GH_TOKEN=<inst-token> gh api /installation/repositories` and expect your repo in the list,
    not just a 200.
+6. **The creation form silently keeps "No access" on every permission.** A zero-permission App
+   shows "No repositories — this App does not require access" on its installation page (no
+   repository selector at all), which masquerades as trap 5. Diagnose with the JWT: `GET /app`
+   (app-level perms) vs `GET /app/installations` (installation-level) — app perms set but
+   installation `{}` means a pending permission update awaiting installer acceptance. Fix chain:
+   App settings → Permissions & events → set perms → Save → installer ACCEPTS the update on the
+   installation page → selector appears → grant repo → Save. Each hop is a separate page.
 
 ## Do One — the working sequence
 
