@@ -3,6 +3,25 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.14.1] — 2026-06-12
+
+### Fixed
+
+- `scripts/bst-pre-tool-use.sh` ([#144]): **L0 fail-closed hardening — uv
+  present-but-broken.** #139 closed the case where `uv` is *absent* from PATH;
+  this closes the sibling fail-open: `uv` on PATH but its **managed Python
+  missing/corrupt/network-gated**, where `exec uv run …` exits non-2 (typically
+  1) and Claude Code treats the non-2 hook exit as non-blocking → the L0 gate
+  fails OPEN again. The `uv` branch now runs a cheap **if-guarded pre-flight
+  probe** (`uv run python -c ''`) that proves a Python actually *launches*; on
+  failure it falls through to `<repo>/.venv/bin/python` then `python3`, and
+  DENYs (**exit 2**) only when the whole chain yields no working interpreter.
+  The probe sits inside the `if` condition so a failure can never abort under
+  `set -euo pipefail` (an uncaught abort exits non-2 and would re-open the
+  gate). #139 behavior (uv absent ⇒ exit 2) and the working-uv happy path are
+  unchanged; `exec` still preserves `hook_gate`'s own 0/2 exit. Enforcement-path
+  change — the M6 subprocess gate (`test_enforcement_mode_e2e`) stays green.
+
 ## [0.14.0] — 2026-06-12
 
 ### Changed
@@ -226,6 +245,7 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#130]: https://github.com/BizEraERP/bst-sa/issues/130
 [#138]: https://github.com/BizEraERP/bst-sa/issues/138
 [#139]: https://github.com/BizEraERP/bst-sa/issues/139
+[#144]: https://github.com/BizEraERP/bst-sa/issues/144
 [#146]: https://github.com/BizEraERP/bst-sa/issues/146
 [#148]: https://github.com/BizEraERP/bst-sa/issues/148
 [#151]: https://github.com/BizEraERP/bst-sa/issues/151
