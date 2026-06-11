@@ -14,33 +14,47 @@ that structurally (``test_gate_kinds_never_dispatch``) and behaviorally (the
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from bst_coffee.maw import (
     Action,
     MawState,
+    MissionEnvelope,
     ROUTING_KINDS,
     TmuxDispatcher,
     build_state,
     drive,
+    render_signed,
     run_once,
+    sign_mission,
+    verify_mission,
 )
 from bst_coffee.maw import orchestrator as orchestrator_mod
+from bst_coffee.maw import templates as templates_mod
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class RecordingDispatcher:
-    """A :class:`Dispatcher` that records every ``(pane, text)`` it is sent."""
+    """A :class:`Dispatcher` that records every ``(pane, text)`` it is sent.
+
+    ``issue`` is accepted (keyword-only, #166) and recorded separately; the
+    routing tests assert on ``sent`` exactly as before.
+    """
 
     def __init__(self) -> None:
         self.sent: list[tuple[int, str]] = []
+        self.issues: list[int] = []
 
-    def dispatch(self, pane: int, text: str) -> None:
+    def dispatch(self, pane: int, text: str, *, issue: int) -> None:
         self.sent.append((pane, text))
+        self.issues.append(issue)
 
 
 class FakeReader:
@@ -201,7 +215,57 @@ def test_bounded_iterations(tmp_path: Path) -> None:
     assert all(a.kind == "route_plan" for a in actions)
 
 
-# --- TmuxDispatcher: the v1.1 autonomous send-keys sequence (#161) --------
+# --- TmuxDispatcher: the v1.1 autonomous send-keys sequence (#161) +
+#     P-BRAIN v2 signed dispatch (#166) -------------------------------------
+
+
+def _keypair() -> tuple[bytes, bytes]:
+    """Generate an Ed25519 keypair as (private_pem, public_pem) — operator-side."""
+    key = Ed25519PrivateKey.generate()
+    priv = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    pub = key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return priv, pub
+
+
+def _mission_text(calls: list[list[str]]) -> str:
+    """Recover the single dispatched mission body (the one typed ``--`` that is
+    not ``/clear``) from a list of recorded ``tmux send-keys`` argv lists."""
+    typed = [c[5] for c in calls if len(c) > 5 and c[4] == "--" and c[5] != "/clear"]
+    assert len(typed) == 1, f"expected exactly one mission body, got {typed}"
+    return typed[0]
+
+
+def _reconstruct_envelope(signed_text: str, *, agent: int) -> MissionEnvelope:
+    """Rebuild the signed envelope exactly as an agent would, verify-then-act:
+
+    issue/ts/nonce/sig from the ``MAW-SIGNED`` header, ``agent`` from its own seat,
+    and ``steps`` from the verbatim body between the BEGIN/END markers.
+    """
+    lines = signed_text.split("\n")
+    fields: dict[str, str] = {}
+    for line in lines:
+        for key in ("issue", "ts", "nonce", "sig"):
+            prefix = f"{key}: "
+            if line.startswith(prefix):
+                fields[key] = line[len(prefix) :]
+    begin = lines.index(templates_mod.SIGNED_BEGIN)
+    end = lines.index(templates_mod.SIGNED_END)
+    body = "\n".join(lines[begin + 1 : end])
+    return MissionEnvelope(
+        issue=int(fields["issue"]),
+        agent=agent,
+        steps=body,
+        ts=fields["ts"],
+        nonce=fields["nonce"],
+        sig=fields["sig"],
+    )
 
 
 def test_dispatcher_sequence_order(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -211,6 +275,8 @@ def test_dispatcher_sequence_order(monkeypatch: pytest.MonkeyPatch) -> None:
     ``send-keys`` argv *tails* (everything after ``-t {target}``) appear in the
     plan's order: input-clear (Escape, C-u) → ``/clear`` + Enter → mission text →
     Enter → Enter. The inter-Enter pause is NOT a ``send-keys`` and must not appear.
+    The mission body is now the signed wrap (#166): the 5th tail is the
+    ``render_signed`` output, with an injected signer so no key file is touched.
     """
     calls: list[list[str]] = []
 
@@ -220,21 +286,105 @@ def test_dispatcher_sequence_order(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(orchestrator_mod.subprocess, "run", recording_run)
 
-    TmuxDispatcher(window="brain").dispatch(2, "MISSION-BODY")
+    signed_box: dict[str, MissionEnvelope] = {}
+
+    def fake_signer(env: MissionEnvelope) -> MissionEnvelope:
+        signed = dataclasses.replace(env, sig="ab" * 32)
+        signed_box["env"] = signed
+        return signed
+
+    TmuxDispatcher(window="brain", signer=fake_signer).dispatch(
+        2, "MISSION-BODY", issue=166
+    )
 
     target = "brain.2"
     # Every call is a tmux send-keys to the same target; assert the tails in order.
     assert [c[:4] for c in calls] == [["tmux", "send-keys", "-t", target]] * 7
     tails = [c[4:] for c in calls]
+    expected_signed = render_signed(signed_box["env"])
     assert tails == [
         ["Escape"],
         ["C-u"],
         ["--", "/clear"],
         ["Enter"],
-        ["--", "MISSION-BODY"],
+        ["--", expected_signed],
         ["Enter"],
         ["Enter"],
     ]
+    # The dispatched signed body wraps the canonical body verbatim + the sig header.
+    assert "MISSION-BODY" in expected_signed
+    assert "MAW-SIGNED" in expected_signed
+    assert "sig: " + "ab" * 32 in expected_signed
+
+
+def test_dispatcher_signs_with_injected_signer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Inject a recording signer → the signer is called on the dispatcher-built
+    unsigned envelope, and the dispatched text carries the sig header (criterion 1).
+
+    Also proves the impure ts/nonce mint lives in the dispatcher (the envelope
+    handed to the signer already carries them; the pure cores stay clock-free).
+    """
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess,
+        "run",
+        lambda argv, **k: calls.append(list(argv)),
+    )
+
+    recorded: list[MissionEnvelope] = []
+    sig = "cd" * 32
+
+    def signer(env: MissionEnvelope) -> MissionEnvelope:
+        recorded.append(env)
+        return dataclasses.replace(env, sig=sig)
+
+    TmuxDispatcher(signer=signer).dispatch(2, "BODY-TEXT", issue=166)
+
+    assert len(recorded) == 1
+    env = recorded[0]
+    assert env.issue == 166
+    assert env.agent == 2  # agent == pane
+    assert env.steps == "BODY-TEXT"  # the canonical body is what gets signed
+    assert env.sig == ""  # handed to the signer UNSIGNED
+    assert env.ts and env.nonce  # ts/nonce minted in the (impure) dispatcher
+
+    text = _mission_text(calls)
+    assert "MAW-SIGNED" in text
+    assert f"sig: {sig}" in text  # the sig header rides in the dispatched text
+    assert "BODY-TEXT" in text  # canonical body wrapped verbatim
+
+
+def test_signed_then_verify_roundtrip_via_dispatcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sign via the dispatcher path, verify the dispatched bytes with the operator
+    pubkey → ok; tamper the body → ok=False (criterion 3, reusing P0's verify).
+
+    Reconstructs the envelope exactly as an agent's verify-then-act Step 0 would —
+    header fields + own seat + verbatim body — proving the dispatched mission
+    carries bytes that verify against the operator key.
+    """
+    priv, pub = _keypair()
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess,
+        "run",
+        lambda argv, **k: calls.append(list(argv)),
+    )
+
+    TmuxDispatcher(signer=lambda env: sign_mission(env, priv)).dispatch(
+        2, "DO-THE-WORK", issue=166
+    )
+
+    env = _reconstruct_envelope(_mission_text(calls), agent=2)
+    assert env.steps == "DO-THE-WORK"
+    assert verify_mission(env, pub).ok is True
+
+    # Tamper the recovered body → the operator signature no longer verifies.
+    tampered = dataclasses.replace(env, steps=env.steps + "!")
+    assert verify_mission(tampered, pub).ok is False
 
 
 # --- the two recommended guard tests -------------------------------------

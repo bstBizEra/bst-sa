@@ -3,6 +3,44 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.15.0] — 2026-06-12
+
+### Added
+
+- `bst_coffee.maw.templates.render_signed` + `render(spec, *, envelope=None)`
+  ([#166]): **P-BRAIN v2 — signed dispatch (the pure half).** `render` gains a
+  keyword-optional `envelope`; with `envelope=None` it is byte-identical v1.1
+  (back-compat preserved). When a signed `MissionEnvelope` is supplied it defers
+  to the new pure `render_signed`, which wraps the envelope's **verbatim** signed
+  body (`steps`) beneath a **verify-first Step 0** + a compact `MAW-SIGNED` header
+  (`issue`/`ts`/`nonce`/`sig`). The crux the operator ratified: sign the
+  **canonical v1.1 body** (`render(spec)`), then wrap that *exact* body — so the
+  signed payload == the bytes the agent acts on, with the Step-0 instruction
+  sitting **outside** the signed bytes (no circularity). Step 0 tells the agent to
+  reconstruct the envelope (header fields + its own seat as `agent` + the verbatim
+  body) and run a `python3` `verify_mission` check against
+  `BST_OPERATOR_PUBKEY_PATH`; if `ok` is False → **STOP, post
+  `MISSION-REJECTED: bad signature`, do nothing else**. The module stays PURE (the
+  `MissionEnvelope` type ref is `TYPE_CHECKING`-only; no runtime IO).
+
+### Changed
+
+- `bst_coffee.maw.orchestrator.TmuxDispatcher` ([#166]): **the impure shell now
+  SIGNS each mission.** `__init__` gains `signer=None` (a
+  `Callable[[MissionEnvelope], MissionEnvelope]`; default reads the operator key
+  from `$BST_OPERATOR_KEY_PATH` / `operator.key.pem` and calls `sign_mission` —
+  the single private-key touch, injectable for tests). `dispatch` gains a
+  keyword-only `issue` and now mints `ts`/`nonce` **here** (clock/randomness is
+  impure — kept out of the pure cores), builds the unsigned
+  `MissionEnvelope(issue, agent=pane, steps=text, ts, nonce, sig="")`, signs it,
+  and dispatches the verify-first `render_signed` body via the unchanged v1.1
+  seven-call `tmux send-keys` sequence. `run_once` threads `issue` through to
+  `dispatch`. **Enforcement is verify-then-act** (the agent self-verifies and
+  refuses a forged/tampered mission); structural L0 enforcement is a deliberate
+  v3 layer, noted not built. Keys stay **file-only** — never logged or placed in
+  mission text. No breaking change to existing callers (`envelope` is
+  keyword-optional; `dispatch` gains a keyword arg).
+
 ## [0.14.1] — 2026-06-12
 
 ### Fixed
@@ -251,3 +289,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#151]: https://github.com/BizEraERP/bst-sa/issues/151
 [#158]: https://github.com/BizEraERP/bst-sa/issues/158
 [#161]: https://github.com/BizEraERP/bst-sa/issues/161
+[#166]: https://github.com/BizEraERP/bst-sa/issues/166
