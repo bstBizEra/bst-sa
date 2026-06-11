@@ -273,6 +273,7 @@ def test_no_unrelated_modifications() -> None:
         "pyproject.toml",
         "uv.lock",
         "CHANGELOG.md",
+        "knowledge/playbooks/mission-authoring.md",
         # Cumulative scope-guard updates in adjacent test files (one-pass rule).
         "tests/test_banner_extension.py",
         "tests/test_one_pane_rule.py",

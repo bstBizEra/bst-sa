@@ -362,6 +362,7 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_orchestrator.py",
         "pyproject.toml",
         "uv.lock",
+        "knowledge/playbooks/mission-authoring.md",
         # docs/rrr-130: pilot retro + promotion + playbook
         "AGENTS.md",
         "memory.md",

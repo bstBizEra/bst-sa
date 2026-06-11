@@ -70,6 +70,7 @@ def test_no_unrelated_modifications() -> None:
         # feat/maw-templates-p2 (#148): pure mission-template core
         "src/bst_coffee/maw/templates.py", "tests/test_maw_templates.py",
         "AGENTS.md", "memory.md", "tests/test_one_pane_rule.py", "tests/test_banner_extension.py", "CHANGELOG.md",
+        "knowledge/playbooks/mission-authoring.md",
         "knowledge/playbooks/fenced-pane-operations.md",
         # feat/csv-writer-99: write_price_rows + cumulative guard update
         "src/bst_coffee/csv_io.py",

@@ -49,6 +49,7 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_templates.py",
         "tests/test_maw_controller.py",
         "AGENTS.md", "tests/test_banner_extension.py", "memory.md", "tests/test_one_pane_rule.py", "CHANGELOG.md",
+        "knowledge/playbooks/mission-authoring.md",
         "knowledge/playbooks/fenced-pane-operations.md",
         # feat/csv-writer-99: write_price_rows + cumulative guard update
         "src/bst_coffee/csv_io.py",
