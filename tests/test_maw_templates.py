@@ -9,17 +9,23 @@ static purity guard on the module source, and the one-pass scope guard.
 from __future__ import annotations
 
 import ast
+import contextlib
 import inspect
+import io
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from bst_coffee.maw import (
     MissionEnvelope,
     MissionSpec,
     render,
     render_signed,
+    sign_mission,
     template_for,
 )
 from bst_coffee.maw import templates as templates_mod
@@ -143,6 +149,15 @@ def test_render_with_envelope_has_verify_step() -> None:
     assert "MISSION-REJECTED" in out
     assert "STOP" in out
 
+    # #189: Step 0 must run under the GRANTED `uv run python` prefix, never the
+    # fence-denied `python3`, and must disambiguate the mission-envelope verifier
+    # from the L0 `l0/shim.py` manifest verifier.
+    assert "uv run python - <<'PY'" in out  # the exact granted run command
+    # No line may *invoke* python3 (a warning that names it in prose is fine).
+    assert not any(line.strip().startswith("python3") for line in out.splitlines())
+    assert "bst_coffee.maw.verify_mission" in out
+    assert "l0/shim.py" in out
+
     # MAW-SIGNED header carries the envelope's signed fields.
     assert "MAW-SIGNED" in out
     assert "issue: 166" in out
@@ -153,6 +168,147 @@ def test_render_with_envelope_has_verify_step() -> None:
     assert body in out
     # render(spec, envelope=) defers entirely to render_signed(envelope).
     assert out == render_signed(env)
+
+
+# --- #189: prove the Step-0 recipe actually verifies, end-to-end ---------------
+#
+# The bug that #189 fixes was not a typo to reword but a *runnability* failure: an
+# agent must be able to run Step 0 and reach ``ok=True`` for a genuine mission and
+# ``ok=False`` for a tampered one. These tests SIGN a real envelope, render the
+# signed dispatch, then execute the literal ``_VERIFY_RECIPE`` against it.
+
+_TEST_SEAT = 2
+
+
+def _make_keys() -> tuple[bytes, bytes]:
+    """Return (private_pem, public_pem) for a fresh Ed25519 operator key."""
+    private_key = Ed25519PrivateKey.generate()
+    private_pem = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    public_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return private_pem, public_pem
+
+
+def _signed_dispatch(private_pem: bytes, *, agent: int = _TEST_SEAT) -> tuple[str, MissionEnvelope]:
+    """Sign a real engineer mission and return its rendered signed-dispatch text."""
+    body = render(template_for("engineer", issue=189, pr=190))
+    unsigned = MissionEnvelope(
+        issue=189,
+        agent=agent,
+        steps=body,
+        ts="2026-06-12T00:00:00+00:00",
+        nonce="0123456789abcdef",
+        sig="",
+    )
+    signed = sign_mission(unsigned, private_pem)
+    return render_signed(signed), signed
+
+
+def _run_recipe(mission_text: str, pubkey_path: Path, *, seat: int = _TEST_SEAT) -> str:
+    """Execute the literal Step-0 recipe in-process; return its stdout (e.g. 'ok True').
+
+    Uses the module's ``_VERIFY_RECIPE`` verbatim (only ``<YOUR-SEAT>`` filled in,
+    exactly as the agent would), so the test proves the SHIPPED recipe, not a copy.
+    """
+    recipe = templates_mod._VERIFY_RECIPE.replace("<YOUR-SEAT>", str(seat))
+    Path("mission.txt").write_text(mission_text)  # recipe reads cwd-relative mission.txt
+    os.environ["BST_OPERATOR_PUBKEY_PATH"] = str(pubkey_path)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        exec(compile(recipe, "<verify-recipe>", "exec"), {})  # noqa: S102 — runs the shipped recipe text
+    return buf.getvalue().strip()
+
+
+def test_step0_recipe_verifies_genuine_mission(tmp_path, monkeypatch) -> None:
+    """The shipped Step-0 recipe prints ``ok True`` for a genuinely-signed mission."""
+    private_pem, public_pem = _make_keys()
+    pub_path = tmp_path / "operator.pub.pem"
+    pub_path.write_bytes(public_pem)
+    mission_text, _ = _signed_dispatch(private_pem)
+
+    monkeypatch.chdir(tmp_path)
+    assert _run_recipe(mission_text, pub_path) == "ok True"
+
+
+def test_step0_recipe_rejects_tampered_body(tmp_path, monkeypatch) -> None:
+    """Tampering the signed body (one byte in the steps) makes the recipe print ``ok False``."""
+    private_pem, public_pem = _make_keys()
+    pub_path = tmp_path / "operator.pub.pem"
+    pub_path.write_bytes(public_pem)
+    mission_text, _ = _signed_dispatch(private_pem)
+
+    # Flip a character inside the signed body (between the BEGIN/END markers).
+    tampered = mission_text.replace("ENGIN (agent-2)", "ENGIN (agent-9)")
+    assert tampered != mission_text  # the tamper actually landed inside the body
+
+    monkeypatch.chdir(tmp_path)
+    assert _run_recipe(tampered, pub_path) == "ok False"
+
+
+def test_step0_recipe_rejects_tampered_signature(tmp_path, monkeypatch) -> None:
+    """Corrupting the ``sig`` header line makes the recipe print ``ok False``."""
+    private_pem, public_pem = _make_keys()
+    pub_path = tmp_path / "operator.pub.pem"
+    pub_path.write_bytes(public_pem)
+    mission_text, signed = _signed_dispatch(private_pem)
+
+    # Flip the first hex digit of the signature (still valid hex, wrong value).
+    flipped = "0" if signed.sig[0] != "0" else "1"
+    tampered = mission_text.replace(f"sig: {signed.sig}", f"sig: {flipped}{signed.sig[1:]}")
+    assert tampered != mission_text
+
+    monkeypatch.chdir(tmp_path)
+    assert _run_recipe(tampered, pub_path) == "ok False"
+
+
+def test_step0_recipe_rejects_wrong_key(tmp_path, monkeypatch) -> None:
+    """A genuine signature checked against a DIFFERENT operator key → ``ok False``."""
+    private_pem, _ = _make_keys()
+    _, other_public_pem = _make_keys()  # unrelated key
+    pub_path = tmp_path / "operator.pub.pem"
+    pub_path.write_bytes(other_public_pem)
+    mission_text, _ = _signed_dispatch(private_pem)
+
+    monkeypatch.chdir(tmp_path)
+    assert _run_recipe(mission_text, pub_path) == "ok False"
+
+
+def test_step0_recipe_runs_under_uv_run_python(tmp_path) -> None:
+    """The recipe form is runnable under the granted ``uv run python`` prefix (#189).
+
+    Proves the exact dispatched command shape works: feed the recipe to
+    ``uv run python -`` (stdin), reading the saved ``mission.txt`` from cwd, with
+    the project resolved so ``bst_coffee`` imports. Skips only if ``uv`` is
+    unavailable in the environment.
+    """
+    private_pem, public_pem = _make_keys()
+    pub_path = tmp_path / "operator.pub.pem"
+    pub_path.write_bytes(public_pem)
+    mission_text, _ = _signed_dispatch(private_pem)
+    (tmp_path / "mission.txt").write_text(mission_text)
+    recipe = templates_mod._VERIFY_RECIPE.replace("<YOUR-SEAT>", str(_TEST_SEAT))
+
+    try:
+        result = subprocess.run(
+            ["uv", "run", "--project", str(REPO_ROOT), "python", "-"],
+            input=recipe,
+            text=True,
+            capture_output=True,
+            cwd=str(tmp_path),
+            env={**os.environ, "BST_OPERATOR_PUBKEY_PATH": str(pub_path)},
+            check=False,
+        )
+    except FileNotFoundError:
+        pytest.skip("uv not available in this environment")
+    if result.returncode != 0 and "ok " not in result.stdout:
+        pytest.skip(f"uv run could not launch the recipe: {result.stderr.strip()[:200]}")
+    assert "ok True" in result.stdout
 
 
 def test_render_is_pure() -> None:

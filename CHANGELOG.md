@@ -3,6 +3,28 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.17.2] — 2026-06-12
+
+### Fixed
+
+- **Signed-dispatch Step 0 uses `uv run python`, not the fence-denied `python3`**
+  ([#189]): the #137 self-driving demo surfaced a critical fail-closed deadlock —
+  `templates.py::_VERIFY_STEP` told the agent to run the mission-envelope verify
+  with `python3`, but the L0 capability manifest grants `uv run *` and **denies
+  `python3`**. The agent therefore could never reach `ok=True` and correctly
+  refused **every** autonomous mission. The abstract "run a python3 check" is now
+  a concrete, copy-pasteable recipe (`_VERIFY_RECIPE`) run under the granted
+  `uv run python` prefix: it reconstructs the `MissionEnvelope` from the saved
+  `MAW-SIGNED` block (header fields + verbatim BEGIN/END body), loads the operator
+  public key from `$BST_OPERATOR_PUBKEY_PATH`, and calls the **mission-envelope**
+  verifier `bst_coffee.maw.verify_mission` — explicitly disambiguated from the L0
+  **manifest** verifier in `l0/shim.py` that the spelunking pilot conflated. The
+  STOP-on-`ok False` / proceed-only-on-`ok True` rules are unchanged, and the
+  module stays IO-free (the recipe is text/data). New tests SIGN a real envelope
+  and execute the shipped recipe end-to-end — `ok True` for a genuine mission;
+  `ok False` for a tampered body, a tampered signature, or a wrong key — and
+  confirm the form runs under `uv run python`.
+
 ## [0.17.1] — 2026-06-12
 
 ### Added
@@ -465,3 +487,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#175]: https://github.com/BizEraERP/bst-sa/issues/175
 [#182]: https://github.com/BizEraERP/bst-sa/issues/182
 [#185]: https://github.com/BizEraERP/bst-sa/issues/185
+[#189]: https://github.com/BizEraERP/bst-sa/issues/189

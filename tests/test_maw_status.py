@@ -189,6 +189,8 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/maw/__init__.py",
         "src/bst_coffee/maw/orchestrator.py",
         "src/bst_coffee/maw/controller.py",
+        # fix/verify-step-uv-run-189 (#189) — Step-0 verify recipe uses `uv run python`.
+        "src/bst_coffee/maw/templates.py",
         "pyproject.toml",
         "uv.lock",
         "CHANGELOG.md",

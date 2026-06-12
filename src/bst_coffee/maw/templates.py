@@ -144,20 +144,73 @@ SIGNED_HEADER = "=== MAW-SIGNED ==="
 SIGNED_BEGIN = "----- BEGIN SIGNED MISSION -----"
 SIGNED_END = "----- END SIGNED MISSION -----"
 
-# The verify-first Step 0 — pure data describing a ``python3`` ``verify_mission``
-# check the agent runs first. It names only the public-key *path* env var, never
-# key material, and is phrased to avoid bare IO call tokens so the module's purity
-# guard stays honest (this template carries no IO of its own).
+# The exact mission-envelope verify recipe the agent RUNS at Step 0, kept as data.
+# Crucial fence fact (#189): it is run with the GRANTED ``uv run python`` prefix —
+# NOT ``python3``, which the L0 capability manifest denies, so an agent that tried
+# ``python3`` could never reach ``ok=True`` and fail-closed-refused every mission.
+# The recipe reconstructs the signed envelope from the saved MAW-SIGNED block and
+# calls the MISSION-ENVELOPE verifier ``bst_coffee.maw.verify_mission`` — distinct
+# from the L0 MANIFEST verifier in ``l0/shim.py`` (which checks capability
+# manifests, not mission envelopes); the spelunking pilot conflated the two.
+# It names only the public-key *path* env var, never key material, and uses
+# ``pathlib``/``os.environ`` (never bare-IO call tokens) so the module's purity
+# guard stays honest — this template carries no IO of its own, only text. The body
+# markers are interpolated from :data:`SIGNED_BEGIN` / :data:`SIGNED_END` so the
+# parse stays byte-consistent with :func:`render_signed`; ``chr(10)`` is the
+# newline split (keeping a literal ``\n`` out of the recipe text). ``<YOUR-SEAT>``
+# is the one value the agent fills — its own pane number (the un-signed ``agent``
+# field, which the header cannot carry).
+_VERIFY_RECIPE: str = (
+    "import os, pathlib\n"
+    "from bst_coffee.maw import MissionEnvelope, verify_mission  # MISSION-ENVELOPE verifier (NOT l0/shim.py's manifest verifier)\n"
+    "\n"
+    'raw = pathlib.Path("mission.txt").read_text()  # the dispatched MAW-SIGNED block, saved verbatim\n'
+    "\n"
+    "def header(name):\n"
+    "    for line in raw.splitlines():\n"
+    '        if line.startswith(name + ": "):\n'
+    "            return line[len(name) + 2:]\n"
+    '    raise SystemExit("missing MAW-SIGNED header field: " + name)\n'
+    "\n"
+    f'steps = raw.split({SIGNED_BEGIN!r} + chr(10), 1)[1].rsplit(chr(10) + {SIGNED_END!r}, 1)[0]\n'
+    "envelope = MissionEnvelope(\n"
+    '    issue=int(header("issue")),\n'
+    "    agent=<YOUR-SEAT>,\n"
+    "    steps=steps,\n"
+    '    ts=header("ts"),\n'
+    '    nonce=header("nonce"),\n'
+    '    sig=header("sig"),\n'
+    ")\n"
+    'pubkey = pathlib.Path(os.environ["BST_OPERATOR_PUBKEY_PATH"]).read_bytes()\n'
+    'print("ok", verify_mission(envelope, pubkey).ok)\n'
+)
+
+# The verify-first Step 0 — pure data wrapping :data:`_VERIFY_RECIPE` in concrete,
+# copy-pasteable run instructions. The command + heredoc body are emitted
+# flush-left because the recipe is Python (re-indenting the heredoc body would be
+# an IndentationError). Keeps the STOP-on-``ok False`` / proceed-only-on-``ok
+# True`` rules unchanged.
 _VERIFY_STEP: tuple[str, ...] = (
     "Step 0 — VERIFY THIS MISSION before doing anything else:",
-    "  This mission is operator-signed. Reconstruct the envelope and check the signature first.",
-    "    - issue, ts, nonce, sig: read them from the MAW-SIGNED header above.",
+    "  This mission is operator-signed. Reconstruct the envelope and re-check the signature",
+    "  FIRST, running the recipe below with the GRANTED `uv run python` prefix — NOT `python3`,",
+    "  which the L0 manifest denies (#189). It calls the MISSION-ENVELOPE verifier",
+    "  `bst_coffee.maw.verify_mission`, distinct from the L0 MANIFEST verifier in `l0/shim.py`",
+    "  (which checks capability manifests, not mission envelopes).",
+    "    - issue, ts, nonce, sig: read from the MAW-SIGNED header above.",
     "    - agent: your own seat number (the pane this mission was dispatched to).",
     "    - steps: the verbatim text between the BEGIN/END markers below (byte-for-byte).",
-    "  Run a python3 check calling verify_mission(envelope, pubkey) from bst_coffee.maw, with the",
-    "  operator public key loaded from the path in the BST_OPERATOR_PUBKEY_PATH environment variable.",
-    "  If the verdict's ok is False: STOP — post `MISSION-REJECTED: bad signature` and do nothing else.",
-    "  Proceed past Step 0 only when ok is True.",
+    "  (a) Save the MAW-SIGNED block above (the header line through the END marker) VERBATIM to a",
+    "      file named `mission.txt` in your working directory.",
+    "  (b) Replace <YOUR-SEAT> with your seat number, then run this exact recipe (flush-left — the",
+    "      heredoc body is Python and must NOT be re-indented):",
+    "",
+    "uv run python - <<'PY'",
+    *_VERIFY_RECIPE.splitlines(),
+    "PY",
+    "",
+    "  If it prints `ok False`: STOP — post `MISSION-REJECTED: bad signature` and do nothing else.",
+    "  Proceed past Step 0 only when it prints `ok True`.",
 )
 
 
