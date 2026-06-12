@@ -12,6 +12,7 @@ import importlib.metadata
 import re
 
 import bst_coffee
+import bst_coffee.maw
 
 
 def test_version_matches_metadata() -> None:
@@ -39,3 +40,14 @@ def test_version_is_semver_shaped() -> None:
     assert isinstance(v, str)
     assert v
     assert re.match(r"^\d+\.\d+\.\d+", v), f"not SemVer-shaped: {v!r}"
+
+
+def test_maw_version_reexport() -> None:
+    """#197: ``bst_coffee.maw`` re-exports the parent ``__version__`` for parity.
+
+    A re-export from the parent package (single source of truth), *not* an
+    independent metadata lookup — so the value is identical to the parent's and
+    the name is advertised in the subpackage's ``__all__``.
+    """
+    assert bst_coffee.maw.__version__ == bst_coffee.__version__
+    assert "__version__" in bst_coffee.maw.__all__

@@ -9,6 +9,7 @@ and dispatches a verify-first body (``render_signed``); the agent verifies the
 operator signature before acting (verify-then-act).
 """
 
+from bst_coffee import __version__
 from bst_coffee.maw.controller import Action, MawState, next_action
 from bst_coffee.maw.mailbox import (
     MARKER_VERSION,
@@ -44,6 +45,7 @@ from bst_coffee.maw.templates import (
 )
 
 __all__ = [
+    "__version__",
     "Action",
     "MawState",
     "next_action",
