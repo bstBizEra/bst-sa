@@ -263,6 +263,33 @@ def _pr_number(raw: dict) -> int | None:
     return int(number) if number is not None else None
 
 
+def _parse_owner_repo(remote_url: str) -> tuple[str, str]:
+    """Parse ``(owner, repo)`` from a git ``origin`` remote URL — pure.
+
+    Handles both forms git emits, with or without a trailing ``.git``:
+
+    - SSH (scp-like): ``git@github.com:OWNER/REPO.git``
+    - HTTPS:          ``https://github.com/OWNER/REPO[.git]``
+
+    The slug is discovered from ``git`` (version-stable, always present) rather
+    than a ``gh repo view`` JSON field — avoiding exactly the gh-version fragility
+    #195 removes. Raises :class:`ValueError` on a URL with no ``OWNER/REPO`` tail.
+    """
+    url = remote_url.strip()
+    if url.endswith(".git"):
+        url = url[: -len(".git")]
+    if "//" in url:
+        # URL form (https://host/…, ssh://git@host/…): drop scheme://host, keep path.
+        url = url.split("://", 1)[-1].split("/", 1)[-1]
+    elif ":" in url:
+        # scp-like SSH form git@host:OWNER/REPO — strip the "git@host:" prefix.
+        url = url.split(":", 1)[1]
+    parts = [p for p in url.split("/") if p]
+    if len(parts) < 2:
+        raise ValueError(f"cannot parse owner/repo from remote URL: {remote_url!r}")
+    return parts[-2], parts[-1]
+
+
 class GitHubReader:
     """Real :class:`Reader`: shells ``gh`` to read an issue and its PR as JSON.
 
@@ -271,7 +298,28 @@ class GitHubReader:
     """
 
     def fetch(self, issue: int) -> dict:
-        """Return the combined issue+PR JSON for ``build_state`` to map."""
+        """Return the combined issue+PR JSON for ``build_state`` to map.
+
+        Three reads, fail-soft on PR resolution so a missing/unresolvable PR
+        degrades to ``pr=None`` (today's posture — never a crash):
+
+        1. ``gh issue view <n> --json state,comments,title,number`` — the issue.
+        2. The issue's *actually-linked* closing PR, resolved **version-robustly**
+           via ``gh api graphql`` over the GraphQL
+           ``issue.closedByPullRequestsReferences`` edge — NOT the CLI
+           ``--json closedByPullRequestsReferences`` field, which host ``gh``
+           2.4.0 lacks (it errored, leaving the loop blind to the PR → #195). The
+           ``repository(owner,name)`` slug comes from ``git remote get-url
+           origin`` (version-stable) parsed by the pure :func:`_parse_owner_repo`.
+        3. ``gh pr view <number> --json number,state,statusCheckRollup,reviews``
+           — the linked PR's detail (unchanged).
+
+        *Manual-verify gap:* the live-CLI IO is not unit-covered (no live ``gh``
+        in tests), consistent with :func:`build_state`; the command shape + parse
+        ARE covered via argv-dispatching subprocess mocks, and the live-CLI
+        acceptance of the ``gh api graphql`` args stays operator-verified (the
+        ``worktree-freshness`` §5 ops smoke-check).
+        """
         import json
 
         issue_raw = subprocess.run(
@@ -282,22 +330,62 @@ class GitHubReader:
             text=True,
             check=True,
         )
-        # Resolve the issue's *actually-linked* closing PR, not any body-mention:
-        # the loose `in:body` search mis-matched unrelated PRs (#172). The
-        # closedByPullRequestsReferences edge is GitHub's own link; we take its
-        # number and re-read that single PR for the fields build_state maps.
+        # Resolve the issue's *actually-linked* closing PR, not any body-mention
+        # (#172), **version-robustly**: host gh 2.4.0 lacks the CLI
+        # `--json closedByPullRequestsReferences` field (#195), so query the same
+        # edge over `gh api graphql`, which is CLI-version-independent. The
+        # owner/repo slug comes from `git remote get-url origin` (version-stable)
+        # via the pure _parse_owner_repo — not a gh-version-fragile `gh repo view`.
+        owner, repo = _parse_owner_repo(
+            subprocess.run(
+                ["git", "remote", "get-url", "origin"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+        )
         ref_raw = subprocess.run(
-            ["gh", "issue", "view", str(issue), "--json", "closedByPullRequestsReferences"],
+            [
+                "gh",
+                "api",
+                "graphql",
+                "-f",
+                (
+                    "query=query($owner:String!,$repo:String!,$number:Int!){"
+                    "repository(owner:$owner,name:$repo){issue(number:$number){"
+                    "closedByPullRequestsReferences(first:10,includeClosedPrs:true){"
+                    "nodes{number state}}}}}"
+                ),
+                "-f",
+                f"owner={owner}",
+                "-f",
+                f"repo={repo}",
+                "-F",
+                f"number={issue}",  # -F = typed (Int) var; -f = String var
+            ],
             capture_output=True,
             text=True,
-            check=False,
+            check=False,  # fail-soft: a graphql error degrades to pr=None below
         )
-        refs = (json.loads(ref_raw.stdout or "{}") or {}).get(
-            "closedByPullRequestsReferences"
+        # Defensive parse: empty stdout, malformed JSON, or a GraphQL `errors`
+        # payload (repository/issue resolved to null) all collapse to no nodes
+        # -> pr=None, preserving today's posture (never crash).
+        try:
+            payload = json.loads(ref_raw.stdout or "{}") or {}
+        except ValueError:
+            payload = {}
+        nodes = (
+            (
+                (
+                    ((payload.get("data") or {}).get("repository") or {}).get("issue")
+                    or {}
+                ).get("closedByPullRequestsReferences")
+                or {}
+            ).get("nodes")
         ) or []
         pr = None
-        if refs:
-            pr_number = refs[0].get("number")
+        if nodes:
+            pr_number = (nodes[0] or {}).get("number")
             if pr_number is not None:
                 pr_raw = subprocess.run(
                     [

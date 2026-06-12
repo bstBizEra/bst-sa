@@ -3,6 +3,35 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.19.1] — 2026-06-13
+
+### Fixed
+
+- **`GitHubReader` resolves an issue's linked PR version-robustly via `gh api
+  graphql`** ([#195], the last #137 self-driving seam): the #172 precision fix
+  read the closing PR from `gh issue view <n> --json closedByPullRequestsReferences`,
+  but host `gh` 2.4.0 (2022) doesn't offer that `--json` field — the command
+  errored, the reader fell back to `pr=None`, and `build_state` read `pr_open=False`
+  even with an open, linked PR, so `drive()` re-routed `route_build` forever and
+  never reached review dispatch. `GitHubReader.fetch` now resolves the same
+  `closedByPullRequestsReferences` edge over `gh api graphql` (CLI-version-
+  independent), reading the `repository(owner,name)` slug from `git remote get-url
+  origin` (version-stable) via a new pure module-level `_parse_owner_repo` helper
+  (SSH + HTTPS, `.git`-optional). The first (`gh issue view`) and third (`gh pr
+  view`) calls are unchanged, and resolution stays **fail-soft**: `check=False`
+  plus a guarded `json.loads` and a defensive `or {}/or []` chain degrade any
+  graphql error or malformed/`errors` payload to `pr=None` (today's posture, never
+  a crash). New tests cover `_parse_owner_repo` (pure), the graphql resolution
+  (argv-dispatching subprocess mock asserting the graphql argv is issued, the old
+  `--json closedByPullRequestsReferences` is NOT, and `nodes[0].number` flows to
+  the detail read), the empty-`nodes` fail-soft, and the malformed-JSON fail-soft.
+  The `worktree-freshness` playbook gains a §5 read-only `gh api graphql` probe to
+  catch a stale-`gh`/token host before `drive()`. Patch bump (host-compat defect
+  restoring intended behavior — no new public surface). **Provenance note:** the
+  build mission for #195 arrived unsigned (no `MAW-SIGNED` envelope / Step 0); the
+  work proceeded on the verified operator `+1` (OWNER) on the issue, not the
+  unsigned dispatch — flagged here as the architect flagged it on the plan.
+
 ## [0.19.0] — 2026-06-13
 
 ### Added
@@ -542,3 +571,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#188]: https://github.com/BizEraERP/bst-sa/issues/188
 [#189]: https://github.com/BizEraERP/bst-sa/issues/189
 [#192]: https://github.com/BizEraERP/bst-sa/issues/192
+[#195]: https://github.com/BizEraERP/bst-sa/issues/195

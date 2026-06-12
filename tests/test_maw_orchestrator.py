@@ -15,6 +15,7 @@ that structurally (``test_gate_kinds_never_dispatch``) and behaviorally (the
 from __future__ import annotations
 
 import dataclasses
+import json
 import subprocess
 from pathlib import Path
 
@@ -441,6 +442,160 @@ def test_signed_then_verify_roundtrip_via_dispatcher(
     # Tamper the recovered body → the operator signature no longer verifies.
     tampered = dataclasses.replace(env, steps=env.steps + "!")
     assert verify_mission(tampered, pub).ok is False
+
+
+# --- GitHubReader: version-robust linked-PR resolution via gh api graphql (#195)
+#
+# GitHubReader stays manual-verify (no live gh/git), but the #195 bug was a
+# command-shape/parse failure — exactly what a shaped, argv-dispatching mock
+# catches. These exercise the new resolution seam without any live CLI.
+
+
+class _FakeProc:
+    """A minimal ``subprocess.CompletedProcess`` stand-in (only ``.stdout`` used)."""
+
+    def __init__(self, stdout: str = "", returncode: int = 0) -> None:
+        self.stdout = stdout
+        self.stderr = ""
+        self.returncode = returncode
+
+
+def _argv_dispatch(routes, calls):
+    """Build a fake ``subprocess.run`` that picks canned stdout by matching argv.
+
+    ``routes`` is a list of ``(predicate, stdout)``; the first ``predicate(argv)``
+    that returns truthy wins. Every argv issued is appended to ``calls`` so a test
+    can assert which commands ran (and which did NOT).
+    """
+
+    def fake_run(argv, **kwargs):  # type: ignore[no-untyped-def]
+        argv = list(argv)
+        calls.append(argv)
+        for predicate, stdout in routes:
+            if predicate(argv):
+                return _FakeProc(stdout=stdout)
+        return _FakeProc(stdout="")
+
+    return fake_run
+
+
+def test_parse_owner_repo_ssh_and_https() -> None:
+    """The pure slug parser handles SSH + HTTPS, with and without ``.git``."""
+    parse = orchestrator_mod._parse_owner_repo
+    assert parse("git@github.com:BizEraERP/bst-sa.git") == ("BizEraERP", "bst-sa")
+    assert parse("https://github.com/BizEraERP/bst-sa.git") == ("BizEraERP", "bst-sa")
+    assert parse("https://github.com/BizEraERP/bst-sa") == ("BizEraERP", "bst-sa")
+
+
+def test_github_reader_resolves_pr_via_graphql(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """fetch resolves the linked PR via ``gh api graphql`` (not the 2.4.0-absent
+    CLI ``--json closedByPullRequestsReferences`` field), and the resolved number
+    flows into the existing ``gh pr view`` detail read (AC1/AC2/AC3).
+    """
+    calls: list[list[str]] = []
+    issue_json = json.dumps(
+        {"state": "OPEN", "comments": [], "title": "t", "number": 188}
+    )
+    graphql_json = json.dumps(
+        {
+            "data": {
+                "repository": {
+                    "issue": {
+                        "closedByPullRequestsReferences": {
+                            "nodes": [{"number": 194, "state": "OPEN"}]
+                        }
+                    }
+                }
+            }
+        }
+    )
+    pr_json = json.dumps(
+        {"number": 194, "state": "OPEN", "statusCheckRollup": [], "reviews": []}
+    )
+    routes = [
+        (lambda a: a[:3] == ["git", "remote", "get-url"], "git@github.com:BizEraERP/bst-sa.git\n"),
+        (lambda a: a[:3] == ["gh", "api", "graphql"], graphql_json),
+        (lambda a: a[:3] == ["gh", "issue", "view"], issue_json),
+        (lambda a: a[:3] == ["gh", "pr", "view"], pr_json),
+    ]
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess, "run", _argv_dispatch(routes, calls)
+    )
+
+    result = orchestrator_mod.GitHubReader().fetch(188)
+
+    assert result["pr"]["number"] == 194  # AC2: PR number flowed into the detail read
+    # AC1: the graphql argv was issued, with the slug + typed issue number...
+    graphql_calls = [a for a in calls if a[:3] == ["gh", "api", "graphql"]]
+    assert len(graphql_calls) == 1
+    assert "owner=BizEraERP" in graphql_calls[0]
+    assert "repo=bst-sa" in graphql_calls[0]
+    assert "number=188" in graphql_calls[0]
+    # ...and the OLD CLI `gh issue view --json closedByPullRequestsReferences` was NOT.
+    issue_view_calls = [a for a in calls if a[:3] == ["gh", "issue", "view"]]
+    assert all(
+        "closedByPullRequestsReferences" not in " ".join(a) for a in issue_view_calls
+    )
+    # the resolved number drove the (unchanged) third call
+    assert any(a[:4] == ["gh", "pr", "view", "194"] for a in calls)
+
+
+def test_github_reader_pr_none_when_no_nodes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty ``nodes`` -> fail-soft ``pr=None`` with no spurious detail read (AC4)."""
+    calls: list[list[str]] = []
+    issue_json = json.dumps({"state": "OPEN", "comments": []})
+    graphql_json = json.dumps(
+        {
+            "data": {
+                "repository": {
+                    "issue": {"closedByPullRequestsReferences": {"nodes": []}}
+                }
+            }
+        }
+    )
+    routes = [
+        (lambda a: a[:3] == ["git", "remote", "get-url"], "https://github.com/BizEraERP/bst-sa.git"),
+        (lambda a: a[:3] == ["gh", "api", "graphql"], graphql_json),
+        (lambda a: a[:3] == ["gh", "issue", "view"], issue_json),
+    ]
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess, "run", _argv_dispatch(routes, calls)
+    )
+
+    result = orchestrator_mod.GitHubReader().fetch(188)
+
+    assert result["pr"] is None
+    assert not any(a[:3] == ["gh", "pr", "view"] for a in calls)
+
+
+def test_github_reader_pr_none_on_malformed_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A malformed/error graphql payload degrades to ``pr=None``, never a crash.
+
+    Operator emphasis on the +1: the ``check=False`` + defensive ``or {}/or []``
+    chain plus a guarded ``json.loads`` must keep a broken graphql response from
+    raising — it fails soft to today's ``pr=None`` posture.
+    """
+    calls: list[list[str]] = []
+    issue_json = json.dumps({"state": "OPEN", "comments": []})
+    routes = [
+        (lambda a: a[:3] == ["git", "remote", "get-url"], "git@github.com:BizEraERP/bst-sa.git"),
+        (lambda a: a[:3] == ["gh", "api", "graphql"], "not-json <<< broken"),
+        (lambda a: a[:3] == ["gh", "issue", "view"], issue_json),
+    ]
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess, "run", _argv_dispatch(routes, calls)
+    )
+
+    result = orchestrator_mod.GitHubReader().fetch(188)
+
+    assert result["pr"] is None
+    assert not any(a[:3] == ["gh", "pr", "view"] for a in calls)
 
 
 # --- the two recommended guard tests -------------------------------------
