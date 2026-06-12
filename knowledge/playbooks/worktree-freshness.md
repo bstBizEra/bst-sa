@@ -52,6 +52,30 @@ the per-pane launch line in `fenced-pane-operations.md`. Keeping it out of
 `drive()` preserves the loop's one-issue-at-a-time, dispatch-only contract — the
 refresh is environmental setup, the same class as minting the GH token.
 
+## §5 — read-only gh smoke-check: linked-PR resolution before `drive()` (#195)
+
+`GitHubReader.fetch` resolves an issue's linked PR over `gh api graphql` (the
+version-robust replacement for the CLI `--json closedByPullRequestsReferences`
+field, which host `gh` 2.4.0 silently errored on — leaving the loop blind to the
+PR and stalling at review dispatch, #195). That resolution depends on the host's
+`gh`/token being able to run the GraphQL query at all. Confirm it **before**
+`drive()`, with a read-only probe against a known-linked issue (substitute a real
+`OWNER/REPO` and an issue whose closing PR exists):
+
+```bash
+gh api graphql \
+  -f query='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issue(number:$number){closedByPullRequestsReferences(first:1,includeClosedPrs:true){nodes{number}}}}}' \
+  -f owner=BizEraERP -f repo=bst-sa -F number=188
+```
+
+Expect a non-empty `…issue.closedByPullRequestsReferences.nodes` (the linked PR
+number). An error or empty `nodes` for a known-linked issue means the host can't
+run the resolution — fix the `gh`/token **before** an autonomous run, or `drive()`
+will fail-soft to `pr=None` and stall at review dispatch with no PR in sight. This
+is a documented operator one-liner (not a committed script), matching the #192
+Part 4 lighter-option call — no test/guard/retirement burden for a rarely-run
+operator step.
+
 ## Acceptance tie-in (#192)
 
 With the worktrees refreshed and the verify pinned to the canonical repo, a single
