@@ -405,6 +405,7 @@ class TmuxDispatcher:
         self,
         window: str = "brain",
         enter_gap: float = 0.0,
+        clear_settle: float = 0.4,
         signer: Signer | None = None,
     ) -> None:
         self.window = window
@@ -412,6 +413,11 @@ class TmuxDispatcher:
         # first submit before the second; it is NOT a send-keys and must stay out
         # of the asserted dispatch sequence.
         self.enter_gap = enter_gap
+        # Settle pause AFTER the /clear Enter (#192 Part 1): without it the large
+        # mission body races /clear and lands in scrollback, not the fresh input.
+        # Impure shell only; like enter_gap it is NOT a tmux call and stays out of
+        # the asserted command sequence (its ordering is asserted via a sentinel).
+        self.clear_settle = clear_settle
         # Operator-side signer (impure: touches the private key). Default reads
         # operator.key.pem; injectable for tests (record-and-passthrough).
         self.signer: Signer = signer if signer is not None else _operator_key_signer
@@ -427,19 +433,26 @@ class TmuxDispatcher:
         the Step-0 verify instruction + ``MAW-SIGNED`` header, so the agent
         reconstructs and re-checks the exact signed bytes before acting.
 
-        It then emits the ordered v1.1 seven-call ``tmux send-keys`` sequence, each
-        step its own call, so a forged-context bleed can't survive a dispatch:
+        It then emits the ordered autonomous dispatch sequence, each step its own
+        call, so a forged-context bleed can't survive a dispatch. #192 Part 1
+        formalizes the live-validated hardening from ``scripts/_demo_drive.py``:
+        a **settle pause** after the ``/clear`` Enter (so the mission doesn't race
+        the clearing prompt into scrollback) and a **bracketed ``tmux load-buffer``
+        / ``paste-buffer``** for the mission body (``send-keys`` collapse-flaked the
+        multiline submit). Steps 1-4 and the trailing double-Enter are unchanged:
 
-        1. ``Escape``        — drop any stray/partial input
-        2. ``C-u``           — kill the input line
-        3. ``-- /clear``     — type ``/clear`` (fresh context)
-        4. ``Enter``         — submit ``/clear``
-        5. ``-- <signed>``   — type the signed mission
-        6. ``Enter``         — submit (1st)
-        7. ``Enter``         — submit (2nd; defeats paste-collapse "paste again to expand")
+        1. ``Escape``                 — drop any stray/partial input
+        2. ``C-u``                    — kill the input line
+        3. ``-- /clear``              — type ``/clear`` (fresh context)
+        4. ``Enter``                  — submit ``/clear``
+           *(settle pause — let the fresh prompt land before pasting)*
+        5a. ``load-buffer -b maw-<pane> -``        — load the signed mission (via stdin)
+        5b. ``paste-buffer -d -p -b maw-<pane>``   — bracketed (``-p``) paste, then drop (``-d``)
+        6. ``Enter``                  — submit (1st)
+        7. ``Enter``                  — submit (2nd; defeats paste-collapse "paste again to expand")
 
-        The only non-``send-keys`` action is a negligible inter-Enter pause, kept
-        in this impure shell and absent from the asserted call list.
+        The only non-tmux actions are the negligible settle / inter-Enter pauses,
+        kept in this impure shell and absent from the asserted call list.
         """
         unsigned = MissionEnvelope(
             issue=issue,
@@ -452,6 +465,7 @@ class TmuxDispatcher:
         signed_text = render_signed(self.signer(unsigned))
 
         target = f"{self.window}.{pane}"
+        buffer_name = f"maw-{pane}"
 
         def send(*keys: str) -> None:
             subprocess.run(["tmux", "send-keys", "-t", target, *keys], check=True)
@@ -460,7 +474,21 @@ class TmuxDispatcher:
         send("C-u")  # 2. kill the input line
         send("--", "/clear")  # 3. type /clear
         send("Enter")  # 4. submit /clear → fresh context
-        send("--", signed_text)  # 5. type the signed mission
+        self._settle()  # settle pause (NOT a tmux call) — let /clear land first
+        # 5. bracketed buffer paste of the signed mission (collapse-proof, #192):
+        #    load the body into a per-pane tmux buffer via stdin, then paste it
+        #    with -p (bracketed, so Claude Code treats it as one paste) and -d
+        #    (delete the buffer afterward — no leak across dispatches).
+        subprocess.run(
+            ["tmux", "load-buffer", "-b", buffer_name, "-"],
+            input=signed_text,
+            text=True,
+            check=True,
+        )
+        subprocess.run(
+            ["tmux", "paste-buffer", "-d", "-p", "-b", buffer_name, "-t", target],
+            check=True,
+        )
         send("Enter")  # 6. submit (1st)
         self._pause()  # inter-Enter gap (NOT a send-keys)
         send("Enter")  # 7. submit (2nd; defeats paste-collapse)
@@ -472,6 +500,18 @@ class TmuxDispatcher:
     def _mint_nonce(self) -> str:
         """Mint a random hex nonce for the envelope (impure randomness)."""
         return secrets.token_hex(16)
+
+    def _settle(self) -> None:
+        """Pause after the /clear Enter so the fresh prompt is ready before paste.
+
+        Impure shell only (#192 Part 1): never a tmux call, so it is absent from
+        the asserted command sequence; its *ordering* (after the /clear Enter,
+        before the buffer paste) is asserted via a sentinel in the tests.
+        """
+        if self.clear_settle > 0:
+            import time
+
+            time.sleep(self.clear_settle)
 
     def _pause(self) -> None:
         """Negligible inter-Enter delay; impure, never an asserted send-keys."""
