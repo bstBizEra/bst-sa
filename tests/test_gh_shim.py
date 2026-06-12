@@ -283,6 +283,13 @@ def test_install_cron_prints_exact_line_with_group_fix(tmp_path: Path) -> None:
     assert "chgrp bst-agent /opt/bst-sa/keys/.gh-token" in out
     assert "chmod 640 /opt/bst-sa/keys/.gh-token" in out
     assert "# bst-sa token-broker refresh (#185)" in out
+    # REV §6: the log must NOT land in the secrets dir. The only redirect into a
+    # keys/ path is the atomic `> .gh-token.tmp`; stderr (`2>>`) must point
+    # outside keys/, so a `.log` can never be created there (not covered by the
+    # `keys/*.gh-token` broker ignore, and captures the minting script's stderr).
+    assert "2>>/opt/bst-sa/keys" not in out, "cron stderr log must be outside the secrets dir"
+    assert ".gh-token.log" not in out, "no log file inside the secrets dir"
+    assert "2>>/tmp/bst-gh-token-refresh.log" in out
     assert not sentinel.exists(), "helper must NEVER write the crontab"
 
 

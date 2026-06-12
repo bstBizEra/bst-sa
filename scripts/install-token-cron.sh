@@ -16,7 +16,12 @@ MARKER='# bst-sa token-broker refresh (#185)'
 KEYS_DIR="${BST_KEYS_DIR:-/opt/bst-sa/keys}"
 TOKEN_FILE="$KEYS_DIR/.gh-token"
 TMP_FILE="$TOKEN_FILE.tmp"
-LOG_FILE="$TOKEN_FILE.log"
+# Log OUTSIDE the secrets dir (REV §6): a `.log` in keys/ is NOT covered by the
+# `keys/*.gh-token` broker ignore, so it would be committable, and it captures
+# the token-minting script's stderr — a #136 secret-at-rest risk. Keep stderr
+# (not 2>/dev/null) so a stale-broker outage stays diagnosable, but land it in a
+# non-secret location (overridable via BST_GH_TOKEN_LOG).
+LOG_FILE="${BST_GH_TOKEN_LOG:-/tmp/bst-gh-token-refresh.log}"
 TOKEN_SH="$KEYS_DIR/agent-token.sh"
 
 # The exact cron line. umask 027 → new file 640; atomic mv; then the group-fix.
