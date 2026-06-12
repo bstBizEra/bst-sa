@@ -65,6 +65,12 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # P3 token-shim (#185) — gh-shim + git-credential-broker + cron artifact.
+        "scripts/shim/gh",
+        "scripts/shim/broker-token",
+        "scripts/shim/git-credential-broker",
+        "scripts/install-token-cron.sh",
+        "tests/test_gh_shim.py",
         # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
         "src/bst_coffee/maw/mailbox.py",
         "tests/test_maw_mailbox.py",

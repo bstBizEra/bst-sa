@@ -1,0 +1,360 @@
+"""Subprocess tests for the #185 gh-shim token artifacts.
+
+Exercises the REAL scripts under ``scripts/shim/`` and
+``scripts/install-token-cron.sh`` as subprocesses (no live gh, no network),
+mirroring the ``test_l0_hook_wrapper.py`` isolation pattern: controlled
+PATH/env, a tmp broker file holding a **FAKE** token, and a fake ``gh`` so the
+token-resolution + fail-closed behavior can be asserted without GitHub.
+
+Every script reads the broker via ``BST_GH_TOKEN_FILE`` and (the gh shim) the
+real binary via ``BST_GH_REAL`` — both defaulting to production paths — so the
+tests override them and never touch a real token or the live broker.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SHIM_DIR = REPO_ROOT / "scripts" / "shim"
+BROKER_TOKEN = SHIM_DIR / "broker-token"
+GH_SHIM = SHIM_DIR / "gh"
+CRED_BROKER = SHIM_DIR / "git-credential-broker"
+INSTALL_CRON = REPO_ROOT / "scripts" / "install-token-cron.sh"
+
+# A FAKE token — never a real one. The shims must surface exactly this value.
+FAKE_TOKEN = "ghs_FAKETOKEN_test_value_1234567890"
+# A different, STALE token to bake into the env — proves the shim overrides it.
+STALE_TOKEN = "ghs_STALETOKEN_should_be_overridden_0000"
+
+SH = "/bin/sh" if Path("/bin/sh").exists() else "/usr/bin/sh"
+
+
+def _ensure_exec(path: Path) -> None:
+    """Make the (real) artifact executable for in-place subprocess exec.
+
+    The scripts are committed 0755; this is belt-and-suspenders so the suite
+    passes even if a checkout dropped the bit.
+    """
+    mode = path.stat().st_mode
+    path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def _token_file(tmp_path: Path, contents: str | None) -> Path:
+    """Write a broker file with ``contents``; ``None`` means do not create it."""
+    f = tmp_path / ".gh-token"
+    if contents is not None:
+        f.write_text(contents)
+    return f
+
+
+def _fake_gh(tmp_path: Path) -> Path:
+    """A fake `gh` that echoes the GH_TOKEN it sees + its args, then exits 0.
+
+    Lets a test assert which token the shim exported and that args pass through
+    verbatim, without a real gh or network.
+    """
+    p = tmp_path / "fake-gh"
+    p.write_text(
+        "#!/bin/sh\n"
+        'printf "TOKEN=%s\\n" "${GH_TOKEN:-<unset>}"\n'
+        'printf "ARGS=%s\\n" "$*"\n'
+    )
+    p.chmod(0o755)
+    return p
+
+
+@pytest.fixture(autouse=True)
+def _exec_bits() -> None:
+    for art in (BROKER_TOKEN, GH_SHIM, CRED_BROKER, INSTALL_CRON):
+        _ensure_exec(art)
+
+
+# --- broker-token: the single fail-closed resolver -------------------------
+
+
+def test_broker_token_prints_stripped_token(tmp_path: Path) -> None:
+    """Present broker (with surrounding whitespace) → prints the stripped token."""
+    f = _token_file(tmp_path, f"  {FAKE_TOKEN}\n")
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == FAKE_TOKEN  # exact, stripped, no trailing newline
+
+
+def test_broker_token_missing_file_fails_closed(tmp_path: Path) -> None:
+    """Missing broker → exit 69, nothing on stdout, message on stderr."""
+    f = _token_file(tmp_path, None)  # never created
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f)},
+    )
+    assert result.returncode == 69
+    assert result.stdout == ""
+    assert "fail-closed" in result.stderr
+
+
+def test_broker_token_empty_file_fails_closed(tmp_path: Path) -> None:
+    """Empty broker → exit 69, nothing on stdout."""
+    f = _token_file(tmp_path, "")
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f)},
+    )
+    assert result.returncode == 69
+    assert result.stdout == ""
+
+
+def test_broker_token_whitespace_only_fails_closed(tmp_path: Path) -> None:
+    """Whitespace-only broker → exit 69 (would-be-empty token never emitted)."""
+    f = _token_file(tmp_path, "   \n\t\n")
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f)},
+    )
+    assert result.returncode == 69
+    assert result.stdout == ""
+
+
+# --- gh shim: per-call refresh + absolute exec + fail-closed ---------------
+
+
+def test_gh_shim_uses_fresh_token_over_stale_env(tmp_path: Path) -> None:
+    """The fake gh receives the FRESH broker token even with a STALE GH_TOKEN env.
+
+    Proves the shim's `export GH_TOKEN` overrides the value baked into the
+    launch env — the property that removes the respawn requirement.
+    """
+    f = _token_file(tmp_path, FAKE_TOKEN)
+    fake = _fake_gh(tmp_path)
+    result = subprocess.run(
+        [str(GH_SHIM), "api", "user"],
+        capture_output=True,
+        text=True,
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_GH_REAL": str(fake),
+            "GH_TOKEN": STALE_TOKEN,  # stale baked-in value
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"TOKEN={FAKE_TOKEN}" in result.stdout
+    assert STALE_TOKEN not in result.stdout
+
+
+def test_gh_shim_passes_args_verbatim(tmp_path: Path) -> None:
+    """Args reach the real binary verbatim (including flags and spaced values)."""
+    f = _token_file(tmp_path, FAKE_TOKEN)
+    fake = _fake_gh(tmp_path)
+    result = subprocess.run(
+        [str(GH_SHIM), "pr", "create", "--title", "hello world"],
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f), "BST_GH_REAL": str(fake)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ARGS=pr create --title hello world" in result.stdout
+
+
+def test_gh_shim_missing_broker_fails_closed_without_invoking_gh(tmp_path: Path) -> None:
+    """Missing broker → shim exits 69 and the fake gh is NEVER invoked.
+
+    The fake writes a sentinel file when run; its absence proves the shim
+    fail-closed before exec, never sending an empty token downstream.
+    """
+    f = _token_file(tmp_path, None)
+    sentinel = tmp_path / "gh-was-invoked"
+    fake = tmp_path / "fake-gh"
+    fake.write_text(f"#!/bin/sh\ntouch {sentinel}\n")
+    fake.chmod(0o755)
+    result = subprocess.run(
+        [str(GH_SHIM), "api", "user"],
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f), "BST_GH_REAL": str(fake)},
+    )
+    assert result.returncode == 69
+    assert not sentinel.exists(), "real gh must not be invoked when the broker is missing"
+
+
+# --- git-credential-broker: x-access-token form, no-op store/erase ---------
+
+
+def test_cred_broker_get_prints_x_access_token(tmp_path: Path) -> None:
+    """`get` → prints username=x-access-token and password=<broker token>."""
+    f = _token_file(tmp_path, FAKE_TOKEN)
+    result = subprocess.run(
+        [str(CRED_BROKER), "get"],
+        input="protocol=https\nhost=github.com\n",
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "username=x-access-token" in result.stdout
+    assert f"password={FAKE_TOKEN}" in result.stdout
+
+
+@pytest.mark.parametrize("op", ["store", "erase"])
+def test_cred_broker_store_erase_are_noops(tmp_path: Path, op: str) -> None:
+    """`store`/`erase` → no-op, exit 0, nothing printed (broker is the truth)."""
+    f = _token_file(tmp_path, FAKE_TOKEN)
+    result = subprocess.run(
+        [str(CRED_BROKER), op],
+        input="protocol=https\nhost=github.com\n",
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f)},
+    )
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+def test_cred_broker_missing_broker_fails_closed(tmp_path: Path) -> None:
+    """`get` with a missing broker → fail-closed nonzero, no credentials emitted."""
+    f = _token_file(tmp_path, None)
+    result = subprocess.run(
+        [str(CRED_BROKER), "get"],
+        input="protocol=https\nhost=github.com\n",
+        capture_output=True,
+        text=True,
+        env={"BST_GH_TOKEN_FILE": str(f)},
+    )
+    assert result.returncode != 0
+    assert "password=" not in result.stdout
+    assert "username=" not in result.stdout
+
+
+# --- install-token-cron.sh: prints, idempotent, never writes ----------------
+
+
+def _stub_crontab(tmp_path: Path, listing: str) -> Path:
+    """A fake `crontab` on PATH. `-l` prints `listing`; any write call fails the
+    test by leaving a sentinel (the helper must NEVER write the crontab)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    sentinel = tmp_path / "crontab-was-written"
+    crontab = bin_dir / "crontab"
+    # `-l` echoes the canned listing; anything else (a write) trips the sentinel.
+    crontab.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-l" ]; then\n'
+        f"  cat <<'EOF'\n{listing}\nEOF\n"
+        "  exit 0\n"
+        "fi\n"
+        f"touch {sentinel}\n"
+        "exit 0\n"
+    )
+    crontab.chmod(0o755)
+    return bin_dir
+
+
+def test_install_cron_prints_exact_line_with_group_fix(tmp_path: Path) -> None:
+    """Not-installed → prints the exact cron line INCLUDING the chgrp+chmod
+    group-fix and the marker, and never writes the crontab."""
+    bin_dir = _stub_crontab(tmp_path, "")  # empty crontab → not installed
+    sentinel = tmp_path / "crontab-was-written"
+    result = subprocess.run(
+        [str(INSTALL_CRON)],
+        capture_output=True,
+        text=True,
+        env={"PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"},
+    )
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    # The schedule + atomic write + the operator +1 group-fix must all be present.
+    assert "*/50 * * * *" in out
+    assert "mv -f" in out
+    assert "chgrp bst-agent /opt/bst-sa/keys/.gh-token" in out
+    assert "chmod 640 /opt/bst-sa/keys/.gh-token" in out
+    assert "# bst-sa token-broker refresh (#185)" in out
+    # REV §6: the log must NOT land in the secrets dir. The only redirect into a
+    # keys/ path is the atomic `> .gh-token.tmp`; stderr (`2>>`) must point
+    # outside keys/, so a `.log` can never be created there (not covered by the
+    # `keys/*.gh-token` broker ignore, and captures the minting script's stderr).
+    assert "2>>/opt/bst-sa/keys" not in out, "cron stderr log must be outside the secrets dir"
+    assert ".gh-token.log" not in out, "no log file inside the secrets dir"
+    assert "2>>/tmp/bst-gh-token-refresh.log" in out
+    assert not sentinel.exists(), "helper must NEVER write the crontab"
+
+
+def test_install_cron_detects_idempotency_via_marker(tmp_path: Path) -> None:
+    """Marker already in the crontab → prints 'already installed', never writes."""
+    listing = "*/50 * * * * /bin/true  # bst-sa token-broker refresh (#185)"
+    bin_dir = _stub_crontab(tmp_path, listing)
+    sentinel = tmp_path / "crontab-was-written"
+    result = subprocess.run(
+        [str(INSTALL_CRON)],
+        capture_output=True,
+        text=True,
+        env={"PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "already installed" in result.stdout
+    assert not sentinel.exists(), "helper must NEVER write the crontab"
+
+
+# --- this branch's own scope guard -----------------------------------------
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs origin/main only touches the #185 token-shim surface.
+
+    Skips when origin/main is unavailable (e.g. shallow checkout); the PR-review
+    surface verifies the same property manually in that case.
+    """
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # P3 token-shim (#185) — gh-shim + git-credential-broker + cron artifact.
+        "scripts/shim/gh",
+        "scripts/shim/broker-token",
+        "scripts/shim/git-credential-broker",
+        "scripts/install-token-cron.sh",
+        "tests/test_gh_shim.py",
+        "knowledge/playbooks/fenced-pane-operations.md",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        # Cumulative one-pass scope-guard updates across the 14 active guards.
+        "tests/test_banner_extension.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
+    }
+    if not files & expected:
+        pytest.skip("not on the token-shim PR branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
