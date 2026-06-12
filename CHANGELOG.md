@@ -3,6 +3,26 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.19.0] — 2026-06-13
+
+### Added
+
+- **Expose the installed package version as `bst_coffee.__version__`** ([#188], the
+  #137 self-driving demo capstone): a single read-only module attribute on
+  `bst_coffee`, sourced at import time from installed distribution metadata via
+  `importlib.metadata.version("bst_coffee")` — exactly one source of truth (the
+  `pyproject.toml` number, surfaced, never duplicated). Callers (and a future
+  `maw --version`) read the version programmatically instead of re-parsing
+  `pyproject.toml`. A `try/except PackageNotFoundError` guard keeps
+  `import bst_coffee` from ever raising when dist metadata is absent (sentinel
+  `"0+unknown"`); the attribute is added to `__all__`. New `tests/test_version.py`
+  proves the metadata source, the export, and the `X.Y.Z` SemVer shape with a
+  regex check — no hardcoded version, so the suite never needs editing on a bump.
+  Minor bump (new backward-compatible public accessor); built hands-off by the
+  fenced team via the autonomous `drive()` loop. Note: the approved plan targeted
+  `0.18.0`, but `0.18.0` was consumed by [#192] landing first, so this lands as the
+  next minor `0.19.0` (same approved tier, current base).
+
 ## [0.18.0] — 2026-06-13
 
 ### Added
@@ -519,5 +539,6 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#175]: https://github.com/BizEraERP/bst-sa/issues/175
 [#182]: https://github.com/BizEraERP/bst-sa/issues/182
 [#185]: https://github.com/BizEraERP/bst-sa/issues/185
+[#188]: https://github.com/BizEraERP/bst-sa/issues/188
 [#189]: https://github.com/BizEraERP/bst-sa/issues/189
 [#192]: https://github.com/BizEraERP/bst-sa/issues/192
