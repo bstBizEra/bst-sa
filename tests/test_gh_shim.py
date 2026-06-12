@@ -336,6 +336,10 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-token-cron.sh",
         "tests/test_gh_shim.py",
         "knowledge/playbooks/fenced-pane-operations.md",
+        # #192 — close-the-loop batch: dispatcher hardening lives in orchestrator.py,
+        # plus the worktree-freshness drive-precondition playbook (Part 4).
+        "src/bst_coffee/maw/orchestrator.py",
+        "knowledge/playbooks/worktree-freshness.md",
         "pyproject.toml",
         "CHANGELOG.md",
         # Cumulative one-pass scope-guard updates across the 14 active guards.

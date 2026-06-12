@@ -75,6 +75,38 @@ def test_reviewer_template_is_comment_not_merge() -> None:
     assert "never merge" in lowered
 
 
+def test_architect_step_emits_marker() -> None:
+    """#192 Part 3: the architect's plan step instructs emitting the role marker.
+
+    ``build_state`` keys ``archi_plan_posted`` off ``<!-- agent: architect -->`` in
+    the agent's POSTED comment, so the step must tell the agent to emit it. The
+    marker therefore appears at least twice in the render: once in the step
+    instruction, once as the mission's own trailer (last line).
+    """
+    out = render(template_for("architect", issue=192, pr=193))
+    assert out.count("<!-- agent: architect -->") >= 2
+    # The marker is named inside the numbered Steps section, not only the trailer.
+    steps_region = out.split("Steps:", 1)[1].rsplit("<!-- agent: architect -->", 1)[0]
+    assert "<!-- agent: architect -->" in steps_region
+
+
+def test_reviewer_step_emits_marker() -> None:
+    """#192 Part 3: the reviewer's verdict step instructs emitting the role marker.
+
+    Forward-looking symmetry with the architect plan marker; the engineer
+    deliberately has NO step marker (its work is detected structurally via the PR).
+    """
+    out = render(template_for("reviewer", issue=192, pr=193))
+    assert out.count("<!-- agent: reviewer -->") >= 2
+    steps_region = out.split("Steps:", 1)[1].rsplit("<!-- agent: reviewer -->", 1)[0]
+    assert "<!-- agent: reviewer -->" in steps_region
+
+    # The engineer asymmetry (operator-confirmed): no marker in its step text —
+    # only the single mission trailer, so the count stays at exactly one.
+    eng = render(template_for("engineer", issue=192, pr=193))
+    assert eng.count("<!-- agent: engineer -->") == 1
+
+
 def test_all_templates_carry_scope_fence() -> None:
     """Every role's render contains the standard gate-behavior reminders."""
     for role in ("architect", "engineer", "reviewer"):
@@ -149,10 +181,10 @@ def test_render_with_envelope_has_verify_step() -> None:
     assert "MISSION-REJECTED" in out
     assert "STOP" in out
 
-    # #189: Step 0 must run under the GRANTED `uv run python` prefix, never the
-    # fence-denied `python3`, and must disambiguate the mission-envelope verifier
-    # from the L0 `l0/shim.py` manifest verifier.
-    assert "uv run python - <<'PY'" in out  # the exact granted run command
+    # #189/#192: Step 0 runs under the GRANTED `uv run` prefix (never the
+    # fence-denied `python3`), pinned to the canonical repo (#192 Part 2), and
+    # disambiguates the mission-envelope verifier from the L0 `l0/shim.py` one.
+    assert "uv run --project /opt/bst-sa python - <<'PY'" in out  # exact granted run command
     # No line may *invoke* python3 (a warning that names it in prose is fine).
     assert not any(line.strip().startswith("python3") for line in out.splitlines())
     assert "bst_coffee.maw.verify_mission" in out
@@ -168,6 +200,34 @@ def test_render_with_envelope_has_verify_step() -> None:
     assert body in out
     # render(spec, envelope=) defers entirely to render_signed(envelope).
     assert out == render_signed(env)
+
+
+def test_step0_invokes_canonical_project() -> None:
+    """#192 Part 2: Step 0 pins the verify to the canonical repo, not the worktree.
+
+    The invocation must be ``uv run --project /opt/bst-sa python`` — the granted
+    ``uv run`` prefix, resolving ``verify_mission`` from the operator-controlled
+    main checkout (staleness-proof + a stronger trust root than the agent's own,
+    possibly-tampered worktree). The ``_VERIFY_RECIPE`` body itself is unchanged.
+    """
+    spec = template_for("engineer", issue=192, pr=193)
+    env = MissionEnvelope(
+        issue=192,
+        agent=2,
+        steps=render(spec),
+        ts="2026-06-13T00:00:00+00:00",
+        nonce="deadbeef",
+        sig="ff" * 8,
+    )
+    out = render(spec, envelope=env)
+
+    assert "uv run --project /opt/bst-sa python - <<'PY'" in out
+    # The canonical project path is named on the invocation line specifically.
+    invocation = next(line for line in out.splitlines() if line.startswith("uv run"))
+    assert "--project /opt/bst-sa" in invocation
+    # The recipe body is untouched — still the same verify call, byte-for-byte.
+    for recipe_line in templates_mod._VERIFY_RECIPE.splitlines():
+        assert recipe_line in out
 
 
 # --- #189: prove the Step-0 recipe actually verifies, end-to-end ---------------
@@ -389,6 +449,8 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-token-cron.sh",
         "tests/test_gh_shim.py",
         "knowledge/playbooks/fenced-pane-operations.md",
+        # #192 Part 4 — worktree-freshness drive-precondition playbook.
+        "knowledge/playbooks/worktree-freshness.md",
         # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
         "src/bst_coffee/maw/mailbox.py",
         "tests/test_maw_mailbox.py",

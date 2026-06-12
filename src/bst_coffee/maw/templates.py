@@ -95,7 +95,11 @@ _ROLE_STEPS: dict[str, tuple[str, ...]] = {
         "Propose the surface to build (types, functions, signatures).",
         "List acceptance criteria and the tests that prove each one.",
         "State the version tier (major / minor / patch) per the Version Policy.",
-        "Post the plan as an issue comment, then STOP for the human +1.",
+        # #192 Part 3: the plan comment MUST end with the literal marker line so
+        # build_state's archi_plan_posted detection fires (else the loop re-plans
+        # forever). The agent emits it in its OWN posted comment, not just here.
+        "Post the plan as an issue comment whose last line is the literal marker "
+        "`<!-- agent: architect -->`, then STOP for the human +1.",
     ),
     "engineer": (
         "Fetch origin and create the feature branch from origin/main.",
@@ -110,7 +114,12 @@ _ROLE_STEPS: dict[str, tuple[str, ...]] = {
         "Check the scope guard covers every changed file.",
         "Verify the tests actually prove the criteria, not merely pass.",
         "Confirm the version tier and CHANGELOG match the change.",
-        "Post the verdict as a PR comment — never merge.",
+        # #192 Part 3 (forward-looking): the verdict comment ends with the literal
+        # marker line so a verdict is detectable the same way a plan is. The
+        # engineer deliberately has NO marker — its work is detected structurally
+        # (the PR it opens), so author-vs-marker asymmetry is intentional.
+        "Post the verdict as a PR comment whose last line is the literal marker "
+        "`<!-- agent: reviewer -->` — never merge.",
     ),
 }
 
@@ -190,13 +199,22 @@ _VERIFY_RECIPE: str = (
 # flush-left because the recipe is Python (re-indenting the heredoc body would be
 # an IndentationError). Keeps the STOP-on-``ok False`` / proceed-only-on-``ok
 # True`` rules unchanged.
+#
+# #192 Part 2: the recipe runs ``uv run --project /opt/bst-sa python`` — still the
+# GRANTED ``uv run`` prefix, but pinned to the **canonical** operator-controlled
+# main checkout rather than the agent's own worktree. Resolving ``verify_mission``
+# from ``/opt/bst-sa`` is both staleness-proof (a behind/ahead worktree can't
+# shift the verifier) and a stronger trust root (an agent can't verify a mission
+# with a locally-tampered verifier — the check runs the operator's code).
 _VERIFY_STEP: tuple[str, ...] = (
     "Step 0 — VERIFY THIS MISSION before doing anything else:",
     "  This mission is operator-signed. Reconstruct the envelope and re-check the signature",
-    "  FIRST, running the recipe below with the GRANTED `uv run python` prefix — NOT `python3`,",
-    "  which the L0 manifest denies (#189). It calls the MISSION-ENVELOPE verifier",
-    "  `bst_coffee.maw.verify_mission`, distinct from the L0 MANIFEST verifier in `l0/shim.py`",
-    "  (which checks capability manifests, not mission envelopes).",
+    "  FIRST, running the recipe below with the GRANTED `uv run` prefix — NOT `python3`,",
+    "  which the L0 manifest denies (#189). It is pinned to the canonical repo with",
+    "  `--project /opt/bst-sa` (#192): the verifier resolves from the operator-controlled main",
+    "  checkout — staleness-proof, and an agent can't verify with a locally-tampered verifier.",
+    "  It calls the MISSION-ENVELOPE verifier `bst_coffee.maw.verify_mission`, distinct from the",
+    "  L0 MANIFEST verifier in `l0/shim.py` (which checks capability manifests, not envelopes).",
     "    - issue, ts, nonce, sig: read from the MAW-SIGNED header above.",
     "    - agent: your own seat number (the pane this mission was dispatched to).",
     "    - steps: the verbatim text between the BEGIN/END markers below (byte-for-byte).",
@@ -205,7 +223,7 @@ _VERIFY_STEP: tuple[str, ...] = (
     "  (b) Replace <YOUR-SEAT> with your seat number, then run this exact recipe (flush-left — the",
     "      heredoc body is Python and must NOT be re-indented):",
     "",
-    "uv run python - <<'PY'",
+    "uv run --project /opt/bst-sa python - <<'PY'",
     *_VERIFY_RECIPE.splitlines(),
     "PY",
     "",

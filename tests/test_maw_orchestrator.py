@@ -235,12 +235,23 @@ def _keypair() -> tuple[bytes, bytes]:
     return priv, pub
 
 
-def _mission_text(calls: list[list[str]]) -> str:
-    """Recover the single dispatched mission body (the one typed ``--`` that is
-    not ``/clear``) from a list of recorded ``tmux send-keys`` argv lists."""
-    typed = [c[5] for c in calls if len(c) > 5 and c[4] == "--" and c[5] != "/clear"]
-    assert len(typed) == 1, f"expected exactly one mission body, got {typed}"
-    return typed[0]
+def _mission_text(calls: list[tuple[list[str], dict]]) -> str:
+    """Recover the single dispatched mission body from recorded ``(argv, kwargs)``.
+
+    #192 Part 1: the body is no longer typed via ``send-keys --``; it is loaded
+    into a per-pane tmux buffer with ``load-buffer -b ... -``, the text passed on
+    stdin (the ``input=`` kwarg). Recover it from that single load-buffer call —
+    which is why the recording shim must now capture kwargs, not just argv.
+    """
+    bufs = [
+        kwargs.get("input")
+        for argv, kwargs in calls
+        if argv[:2] == ["tmux", "load-buffer"]
+    ]
+    assert len(bufs) == 1, f"expected exactly one load-buffer, got {len(bufs)}"
+    body = bufs[0]
+    assert isinstance(body, str), f"load-buffer body not a str: {body!r}"
+    return body
 
 
 def _reconstruct_envelope(signed_text: str, *, agent: int) -> MissionEnvelope:
@@ -270,19 +281,21 @@ def _reconstruct_envelope(signed_text: str, *, agent: int) -> MissionEnvelope:
 
 
 def test_dispatcher_sequence_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The real dispatcher emits the ordered 7-call autonomous sequence.
+    """The real dispatcher emits the ordered autonomous sequence (#161/#166/#192).
 
-    Monkeypatch ``subprocess.run`` with a recording shim and assert the
-    ``send-keys`` argv *tails* (everything after ``-t {target}``) appear in the
-    plan's order: input-clear (Escape, C-u) → ``/clear`` + Enter → mission text →
-    Enter → Enter. The inter-Enter pause is NOT a ``send-keys`` and must not appear.
-    The mission body is now the signed wrap (#166): the 5th tail is the
-    ``render_signed`` output, with an injected signer so no key file is touched.
+    Monkeypatch ``subprocess.run`` with a recording shim that captures ``(argv,
+    kwargs)`` — kwargs matter now because the mission body rides on stdin via the
+    ``load-buffer`` ``input=`` kwarg (#192 Part 1), not a typed ``send-keys --``.
+    Assert the full tmux call sequence in the plan's order: input-clear (Escape,
+    C-u) → ``/clear`` + Enter → ``load-buffer`` + bracketed ``paste-buffer`` →
+    Enter → Enter. The settle / inter-Enter pauses are NOT tmux calls and must not
+    appear. The loaded body is the signed wrap (#166): an injected signer so no
+    key file is touched, and ``load-buffer`` stdin == ``render_signed`` output.
     """
-    calls: list[list[str]] = []
+    calls: list[tuple[list[str], dict]] = []
 
     def recording_run(argv, **kwargs):  # type: ignore[no-untyped-def]
-        calls.append(list(argv))
+        calls.append((list(argv), kwargs))
         return None
 
     monkeypatch.setattr(orchestrator_mod.subprocess, "run", recording_run)
@@ -294,28 +307,70 @@ def test_dispatcher_sequence_order(monkeypatch: pytest.MonkeyPatch) -> None:
         signed_box["env"] = signed
         return signed
 
-    TmuxDispatcher(window="brain", signer=fake_signer).dispatch(
+    TmuxDispatcher(window="brain", clear_settle=0, signer=fake_signer).dispatch(
         2, "MISSION-BODY", issue=166
     )
 
     target = "brain.2"
-    # Every call is a tmux send-keys to the same target; assert the tails in order.
-    assert [c[:4] for c in calls] == [["tmux", "send-keys", "-t", target]] * 7
-    tails = [c[4:] for c in calls]
     expected_signed = render_signed(signed_box["env"])
-    assert tails == [
-        ["Escape"],
-        ["C-u"],
-        ["--", "/clear"],
-        ["Enter"],
-        ["--", expected_signed],
-        ["Enter"],
-        ["Enter"],
+    argvs = [argv for argv, _ in calls]
+    assert argvs == [
+        ["tmux", "send-keys", "-t", target, "Escape"],
+        ["tmux", "send-keys", "-t", target, "C-u"],
+        ["tmux", "send-keys", "-t", target, "--", "/clear"],
+        ["tmux", "send-keys", "-t", target, "Enter"],
+        ["tmux", "load-buffer", "-b", "maw-2", "-"],
+        ["tmux", "paste-buffer", "-d", "-p", "-b", "maw-2", "-t", target],
+        ["tmux", "send-keys", "-t", target, "Enter"],
+        ["tmux", "send-keys", "-t", target, "Enter"],
     ]
+    # The signed mission body is LOADED via stdin (input=), not typed — and equals
+    # render_signed(env) exactly (the operator-signed bytes, verbatim).
+    load_kwargs = next(kw for argv, kw in calls if argv[:2] == ["tmux", "load-buffer"])
+    assert load_kwargs.get("input") == expected_signed
     # The dispatched signed body wraps the canonical body verbatim + the sig header.
     assert "MISSION-BODY" in expected_signed
     assert "MAW-SIGNED" in expected_signed
     assert "sig: " + "ab" * 32 in expected_signed
+
+
+def test_dispatcher_settles_between_clear_and_paste(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#192 Part 1: the settle pause fires AFTER the /clear Enter and BEFORE the
+    buffer load, so the large mission never races /clear into scrollback.
+
+    Records the settle as a sentinel in the same ordered call stream (no real
+    sleep) and asserts its index sits strictly between the /clear Enter (the first
+    Enter) and the ``load-buffer`` call.
+    """
+    calls: list[tuple[list[str], dict]] = []
+
+    def recording_run(argv, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append((list(argv), kwargs))
+        return None
+
+    monkeypatch.setattr(orchestrator_mod.subprocess, "run", recording_run)
+    # Sentinel the settle into the same stream (replaces the real time.sleep).
+    monkeypatch.setattr(
+        TmuxDispatcher, "_settle", lambda self: calls.append((["<settle>"], {}))
+    )
+
+    TmuxDispatcher(signer=lambda env: dataclasses.replace(env, sig="ab" * 32)).dispatch(
+        2, "BODY", issue=192
+    )
+
+    target = "brain.2"
+    clear_enter_idx = next(
+        i
+        for i, (argv, _) in enumerate(calls)
+        if argv == ["tmux", "send-keys", "-t", target, "Enter"]
+    )  # the FIRST Enter is the /clear submit (call 4)
+    settle_idx = next(i for i, (argv, _) in enumerate(calls) if argv == ["<settle>"])
+    load_idx = next(
+        i for i, (argv, _) in enumerate(calls) if argv[:2] == ["tmux", "load-buffer"]
+    )
+    assert clear_enter_idx < settle_idx < load_idx
 
 
 def test_dispatcher_signs_with_injected_signer(
@@ -327,11 +382,11 @@ def test_dispatcher_signs_with_injected_signer(
     Also proves the impure ts/nonce mint lives in the dispatcher (the envelope
     handed to the signer already carries them; the pure cores stay clock-free).
     """
-    calls: list[list[str]] = []
+    calls: list[tuple[list[str], dict]] = []
     monkeypatch.setattr(
         orchestrator_mod.subprocess,
         "run",
-        lambda argv, **k: calls.append(list(argv)),
+        lambda argv, **k: calls.append((list(argv), k)),
     )
 
     recorded: list[MissionEnvelope] = []
@@ -341,7 +396,7 @@ def test_dispatcher_signs_with_injected_signer(
         recorded.append(env)
         return dataclasses.replace(env, sig=sig)
 
-    TmuxDispatcher(signer=signer).dispatch(2, "BODY-TEXT", issue=166)
+    TmuxDispatcher(clear_settle=0, signer=signer).dispatch(2, "BODY-TEXT", issue=166)
 
     assert len(recorded) == 1
     env = recorded[0]
@@ -368,14 +423,14 @@ def test_signed_then_verify_roundtrip_via_dispatcher(
     carries bytes that verify against the operator key.
     """
     priv, pub = _keypair()
-    calls: list[list[str]] = []
+    calls: list[tuple[list[str], dict]] = []
     monkeypatch.setattr(
         orchestrator_mod.subprocess,
         "run",
-        lambda argv, **k: calls.append(list(argv)),
+        lambda argv, **k: calls.append((list(argv), k)),
     )
 
-    TmuxDispatcher(signer=lambda env: sign_mission(env, priv)).dispatch(
+    TmuxDispatcher(clear_settle=0, signer=lambda env: sign_mission(env, priv)).dispatch(
         2, "DO-THE-WORK", issue=166
     )
 
@@ -520,6 +575,8 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-token-cron.sh",
         "tests/test_gh_shim.py",
         "knowledge/playbooks/fenced-pane-operations.md",
+        # #192 Part 4 — worktree-freshness drive-precondition playbook.
+        "knowledge/playbooks/worktree-freshness.md",
         # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
         "src/bst_coffee/maw/mailbox.py",
         "tests/test_maw_mailbox.py",

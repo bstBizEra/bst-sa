@@ -82,6 +82,8 @@ def test_no_unrelated_modifications() -> None:
         "AGENTS.md", "tests/test_banner_extension.py", "memory.md", "tests/test_one_pane_rule.py", "CHANGELOG.md",
         "knowledge/playbooks/mission-authoring.md",
         "knowledge/playbooks/fenced-pane-operations.md",
+        # #192 Part 4 — worktree-freshness drive-precondition playbook.
+        "knowledge/playbooks/worktree-freshness.md",
         # feat/csv-writer-99: write_price_rows + cumulative guard update
         "src/bst_coffee/csv_io.py",
         "tests/test_csv_io.py",

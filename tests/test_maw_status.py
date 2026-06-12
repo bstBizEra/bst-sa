@@ -180,6 +180,8 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-token-cron.sh",
         "tests/test_gh_shim.py",
         "knowledge/playbooks/fenced-pane-operations.md",
+        # #192 Part 4 — worktree-freshness drive-precondition playbook.
+        "knowledge/playbooks/worktree-freshness.md",
         # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
         "src/bst_coffee/maw/mailbox.py",
         "tests/test_maw_mailbox.py",

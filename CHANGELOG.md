@@ -3,6 +3,38 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.18.0] — 2026-06-13
+
+### Added
+
+- **Close the autonomous self-driving loop** ([#192], the #137 capstone batch):
+  consolidates the four integration seams the self-driving demo (#188) surfaced,
+  so a single `drive(<issue>, dry_run=False)` runs hands-off plan→build→review.
+  - **Part 1 — `TmuxDispatcher` hardening (additive `clear_settle` param).** The
+    stock dispatch typed the mission racing `/clear` (it landed in scrollback) and
+    `send-keys`-pasted a multiline body (collapse-flaky submit). Formalized the
+    live-validated fix: a settle pause **after** the `/clear` Enter, then a
+    bracketed `tmux load-buffer`/`paste-buffer` (`-p` bracketed, `-d` cleanup) for
+    the body. Steps 1-4 and the trailing double-Enter are unchanged. New tests
+    assert the full tmux sequence, the settle ordering (sentinel between `/clear`
+    Enter and `load-buffer`), and `load-buffer` stdin `== render_signed(env)`.
+  - **Part 2 — verify against the canonical repo (#191).** `_VERIFY_STEP` now runs
+    `uv run --project /opt/bst-sa python …` (still the granted `uv run` prefix), so
+    `verify_mission` resolves from the operator-controlled main checkout — both
+    staleness-proof and a stronger trust root (an agent can't verify with a
+    locally-tampered verifier). The `_VERIFY_RECIPE` body is unchanged.
+  - **Part 3 — plan/verdict marker protocol.** The architect plan step now ends its
+    comment with the literal `<!-- agent: architect -->`, so `build_state`'s
+    `archi_plan_posted` detection fires (it previously re-routed plan forever); the
+    reviewer verdict step ends with `<!-- agent: reviewer -->` (forward-looking).
+    **The engineer deliberately emits NO marker** — its work is detected
+    structurally via the PR it opens; this architect/reviewer-vs-engineer
+    asymmetry is intentional (operator-confirmed).
+  - **Part 4 — worktree freshness as a drive precondition.** New playbook
+    `knowledge/playbooks/worktree-freshness.md` documenting the idempotent
+    pre-drive refresh (`git -C agents/N fetch origin` then `reset --hard
+    origin/main` for N in 1,2,3), the operational complement to Part 2.
+
 ## [0.17.2] — 2026-06-12
 
 ### Fixed
@@ -488,3 +520,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#182]: https://github.com/BizEraERP/bst-sa/issues/182
 [#185]: https://github.com/BizEraERP/bst-sa/issues/185
 [#189]: https://github.com/BizEraERP/bst-sa/issues/189
+[#192]: https://github.com/BizEraERP/bst-sa/issues/192
