@@ -1,0 +1,19 @@
+#!/bin/sh
+# broker-token — the single, testable token resolver for the #185 gh-shim.
+#
+# Reads the broker file (default /opt/bst-sa/keys/.gh-token, overridable via
+# BST_GH_TOKEN_FILE for tests) and prints the stripped token on stdout. If the
+# file is missing, empty, or whitespace-only it prints a clear message to stderr
+# and exits 69 (EX_UNAVAILABLE) with NOTHING on stdout — so a refresh failure
+# fails CLOSED (a clean 401-shaped stop) instead of emitting an empty/anonymous
+# token. Both the gh shim and the git credential helper share this guard.
+#
+# Secrets discipline (#136): never echoes the token to stderr or a log, no
+# `set -x`; the token transits stdout only into its immediate consumer.
+set -eu
+
+f="${BST_GH_TOKEN_FILE:-/opt/bst-sa/keys/.gh-token}"
+[ -s "$f" ] || { echo "broker-token: '$f' missing/empty; refusing (fail-closed)" >&2; exit 69; }
+t="$(tr -d '[:space:]' < "$f")"
+[ -n "$t" ] || { echo "broker-token: '$f' whitespace-only; refusing" >&2; exit 69; }
+printf '%s' "$t"

@@ -1,0 +1,22 @@
+#!/bin/sh
+# gh — PATH-injected shim (#185). Invoked AS `gh` (ahead of /usr/bin on the
+# fenced PATH), it refreshes GH_TOKEN from the broker file per invocation, then
+# execs the REAL gh by absolute path. This makes every gh call use the CURRENT
+# broker token regardless of the (now-irrelevant) value baked into the launch
+# env at spawn time — so an aged-out token no longer forces a respawn.
+#
+# Precedence: the child `export GH_TOKEN` wins over the inherited stale value
+# for the exec'd gh, and gh's own order is GH_TOKEN > GITHUB_TOKEN > stored creds
+# — so the fresh broker value is authoritative.
+#
+# No self-shadow: we exec the real gh by ABSOLUTE path (default /usr/bin/gh,
+# overridable via BST_GH_REAL for tests/portability) — never bare `gh`, which
+# would re-resolve to this shim.
+#
+# Fail-closed: if broker-token exits non-zero (missing/empty broker) we exit
+# with its code and NEVER exec gh with an empty token.
+set -eu
+
+T="$("$(dirname "$0")/broker-token")" || exit $?
+export GH_TOKEN="$T"
+exec "${BST_GH_REAL:-/usr/bin/gh}" "$@"

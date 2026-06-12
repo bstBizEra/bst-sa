@@ -93,6 +93,62 @@ won't have it — prefix coach root-repo git ops with `sg bst-agent -c "git …"
 - **Long missions via `send-keys -l`** (literal flag) then a separate `Enter` — avoids key-name
   interpretation; the collapsed-paste display is normal.
 
+## Token-shim adoption (#185) — OPERATOR-GATED / NOT-YET-LIVE
+
+> ⚠️ **Everything in this section is an ARTIFACT shipped by #185 — none of it is
+> live.** The PR delivers the scripts + tests + this doc only. Adoption is three
+> deliberate operator steps **after merge**. Until adopted, panes still launch on
+> the old line above and tokens still need the manual hourly re-mint + respawn.
+
+The shim kills the manual hourly re-mint: `scripts/shim/gh` reads the broker
+token **per invocation** (so a stale baked-in `GH_TOKEN` no longer forces a
+respawn), and a vily user-cron refreshes the broker every ~50 min. Neither needs
+sudo (vily owns the signing key; the shim only reads the broker).
+
+**1. New launch PATH (operator swaps in — replaces the line above).** Prepend the
+shim dir **ahead of `/usr/bin`** so `gh` resolves to the shim, keeping
+`venv_hub` first for `uv`:
+```
+PATH=/opt/bst-sa/scripts/shim:/opt/bst_Intel_VC/.venv_hub/bin:/usr/local/bin:/usr/bin:/bin
+```
+- No self-shadow: the shim execs `/usr/bin/gh` by **absolute** path
+  (`BST_GH_REAL`, default `/usr/bin/gh` — confirmed `command -v gh` on the fenced
+  host), never bare `gh`.
+- Stale-`GH_TOKEN` override: the shim `export GH_TOKEN=<fresh>` before `exec`, and
+  gh's order is `GH_TOKEN` > `GITHUB_TOKEN` > stored creds → the fresh broker
+  value wins. The launch line can keep injecting `GH_TOKEN=$TOK` as a cold-start
+  seed; the shim supersedes it on every call.
+- L0 is transparent: the PreToolUse hook matches the **command string** (`gh …`),
+  not the resolved binary — existing manifest grants are unaffected.
+
+**2. Credential helper (operator configures — version-independent `git push` fix).**
+`gh auth setup-git` ran *before* the shim existed and may have written its helper
+either bare or absolute, so we don't trust its form. Point git at the broker
+helper instead:
+```
+git config --global credential.https://github.com.helper ""
+git config --global --add credential.https://github.com.helper /opt/bst-sa/scripts/shim/git-credential-broker
+```
+The empty-string reset clears any stale gh helper so it can't race; `git push`
+then calls `git credential fill` → `git-credential-broker` → fresh broker token
+(the `x-access-token:<token>` form), regardless of gh's setup-git form.
+
+**3. Vily user-cron (operator installs — broker refresh).** Run
+`scripts/install-token-cron.sh` on the **vily** host: it PRINTS the exact cron
+line (it never writes the crontab), detects idempotency via the marker, and
+always exits 0. Install the printed line by hand. The line ends with
+`&& chgrp bst-agent /opt/bst-sa/keys/.gh-token && chmod 640 …` because `keys/` is
+`vily:vily` (NOT setgid `bst-agent`) — without that group-fix the atomic `mv`
+yields a `vily:vily` broker the bst-agent shim cannot read. Alternative one-time
+setup so new files inherit the group (the cron keeps the chgrp regardless):
+`chgrp bst-agent /opt/bst-sa/keys && chmod g+s /opt/bst-sa/keys`.
+
+**Fail-closed throughout (#136):** the shared `scripts/shim/broker-token` resolver
+exits 69 with nothing on stdout on a missing/empty/whitespace-only broker, so
+both the gh shim and the credential helper fail CLOSED (a clean 401-shaped stop)
+rather than ever sending an empty/anonymous token. The broker path stays
+gitignored; the shims never echo or log a token.
+
 ## Pilot #130 baseline (what "healthy" looks like)
 
 Zero L0 capability denies across ARCHI/ENGIN/REV on a real task; plan→build→review all

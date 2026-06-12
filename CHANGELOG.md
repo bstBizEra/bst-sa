@@ -3,6 +3,48 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.17.1] — 2026-06-12
+
+### Added
+
+- **P3 token-shim — gh-shim + git-credential-broker + cron artifact** ([#185]):
+  the token-refresh half of #137's P3 (env hardening), killing the dominant
+  per-round operational tax — the manual hourly `GH_TOKEN` re-mint + pane
+  respawn when a fenced agent's baked-in installation token ages out at the
+  ~60-min mark. **Artifacts + docs only; nothing goes live in this PR** — the
+  operator adopts the new launch PATH and installs the cron separately.
+  - **`scripts/shim/broker-token`** — the single, testable fail-closed token
+    resolver. Reads the broker file (`BST_GH_TOKEN_FILE`, default
+    `/opt/bst-sa/keys/.gh-token`); a missing / empty / whitespace-only file
+    prints a clear stderr message and exits `69` (`EX_UNAVAILABLE`) with
+    **nothing on stdout** — a refresh failure fails CLOSED (a clean 401-shaped
+    stop), never a silent downgrade to an anonymous call.
+  - **`scripts/shim/gh`** — PATH-injected shim invoked AS `gh`. Refreshes
+    `GH_TOKEN` from the broker per invocation (the child `export` overrides the
+    stale baked-in env value — no respawn needed), then `exec`s the real gh by
+    **absolute** path (`BST_GH_REAL`, default `/usr/bin/gh`) so it can never
+    self-shadow. Fail-closed via `broker-token` — never execs gh with an empty
+    token.
+  - **`scripts/shim/git-credential-broker`** — a broker-backed git credential
+    helper (the `x-access-token:<token>` form) configured **independently** of
+    whatever `gh auth setup-git` left on disk, so `git push` routes through the
+    fresh broker regardless of gh's helper form. `store`/`erase` are no-ops;
+    a missing broker fails closed (no credentials emitted).
+  - **`scripts/install-token-cron.sh`** — an operator-side helper that **prints**
+    the exact vily user-cron (every ~50 min, `umask 027` + atomic tmp+mv),
+    detects idempotency via a stable marker comment, and **never** mutates the
+    crontab (always exits 0). The printed line ends with an explicit
+    `chgrp bst-agent` + `chmod 640` group-fix because `keys/` is `vily:vily`
+    (not setgid) — without it the refreshed broker is unreadable by the
+    bst-agent shim.
+  - **`tests/test_gh_shim.py`** — subprocess tests (no live gh, no network,
+    FAKE token in a tmp file) covering token resolution, the stale-env override,
+    verbatim arg pass-through, fail-closed-before-exec, the credential-helper
+    contract, and the cron helper's exact printed line + idempotency + never-write.
+  - **Playbook** `knowledge/playbooks/fenced-pane-operations.md` documents the
+    new launch PATH, the credential-helper config, and the cron adoption — all
+    marked **OPERATOR-GATED / NOT-YET-LIVE**.
+
 ## [0.17.0] — 2026-06-12
 
 ### Added
@@ -422,3 +464,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#172]: https://github.com/BizEraERP/bst-sa/issues/172
 [#175]: https://github.com/BizEraERP/bst-sa/issues/175
 [#182]: https://github.com/BizEraERP/bst-sa/issues/182
+[#185]: https://github.com/BizEraERP/bst-sa/issues/185
