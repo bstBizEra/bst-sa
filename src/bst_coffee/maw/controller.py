@@ -67,12 +67,15 @@ def next_action(state: MawState) -> Action:
     earlier stages already resolved. Anything not caught by the table is a
     state we did not anticipate, so it fails safe to ``await_approval``.
     """
-    # Terminal stage: once merged, route a retro, then close out.
-    # A still-open issue after merge means the retro has not run yet; a closed
-    # issue means the loop is fully wound down.
+    # Terminal stage: a merged (terminal) issue is done — full stop.
+    # Retrospective (rrr) is a MANUAL coach stage, intentionally OUTSIDE this
+    # automated state machine. The #172/#175 invariant pair makes `merged` mean
+    # `not issue_open` (terminality is the issue's own closed state, never a
+    # loosely-linked PR), so the old `merged AND issue_open` route_retro guard
+    # is unsatisfiable for every reachable MawState (#177). The dead branch is
+    # removed rather than left in place so next_action stays honest about what
+    # the loop can actually do.
     if state.merged:
-        if state.issue_open:
-            return Action("route_retro", agent=_ARCHI)
         return Action("done")
 
     # Stage 1: an open issue with no plan yet -> route ARCHI to plan it.

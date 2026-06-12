@@ -3,6 +3,25 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.16.3] — 2026-06-12
+
+### Removed
+
+- `route_retro` ([#177]): Option A (accept vestigial) — the controller's terminal
+  stage `if state.merged: if state.issue_open: route_retro` is collapsed to
+  `if state.merged: return Action("done")`. The #172/#175 invariant pair makes
+  `merged ⟹ not issue_open`, so the old `merged AND issue_open` guard was
+  **unsatisfiable for every reachable `MawState`** — dead code. Retrospective
+  (rrr) is a **manual coach stage**, intentionally outside the automated state
+  machine; the controller now documents this. The now-dead `route_retro` entry
+  is also dropped from `orchestrator.ROUTING_KINDS` (a one-line scope extension
+  beyond the controller-only plan, for consistency — an allow-list entry for a
+  never-emitted action is itself vestigial). `next_action` emits exactly the four
+  routing kinds the set now lists. `_ARCHI` stays (still used by `route_plan`).
+  Covered by `test_merged_issue_routes_done` and an exhaustive
+  `test_no_reachable_state_yields_route_retro` (sweeps the full field domain —
+  384 states — asserting `route_retro` is never emitted).
+
 ## [0.16.2] — 2026-06-12
 
 ### Fixed
