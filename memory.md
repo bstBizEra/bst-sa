@@ -640,3 +640,23 @@ _(append after each merge)_
 **The pattern that matters:** P4 (observability) → ran against real state → found a real correctness bug in build_state → governed fix → P4 re-confirms. The OS's instruments surfacing the OS's defects, fixed through the OS's own loop. This is what self-improving means in practice.
 
 **Rule change → AGENTS.md:** None. Correctness fix. Remaining: P3/P5 (code enhancements), P6 (operator identities), v3 (future structural enforcement), + minor closed-issue board polish.
+
+## #175 / PR #176 — build_state: a CLOSED issue is always terminal (invariant pair w/ #172 COMPLETE) (2026-06-12)
+
+> Closes the exact residual the #172 retro flagged ("closed #158 shows route_build not done — future polish"). The #172/#175 invariant pair is now complete and verified live. v0.16.1 → 0.16.2.
+
+**Bug:** build_state derived `merged = (pr merged) AND not issue_open`. For a CLOSED issue whose reader resolved NO linked PR (#158: `closedByPullRequestsReferences=None` → `pr=None`), `merged` read False; with an approved plan and no open PR, next_action fell through Stage 3 → `route_build` on an already-closed issue. The board showed closed #158 as `route_build` instead of `done`.
+
+**Fix (one symmetric line at the seam):** `merged = not issue_open`. Terminality is the issue's own open/closed state, never a loosely-linked PR. Since #172 already forced `merged=False` for every OPEN issue (`merged ⟹ closed`), the PR-merge terms were already dead for this value — this is their clean collapse. `controller.py` / `next_action` UNTOUCHED (the pure decide-core stays pristine; the invariant lives entirely at the build_state seam). `pr` still feeds ci/rev_verdict/pr_open below.
+
+**Tests (assert at the routing layer, not the field):** `test_build_state_closed_issue_is_terminal` (CLOSED + `pr=None` → terminal, ≠ `route_build`) + `test_closed_issue_with_merged_pr_still_done` (CLOSED + merged PR → `done`). Both #172 open-issue regression tests still pass.
+
+**Verified live:** re-ran the P4 board post-merge over #158/#137/#153/#175/#176. #158 → `done` ✓ (the bug case, now terminal), #137 → ⚑ await_approval (open, human gate), #153 → route_plan → @1 (open, routed). Open issues show their true gate; closed issues all read `done` regardless of PR linkage. **The open/closed invariant pair is COMPLETE and proven on live data** — the residual from the #172 retro is closed.
+
+**The loop surfaced its own next item:** the collapse made `route_retro` (needs `merged AND issue_open`) structurally unreachable — but that already held on main via #172, so it is NOT a #176 regression. Filed as #177 (operator decides: (A) remove the vestigial branch + document retro as a manual coach stage, or (B) reintroduce a merged-but-open window for auto-retro). A duplicate (#178, filed by REV) was deduped/closed in favor of #177.
+
+**Operating notes this round:**
+- **Auth-expiry recovery is now routine, not an incident:** ENGIN's in-process token aged out mid-#176-build (401); it fail-closed and stopped. Re-mint + respawn `--continue` preserved the build. REV likewise STAGED its #176 verdict to a file (`.rev_verdict_176.md`) and held on 401 rather than fabricate — recovered cleanly on re-auth, then posted a thorough 5-axis LGTM. The hourly token-expiry is the dominant remaining friction; durable fix = token-broker auto-refresh (gh credential-helper reading the broker file + a re-mint timer — the timer is operator/sudo-gated).
+- **"Wake all up" via `--continue` has a stale-context hazard:** respawning all three with `--continue` resurrected an OLD thread in REV (a long-merged #172-rrr discussion); caught and redirected before it edited a merged entry. Lesson: a self-contained mission that states ground-truth-NOW beats relying on `--continue` for a clean resume.
+
+**Rule change → AGENTS.md:** None. Correctness polish completing the invariant pair. Remaining: #177 (route_retro decision — operator), P6/#153 (per-role identities — operator), P3/P5 (enhancements), token-broker auto-refresh (the friction fix), v3 (future structural enforcement).
