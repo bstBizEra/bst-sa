@@ -442,6 +442,10 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # feat/version-accessor-188 (#188): bst_coffee.__version__ accessor + metadata test + relock.
+        "src/bst_coffee/__init__.py",
+        "tests/test_version.py",
+        "uv.lock",
         # P3 token-shim (#185) — gh-shim + git-credential-broker + cron artifact.
         "scripts/shim/gh",
         "scripts/shim/broker-token",
