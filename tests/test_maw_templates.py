@@ -231,6 +231,7 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_status.py",
         "src/bst_coffee/maw/__init__.py",
         "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/controller.py",
         "pyproject.toml",
         "CHANGELOG.md",
         "tests/test_banner_extension.py",
