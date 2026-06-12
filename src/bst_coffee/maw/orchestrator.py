@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from bst_coffee.maw.controller import Action, MawState, next_action
+from bst_coffee.maw.mailbox import Message, format_message, parse_inbox
 from bst_coffee.maw.mission import MissionEnvelope, sign_mission
 from bst_coffee.maw.templates import render, render_signed, template_for
 
@@ -314,6 +315,50 @@ class GitHubReader:
                 if pr_raw.stdout.strip():
                     pr = json.loads(pr_raw.stdout)
         return {"issue": json.loads(issue_raw.stdout), "pr": pr}
+
+
+class GitHubMailbox:
+    """Fence-native agent↔agent channel over GitHub comments (P5, #182).
+
+    The thin impure transport for the pure :mod:`bst_coffee.maw.mailbox` core,
+    beside :class:`GitHubReader`/:class:`TmuxDispatcher` in this established seam.
+    It shells ``gh`` only and owns **no decision logic**: every decision (render,
+    extract, validate, address-filter) is delegated to the pure core, which IS
+    fully unit-tested. Impure shell — NOT unit-covered (no live ``gh`` in tests),
+    consistent with the :class:`GitHubReader` / :func:`build_state` manual-verify
+    gap.
+
+    **No authority:** like the pure core it wraps, a posted/polled message is
+    pure coordination — it never conveys an approval/merge and never bypasses a
+    human gate; the human gates live entirely in the controller/orchestrator
+    decision path, which this channel cannot reach.
+    """
+
+    def post(self, msg: Message) -> None:
+        """Post ``msg`` to its issue thread as a ``gh`` comment (formatted core body)."""
+        subprocess.run(
+            ["gh", "issue", "comment", str(msg.issue), "--body", format_message(msg)],
+            check=True,
+        )
+
+    def poll(self, issue: int, *, recipient: int) -> tuple[Message, ...]:
+        """Read ``issue``'s comments and return the inbox addressed to ``recipient``.
+
+        Reads via ``gh issue view --json comments``, joins the comment bodies, and
+        hands the raw text to the pure :func:`parse_inbox` — all extraction,
+        validation, and addressing happen there (fail-closed).
+        """
+        import json
+
+        raw = subprocess.run(
+            ["gh", "issue", "view", str(issue), "--json", "comments"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        comments = (json.loads(raw.stdout or "{}") or {}).get("comments") or []
+        text = "\n".join(str(c.get("body", "")) for c in comments)
+        return parse_inbox(text, recipient=recipient)
 
 
 # Env var naming the operator private-key PEM file the default signer reads. The

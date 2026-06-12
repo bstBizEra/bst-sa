@@ -3,6 +3,41 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.17.0] — 2026-06-12
+
+### Added
+
+- **P5 fence-native mailbox** ([#182]): structured agent↔agent routing carried
+  over GitHub comments — the last repo-kind gap of the #137 OS roadmap. tmux is
+  uid-namespaced, so the fenced `bst-agent` seats cannot drive each other's panes
+  and the `send-keys` channel crosses the agent↔operator fence silently (#130).
+  The mailbox moves messaging onto the one substrate both fenced identities can
+  already reach with their own tokens: GitHub comments.
+  - **Pure core** `bst_coffee.maw.mailbox` (no IO/clock/network): a frozen
+    `Message(sender, recipient, issue, kind, body)`; `MARKER_VERSION = "v1"`;
+    `format_message(msg) -> str` renders a canonical 3-line `MAW-MSG` HTML-comment
+    block whose payload is one line of `json.dumps(..., sort_keys=True,
+    separators=(",", ":"))` (mirrors `mission.canonical_bytes`);
+    `parse_inbox(text, *, recipient=None) -> tuple[Message, ...]` extracts every
+    well-formed message in document order, filtered by addressee. **Fail-closed:**
+    any malformed/foreign/wrong-version block is silently skipped, never raised.
+    The JSON-on-its-own-line invariant makes a body containing `-->` or a
+    `<!-- MAW-MSG v1` lookalike collision-safe.
+  - **No authority** (operator decision, unsigned v1): a mailbox message is a
+    *coordination channel only* — it NEVER conveys an approval/merge and NEVER
+    bypasses a human gate. The module docstring and a dedicated test pin this
+    invariant so no future reader mistakes it for a trust channel. Signing folds
+    in cleanly as a v2 follow-up once P6/#153 gives per-role identities.
+  - **Thin shell** `orchestrator.GitHubMailbox`: `post(msg)` via `gh issue
+    comment`, `poll(issue, *, recipient)` via `gh issue view --json comments` then
+    `parse_inbox`. Owns no logic — every decision delegates to the pure core;
+    manual-verify (no live `gh` in tests), consistent with `GitHubReader`.
+  - Exports `Message`, `format_message`, `parse_inbox`, `MARKER_VERSION`,
+    `GitHubMailbox` from `bst_coffee.maw`. Fully unit-tested
+    (`tests/test_maw_mailbox.py`: round-trip, addressing filter, malformed-ignored,
+    mixed-chatter extraction, marker-lookalike safety, frozen `Message`, purity
+    guard, documented no-authority invariant). Minor bump (additive surface).
+
 ## [0.16.3] — 2026-06-12
 
 ### Removed
@@ -386,3 +421,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#169]: https://github.com/BizEraERP/bst-sa/issues/169
 [#172]: https://github.com/BizEraERP/bst-sa/issues/172
 [#175]: https://github.com/BizEraERP/bst-sa/issues/175
+[#182]: https://github.com/BizEraERP/bst-sa/issues/182

@@ -173,6 +173,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
+        "src/bst_coffee/maw/mailbox.py",
+        "tests/test_maw_mailbox.py",
         # P4 maw status board (#169): pure status layer + read-only CLI.
         "src/bst_coffee/maw/status.py",
         "tests/test_maw_status.py",
@@ -180,6 +183,7 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/maw/orchestrator.py",
         "src/bst_coffee/maw/controller.py",
         "pyproject.toml",
+        "uv.lock",
         "CHANGELOG.md",
         # Sibling scope guards woken by the shared files above (one-pass rule).
         "tests/test_banner_extension.py",
