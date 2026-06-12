@@ -10,6 +10,12 @@ operator signature before acting (verify-then-act).
 """
 
 from bst_coffee.maw.controller import Action, MawState, next_action
+from bst_coffee.maw.mailbox import (
+    MARKER_VERSION,
+    Message,
+    format_message,
+    parse_inbox,
+)
 from bst_coffee.maw.mission import (
     MissionEnvelope,
     MissionVerdict,
@@ -20,6 +26,7 @@ from bst_coffee.maw.mission import (
 from bst_coffee.maw.orchestrator import (
     ROUTING_KINDS,
     Dispatcher,
+    GitHubMailbox,
     GitHubReader,
     Reader,
     TmuxDispatcher,
@@ -40,6 +47,10 @@ __all__ = [
     "Action",
     "MawState",
     "next_action",
+    "Message",
+    "format_message",
+    "parse_inbox",
+    "MARKER_VERSION",
     "MissionEnvelope",
     "MissionVerdict",
     "canonical_bytes",
@@ -54,6 +65,7 @@ __all__ = [
     "Reader",
     "Dispatcher",
     "GitHubReader",
+    "GitHubMailbox",
     "TmuxDispatcher",
     "build_state",
     "run_once",

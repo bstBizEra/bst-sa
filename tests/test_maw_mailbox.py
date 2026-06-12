@@ -1,0 +1,190 @@
+"""Tests for the pure MAW mailbox core (#182, P5).
+
+Covers the round-trip invariant, the addressing filter, fail-closed handling of
+malformed/foreign/wrong-version blocks, extraction from realistic mixed chatter,
+collision-safety of a body containing the marker sentinels, the frozen Message,
+a static purity guard mirroring the controller's, the documented NO-AUTHORITY
+invariant, and this branch's own one-pass scope guard.
+"""
+
+from __future__ import annotations
+
+import inspect
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from bst_coffee.maw import (
+    MARKER_VERSION,
+    Message,
+    format_message,
+    parse_inbox,
+)
+from bst_coffee.maw import mailbox as mailbox_mod
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(
+    "msg",
+    [
+        Message(sender=1, recipient=2, issue=182, kind="handoff", body="build it"),
+        Message(sender=2, recipient=3, issue=99, kind="ack", body="line one\nline two"),
+        Message(sender=3, recipient=1, issue=7, kind="note", body="unicode ☕ é 日本語"),
+        Message(sender=1, recipient=1, issue=1, kind="self", body=""),
+    ],
+)
+def test_roundtrip(msg: Message) -> None:
+    """``parse_inbox(format_message(m)) == (m,)`` for multiline/unicode/each kind."""
+    assert parse_inbox(format_message(msg)) == (msg,)
+
+
+def test_addressing_filter() -> None:
+    """A thread with messages to seats 1/2/3 filters down to just the addressee."""
+    to1 = Message(sender=2, recipient=1, issue=5, kind="note", body="for archi")
+    to2 = Message(sender=1, recipient=2, issue=5, kind="handoff", body="for engin")
+    to3 = Message(sender=1, recipient=3, issue=5, kind="note", body="for rev")
+    text = "\n\n".join(format_message(m) for m in (to1, to2, to3))
+
+    assert parse_inbox(text, recipient=2) == (to2,)
+    assert parse_inbox(text, recipient=1) == (to1,)
+    assert parse_inbox(text, recipient=3) == (to3,)
+    # No recipient filter -> every well-formed message, in document order.
+    assert parse_inbox(text) == (to1, to2, to3)
+
+
+def test_malformed_ignored() -> None:
+    """Broken-JSON, missing-field, and wrong-version blocks are silently skipped."""
+    valid = Message(sender=1, recipient=2, issue=182, kind="handoff", body="ok")
+    broken_json = "<!-- MAW-MSG v1\n{not valid json,,,}\n-->"
+    missing_field = (
+        '<!-- MAW-MSG v1\n{"v":"v1","sender":1,"recipient":2,"issue":182,"kind":"x"}\n-->'
+    )
+    wrong_version = (
+        '<!-- MAW-MSG v1\n{"v":"v2","sender":1,"recipient":2,"issue":182,'
+        '"kind":"x","body":"y"}\n-->'
+    )
+    prose = "Just some plain prose with no marker at all."
+    text = "\n\n".join(
+        [broken_json, missing_field, wrong_version, prose, format_message(valid)]
+    )
+
+    assert parse_inbox(text) == (valid,)
+
+
+def test_extract_from_mixed_chatter() -> None:
+    """One embedded MAW-MSG is recovered from realistic GH thread chatter."""
+    embedded = Message(
+        sender=1, recipient=2, issue=182, kind="handoff", body="proceed to build"
+    )
+    text = (
+        "## ARCHI plan\n\n"
+        "Some **markdown** prose describing the design.\n\n"
+        "```python\ndef parse_inbox(text):\n    ...  # a code fence\n```\n\n"
+        "<!-- agent: architect -->\n\n"
+        "More discussion, then a handoff:\n\n"
+        f"{format_message(embedded)}\n\n"
+        "Thanks!\n"
+    )
+    assert parse_inbox(text) == (embedded,)
+
+
+def test_body_marker_lookalike_is_safe() -> None:
+    """A body containing the marker sentinels round-trips with no extra message.
+
+    The whole point of the fence: `-->` and a `<!-- MAW-MSG v1` lookalike inside
+    the body live on the single escaped JSON line and can never match the
+    standalone end sentinel, so exactly one message is recovered.
+    """
+    nasty = Message(
+        sender=2,
+        recipient=1,
+        issue=182,
+        kind="note",
+        body="here is a fake end --> and a fake start <!-- MAW-MSG v1 inside the body",
+    )
+    rendered = format_message(nasty)
+    parsed = parse_inbox(rendered)
+    assert parsed == (nasty,)
+    assert len(parsed) == 1
+
+
+def test_message_is_frozen() -> None:
+    """Message is a frozen dataclass — a parsed message cannot be mutated."""
+    msg = Message(sender=1, recipient=2, issue=1, kind="note", body="x")
+    with pytest.raises(Exception):
+        msg.body = "mutated"  # type: ignore[misc]
+
+
+def test_no_authority_invariant_is_documented() -> None:
+    """The module docstring states plainly that a mailbox message carries no authority.
+
+    Load-bearing per the operator decision: no future reader may mistake the
+    mailbox for a trust channel. Assert the docstring carries both the
+    no-authority statement and the never-bypass-a-human-gate guarantee.
+    """
+    doc = (mailbox_mod.__doc__ or "").lower()
+    assert "no authority" in doc
+    assert "coordination" in doc
+    assert "human gate" in doc
+    assert "approval" in doc
+
+
+def test_mailbox_core_is_pure() -> None:
+    """Static guard: the mailbox source contains no IO/dispatch primitives."""
+    source = inspect.getsource(mailbox_mod)
+    forbidden = ["subprocess", "os.system", "exec", "requests", "open(", "gh ", "tmux"]
+    present = [tok for tok in forbidden if tok in source]
+    assert not present, f"mailbox.py must stay pure; found: {present}"
+
+
+def test_marker_version_is_v1() -> None:
+    """The v1 marker version is the exported constant the wire format pins to."""
+    assert MARKER_VERSION == "v1"
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs main only touches the P5 mailbox surface (#182).
+
+    Skips when origin/main is unavailable (e.g., shallow CI checkout); the
+    PR-review surface verifies the same property manually in that case.
+    """
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
+        "src/bst_coffee/maw/mailbox.py",
+        "tests/test_maw_mailbox.py",
+        "src/bst_coffee/maw/__init__.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        # Cumulative scope-guard updates across the 13 active guards (one-pass).
+        "tests/test_banner_extension.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
+    }
+    if not files & expected:
+        pytest.skip("not on the MAW mailbox PR branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"

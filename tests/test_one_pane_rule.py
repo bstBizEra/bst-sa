@@ -65,6 +65,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
+        "src/bst_coffee/maw/mailbox.py",
+        "tests/test_maw_mailbox.py",
         # P4 maw status board (#169) — one-pass scope-guard closure.
         "src/bst_coffee/maw/status.py",
         "tests/test_maw_status.py",
