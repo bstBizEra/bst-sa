@@ -344,6 +344,8 @@ def test_no_unrelated_modifications() -> None:
         # plus the worktree-freshness drive-precondition playbook (Part 4).
         "src/bst_coffee/maw/orchestrator.py",
         "knowledge/playbooks/worktree-freshness.md",
+        # #197 — re-export __version__ from bst_coffee.maw (subpackage __init__).
+        "src/bst_coffee/maw/__init__.py",
         "pyproject.toml",
         "CHANGELOG.md",
         # Cumulative one-pass scope-guard updates across the 14 active guards.

@@ -3,6 +3,22 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.20.0] — 2026-06-13
+
+### Added
+
+- **Re-export `__version__` from the `bst_coffee.maw` subpackage** ([#197], the
+  clean run closing the #137 self-driving demo): `from bst_coffee.maw import
+  __version__` now works, for convenience parity with `bst_coffee.__version__`
+  (#188/#194). It is a plain re-export of the parent package's attribute (`from
+  bst_coffee import __version__`) — a single source of truth, *not* a second
+  `importlib.metadata` lookup in the subpackage — and is advertised in
+  `bst_coffee.maw.__all__`. One test (`test_maw_version_reexport`) asserts the
+  value equals the parent's and that the name is in `__all__`, never hardcoding a
+  version string so it survives any bump. Additive, backward-compatible (new
+  public name → Minor). Shipped by the fenced team via the autonomous `drive()`
+  loop.
+
 ## [0.19.1] — 2026-06-13
 
 ### Fixed
@@ -572,3 +588,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#189]: https://github.com/BizEraERP/bst-sa/issues/189
 [#192]: https://github.com/BizEraERP/bst-sa/issues/192
 [#195]: https://github.com/BizEraERP/bst-sa/issues/195
+[#197]: https://github.com/BizEraERP/bst-sa/issues/197
