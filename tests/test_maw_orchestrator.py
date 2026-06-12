@@ -30,6 +30,7 @@ from bst_coffee.maw import (
     TmuxDispatcher,
     build_state,
     drive,
+    next_action,
     render_signed,
     run_once,
     sign_mission,
@@ -459,6 +460,40 @@ def test_build_state_closed_issue_merged_respected() -> None:
     }
     state = build_state(raw)
     assert state.merged is True
+
+
+def test_build_state_closed_issue_is_terminal() -> None:
+    """A CLOSED issue is terminal even when the reader resolved NO linked PR (#175).
+
+    The bug: #158's reader returned ``closedByPullRequestsReferences=None`` → ``pr=None``
+    → (pre-#175) ``merged=False``; with ``human_approved`` + ``pr_open=False`` the
+    controller fell through to Stage 3 and emitted ``route_build`` on a closed issue.
+    ``merged = not issue_open`` keys terminality on closure, not PR state, so
+    ``next_action`` reaches a terminal kind — never ``route_build``.
+    """
+    raw = {
+        "issue": {
+            "state": "CLOSED",
+            "comments": [{"body": "<!-- founder/operator approval -->"}],
+        },
+        "pr": None,
+    }
+    kind = next_action(build_state(raw)).kind
+    assert kind in {"done", "route_retro"}
+    assert kind != "route_build"
+
+
+def test_closed_issue_with_merged_pr_still_done() -> None:
+    """A CLOSED issue with a merged PR is terminal ``done`` — no regression (#175).
+
+    Mirror of the #172 closed-and-merged case, asserted at the routing layer: the
+    genuine terminal case must still wind down, not route.
+    """
+    raw = {
+        "issue": {"state": "CLOSED", "comments": []},
+        "pr": {"number": 999, "state": "MERGED"},
+    }
+    assert next_action(build_state(raw)).kind == "done"
 
 
 def test_no_unrelated_modifications() -> None:

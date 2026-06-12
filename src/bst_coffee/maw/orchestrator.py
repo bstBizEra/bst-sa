@@ -123,11 +123,13 @@ def build_state(raw: dict) -> MawState:
 
     pr_state = str(pr.get("state", "")).upper()
     pr_open = pr_state == "OPEN"
-    # An OPEN issue is never terminal: a loosely-matched merged PR (#137, #153)
-    # must NOT read as merged. `and not issue_open` is the merge-blocking
-    # invariant — pure, cheap, total — that fixes both the board mislabel and the
-    # route_retro mis-route at the seam, leaving next_action untouched (#172).
-    merged = (pr_state == "MERGED" or bool(pr.get("merged", False))) and not issue_open
+    # #172/#175 invariant pair: terminality is the issue's own open/closed state,
+    # never a loosely-linked PR. #158's reader returned no closing-PR ref → pr=None;
+    # closure, not PR state, decides. next_action: closed → done; open → never merged.
+    # (#172 already forced merged=False for every open issue, so the PR-merge terms
+    # were dead for this value; this is their symmetric collapse. `pr` stays in use
+    # below for ci/rev_verdict/pr_open.)
+    merged = not issue_open
 
     return MawState(
         issue_open=issue_open,

@@ -3,6 +3,25 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.16.2] — 2026-06-12
+
+### Fixed
+
+- `bst_coffee.maw.orchestrator.build_state` ([#175]): a **CLOSED issue is now
+  always terminal**, completing the #172/#175 invariant pair. When #158's reader
+  returned no closing-PR ref (`closedByPullRequestsReferences=None` → `pr=None`),
+  a CLOSED issue read `merged=False` and, with an approved plan and no open PR,
+  the controller fell through to Stage 3 and emitted `route_build` on an
+  already-closed issue. Terminality is the issue's own open/closed state, not PR
+  state — so the #172 guard collapses to one symmetric line at the seam:
+  `merged = not issue_open` (`next_action`: closed → `done`; open → never
+  merged). `next_action`/`controller.py` untouched; `pr` stays in use for
+  `ci`/`rev_verdict`/`pr_open`. Unit-covered by
+  `test_build_state_closed_issue_is_terminal` (CLOSED + `pr=None` → terminal, not
+  `route_build`) and `test_closed_issue_with_merged_pr_still_done`; the two #172
+  open-issue regression tests still pass. (Field `merged` now reads as "terminal";
+  a rename touches the pure core and is a deliberate separate follow-up.)
+
 ## [0.16.1] — 2026-06-12
 
 ### Fixed
@@ -347,3 +366,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#166]: https://github.com/BizEraERP/bst-sa/issues/166
 [#169]: https://github.com/BizEraERP/bst-sa/issues/169
 [#172]: https://github.com/BizEraERP/bst-sa/issues/172
+[#175]: https://github.com/BizEraERP/bst-sa/issues/175
