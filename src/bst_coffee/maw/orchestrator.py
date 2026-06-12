@@ -45,12 +45,15 @@ from bst_coffee.maw.controller import Action, MawState, next_action
 from bst_coffee.maw.mission import MissionEnvelope, sign_mission
 from bst_coffee.maw.templates import render, render_signed, template_for
 
-# The only action kinds that may reach the Dispatcher. The controller's
-# gate/terminal kinds (await_approval, await_merge, await_ci, done) are
-# deliberately ABSENT, so they have no structural path to dispatch — this set is
-# the safety primitive, not a runtime guard that could be skipped.
+# The only action kinds that may reach the Dispatcher — exactly the routing
+# kinds next_action can emit. The controller's gate/terminal kinds
+# (await_approval, await_merge, await_ci, done) are deliberately ABSENT, so they
+# have no structural path to dispatch — this set is the safety primitive, not a
+# runtime guard that could be skipped. (route_retro removed in #177: its branch
+# is unreachable under the #172/#175 invariant, so an allow-list entry for it
+# would be vestigial.)
 ROUTING_KINDS: frozenset[str] = frozenset(
-    {"route_plan", "route_build", "route_review", "route_fix", "route_retro"}
+    {"route_plan", "route_build", "route_review", "route_fix"}
 )
 
 # The human gates the loop must NEVER auto-resolve; reaching one halts drive().

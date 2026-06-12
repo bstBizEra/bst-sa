@@ -128,22 +128,13 @@ def test_approved_verdict_awaits_merge() -> None:
     assert action.agent is None
 
 
-def test_merged_routes_retro() -> None:
-    """A merged PR (issue still open) routes a retro; a closed issue is done."""
-    retro = next_action(
-        make_state(
-            archi_plan_posted=True,
-            human_approved=True,
-            pr_open=False,
-            ci="green",
-            rev_verdict="approved",
-            merged=True,
-            issue_open=True,
-        )
-    )
-    assert retro.kind == "route_retro"
+def test_merged_issue_routes_done() -> None:
+    """A merged (terminal) issue routes ``done`` — never ``route_retro`` (#177).
 
-    done = next_action(
+    Option A of #177: the retro branch is removed. Under the #172/#175 invariant
+    a merged issue is closed, so the terminal stage winds straight down to done.
+    """
+    action = next_action(
         make_state(
             archi_plan_posted=True,
             human_approved=True,
@@ -151,7 +142,40 @@ def test_merged_routes_retro() -> None:
             issue_open=False,
         )
     )
-    assert done.kind == "done"
+    assert action.kind == "done"
+    assert action.kind != "route_retro"
+
+
+def test_no_reachable_state_yields_route_retro() -> None:
+    """No ``MawState`` produces ``route_retro`` — the branch is gone (#177).
+
+    Exhaustively sweep the full field domain — a superset of every reachable
+    state, deliberately including the #172/#175-impossible merged-and-open
+    combination — and assert ``next_action`` never emits the removed retro
+    action for any of them.
+    """
+    import itertools
+
+    ci_values = ("none", "pending", "green", "red")
+    verdicts = ("none", "approved", "changes")
+    bools = (False, True)
+    for issue_open, plan, approved, pr_open, merged in itertools.product(
+        bools, bools, bools, bools, bools
+    ):
+        for ci in ci_values:
+            for rev in verdicts:
+                action = next_action(
+                    make_state(
+                        issue_open=issue_open,
+                        archi_plan_posted=plan,
+                        human_approved=approved,
+                        pr_open=pr_open,
+                        ci=ci,
+                        rev_verdict=rev,
+                        merged=merged,
+                    )
+                )
+                assert action.kind != "route_retro"
 
 
 def test_unknown_state_fails_safe_to_await() -> None:
