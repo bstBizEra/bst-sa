@@ -698,3 +698,23 @@ _(append after each merge)_
 **Roadmap state (#137):** **P1 (controller) / P2 (templates) / P4 (status board) / P5 (mailbox) DONE.** Remaining on #137: the **P3 token-refresh half** (the shim above) and the **self-driving demo** (drive a real issue end-to-end through the loop). P6/#153 (per-role identities) stays operator-gated.
 
 **Rule change → AGENTS.md:** None. Additive milestone (new pure module + thin shell), shipped clean. Remaining: **P3 token-shim** (the friction fix — next), **#153/P6** (structural per-role identities — operator-gated), **v3** (future structural mission enforcement).
+
+## #185 / PR #186 — P3 token-shim: gh-shim + git-credential-broker + cron (v0.17.1); first request-changes cycle (2026-06-12)
+
+> The friction fix the last ~6 retros kept naming: the hourly GH_TOKEN expiry that forced re-mint + respawn `--continue` and made agents fail-closed mid-task. P3's token half **kills the manual hourly re-mint+respawn**. v0.17.0 → 0.17.1 (PATCH); #185 CLOSED, merged to main `7faf0af`. Shipped start-to-finish through the fenced tmux loop.
+
+**The mechanism (per-call refresh, fail-closed, version-independent credential helper):**
+- **`scripts/shim/gh`** — a wrapper that, on every invocation, refreshes `GH_TOKEN` from the broker file and `exec`s the absolute `/usr/bin/gh`. The child `export` overrides the stale inherited env → **no respawn needed**; a token minted after the agent started is picked up on the agent's very next `gh` call.
+- **`scripts/shim/broker-token`** — the single fail-closed resolver. Missing / empty / whitespace-only broker file → **exit 69, nothing on stdout**. One resolver, one failure contract; the shim and the credential helper both source it, so there is no second place for the read to silently differ.
+- **`scripts/shim/git-credential-broker`** — emits the `x-access-token` credential form, configured **INDEPENDENTLY of `gh auth setup-git`**. `setup-git` installs an ambiguous helper-form that is version-dependent; wiring our own helper directly is the **version-independent git-push fix** — it doesn't break when gh changes its helper wiring.
+- **`scripts/install-token-cron.sh`** — **PRINTS** the vily user-cron line, never writes it. The line itself does an atomic `tmp + mv`, then the **operator-required** `chgrp bst-agent` + `chmod 640` (because `keys/` is `vily:vily`; the group hand-off is what lets the bst-agent-fenced shim read a file vily mints).
+
+**Artifacts-only ↔ operator-adoption split (the safety property):** nothing in this PR is LIVE on merge. The PR ships **scripts + docs only**; the broker refresh, the credential helper, and the cron do nothing until the operator, in a **separate post-merge step**, (1) prepends `scripts/shim` to the fenced PATH, (2) sets the git credential helper, (3) installs the cron from the printed line. The merge changes no running behavior — exactly the same artifacts-only discipline as the pure-core roadmap pieces, applied to an infra change.
+
+**First request-changes cycle of the loop — governance held:** REV (with an operator flag) caught **§6**: the cron logged `agent-token.sh` stderr to `keys/.gh-token.log` — a path **inside the secrets dir** NOT covered by the `keys/*.gh-token` ignore (#136), i.e. a token-bearing log could land in a tracked-secrets directory. REV issued **request-changes**; the operator concurred. ENGIN **relocated the log to `/tmp`** (`BST_GH_TOKEN_LOG` default — diagnosability preserved) with a **positive + negative regression test**; REV **re-reviewed → LGTM**. **The merge did not happen over an open request-changes** — the governance gate worked exactly as designed on its first real exercise in this loop.
+
+**The recursive irony (logged honestly):** the fix FOR the token-expiry friction itself **paid that friction** — ARCHI's plan for this very issue was staged on a 401 earlier in #185 (token aged out mid-planning; staged the artifact + held, per the now-routine fail-closed discipline). The papercut funded its own cure.
+
+**Roadmap state (#137):** **P1 / P2 / P4 / P5 done; P3's token half now SHIPPED (artifacts).** What's actually live still requires operator adoption — the code exists, the switch is the operator's.
+
+**Rule change → AGENTS.md:** None. Infra artifact (scripts + docs), shipped clean; first request-changes→fix→re-review cycle validated the gate. Remaining: **P3 operator-adoption** (prepend `scripts/shim` to PATH + set credential helper + install cron) **and the uv symlink** (bake canonical `uv` onto the fenced PATH — the long-standing prerequisite gap); **#137 self-driving demo** (drive a real issue end-to-end through the loop); **#153/P6** (structural per-role identities — operator-gated).
