@@ -353,6 +353,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_templates.py",
         "tests/test_one_pane_rule.py",
         "tests/test_pipeline_runner.py",
+        # fix/verify-step-uv-run-189 (#189) — Step-0 verify recipe uses `uv run python`.
+        "src/bst_coffee/maw/templates.py",
     }
     if not files & expected:
         pytest.skip("not on the token-shim PR branch (expected files not in diff)")
