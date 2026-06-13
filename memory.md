@@ -874,6 +874,25 @@ metadata:
 **Rule change → AGENTS.md:** None. Infra artifact (scripts + docs), shipped clean; first request-changes→fix→re-review cycle validated the gate. Remaining: **P3 operator-adoption** (prepend `scripts/shim` to PATH + set credential helper + install cron) **and the uv symlink** (bake canonical `uv` onto the fenced PATH — the long-standing prerequisite gap); **#137 self-driving demo** (drive a real issue end-to-end through the loop); **#153/P6** (structural per-role identities — operator-gated).
 
 ## #137 self-driving capstone — controller drives a fresh issue to `done`; 7 integration seams found+fixed (2026-06-13)
+---
+name: rrr-137-self-driving-capstone
+description: "The self-driving demo drove a fresh issue end-to-end (plan->+1->build->CI->review->merge->done); the assembled loop's first live run surfaced 7 integration seams."
+metadata:
+  node_type: memory
+  type: decision
+  title: "self-driving capstone — controller drives a fresh issue to done; 7 integration seams found+fixed"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-13"
+  version: "0.20.0"
+  source_refs:
+    - "#137"
+    - "#197"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, self-driving, capstone]
+---
 
 > **#137 CLOSED.** The self-driving demo drove a fresh issue (#197 — re-export `__version__` from `bst_coffee.maw`) end-to-end through the loop: `drive(#197)` ran **plan(auto-dispatch) → +1(human) → build(auto-dispatch) → CI → review(auto-dispatch) → merge(human) → done**, returning `('done', None)`. The controller drove **every AGENT dispatch from GitHub state**; humans touched only the two irreducible gates (+1 and merge). v0.20.0. This single rrr consolidates the whole capstone arc (#188–#199), which shipped with NO per-task rrr — governance debt, repaid here.
 
@@ -897,3 +916,184 @@ metadata:
 **Roadmap state (#137):** **CLOSED.** P1/P2/P4/P5 done; the P3 token-shim shipped + was adopted (the live run used it); the self-driving demo is now complete with the controller driving every agent dispatch and humans only at +1 and merge.
 
 **Rule change → AGENTS.md:** None in this rrr (promotions tracked separately as artifact 3). Remaining: **#199** (7th seam — consume REV's comment-marker verdict so `drive()` surfaces `await_merge`), **durable `.git` perms** (coach git via `sg bst-agent` / root-normalize), **#153/P6** (structural per-role identities — operator-gated).
+
+## #192 / PR #193 — close the autonomous self-driving loop (2026-06-13)
+---
+name: rrr-192-close-self-driving-loop
+description: "Consolidated the 4 integration seams the #137 demo surfaced so one drive() runs hands-off plan->build->review; paste-buffer over send-keys, settle after /clear."
+metadata:
+  node_type: memory
+  type: decision
+  title: "close the autonomous self-driving loop"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-13"
+  version: "0.18.0"
+  source_refs:
+    - "#192"
+    - "PR#193"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, dispatch]
+---
+
+> The #137 capstone batch: four integration seams fixed together so one `drive(<issue>, dry_run=False)` runs hands-off plan→build→review, halting only at the +1 and merge gates. v0.18.0.
+
+**Part 1 — `TmuxDispatcher` reliability (the load-bearing lesson):** the stock dispatch typed the mission *racing* `/clear` (it landed in scrollback) and `send-keys`-pasted a multiline body (collapse-flaky submit). Fix: a **settle pause after the `/clear` Enter**, then a **bracketed `tmux load-buffer`/`paste-buffer`** (`-p` so Claude Code treats it as one paste, `-d` to drop the buffer) for the body. **Lesson: paste-buffer over send-keys for a multiline body; settle after `/clear` before pasting.**
+
+**Part 2 — verify against the canonical repo:** Step-0 verify now runs `uv run --project /opt/bst-sa python …`, so `verify_mission` resolves from the operator-controlled main checkout — staleness-proof and a stronger trust root than the agent's own (possibly-behind, possibly-tampered) worktree.
+
+**Part 3 — plan/verdict marker protocol:** the architect plan step ends its comment with the literal `<!-- agent: architect -->` so `build_state.archi_plan_posted` fires (it previously re-routed plan forever); the reviewer ends with `<!-- agent: reviewer -->`. **The engineer deliberately emits no marker** — its work is detected structurally via the PR. Part 4 added the `worktree-freshness.md` pre-drive refresh playbook.
+
+## #188 / PR #194 — expose bst_coffee.__version__ from package metadata (2026-06-13)
+---
+name: rrr-188-version-accessor
+description: "Single-source bst_coffee.__version__ from installed dist metadata (importlib.metadata) — one source of truth, never re-parsing pyproject; PackageNotFoundError-guarded."
+metadata:
+  node_type: memory
+  type: decision
+  title: "expose bst_coffee.__version__ from package metadata"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-13"
+  version: "0.19.0"
+  source_refs:
+    - "#188"
+    - "PR#194"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [version]
+---
+
+> Mechanical version hygiene: `bst_coffee.__version__` reads the installed distribution metadata at import (`importlib.metadata.version`), so the version has exactly one source (the `pyproject.toml` number, surfaced — never duplicated). A `try/except PackageNotFoundError` guard keeps `import bst_coffee` from ever raising (sentinel `"0+unknown"`); `tests/test_version.py` asserts the SemVer shape with a regex, never a hardcoded string, so the suite survives any bump. The approved plan targeted `0.18.0`, but #192 consumed it first, so this landed `0.19.0`. Shipped hands-off by the fenced team via `drive()`.
+
+## #195 / PR #196 — GitHubReader gh-version-robust PR resolution (2026-06-13)
+---
+name: rrr-195-gh-version-robust-pr-resolution
+description: "Host gh 2.4.0 lacks the closedByPullRequestsReferences --json field, so GitHubReader returned pr=None and the loop stalled; fall back to gh api graphql (version-independent)."
+metadata:
+  node_type: memory
+  type: evidence
+  title: "GitHubReader gh-version-robust PR resolution"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-13"
+  version: "0.19.1"
+  source_refs:
+    - "#195"
+    - "PR#196"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, gh]
+---
+
+> The last #137 self-driving seam, and a host-limitation *finding*: the autonomous loop ran plan→+1→build but **stalled at review dispatch**. v0.19.1.
+
+**The discovered limitation:** the #172 precision fix read an issue's linked PR via `gh issue view <n> --json closedByPullRequestsReferences` — but host `gh` is **2.4.0 (2022)**, whose `gh issue view --json` doesn't offer that field. The command errored → the reader fell back to `pr=None` → `build_state` read `pr_open=False` even with an open, linked PR → `drive()` re-routed `route_build` forever. The #172 unit tests passed because `GitHubReader` is manual-verify (mocked) — **only a live end-to-end run surfaced it.**
+
+**The fix:** resolve the same `closedByPullRequestsReferences` edge over **`gh api graphql`** (CLI-version-independent), reading the `repository(owner,name)` slug from `git remote get-url origin` via a new pure `_parse_owner_repo` (SSH + HTTPS, `.git`-optional). Resolution stays fail-soft (`check=False` + a guarded `json.loads` + defensive `or {}/or []`). **Lesson: don't assume the host `gh` supports newer `--json` fields — the GraphQL API is version-stable where the CLI surface isn't; and a mocked manual-verify seam can hide a real host-compat gap until a live run.**
+
+## #205 / PR #206 — P6 identity-gated authority + REV real-approve (2026-06-14)
+---
+name: rrr-205-identity-gated-authority
+description: "build_state gates archi_plan_posted/human_approved/rev_verdict on author identity (not just the marker); REV casts real gh pr review --approve; bare-login removesuffix([bot])."
+metadata:
+  node_type: memory
+  type: decision
+  title: "P6 identity-gated authority + REV real-approve"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.22.0"
+  source_refs:
+    - "#205"
+    - "PR#206"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, identity, governance]
+---
+
+> P6 post-provisioning: enforce authority by **identity, not self-asserted marker** — closing the forged-authority surface the capstone hit 3× (forged +1 #158, forged Option-A pick #177, shared-bot attribution). v0.22.0.
+
+**The change:** with the three per-role bot identities provisioned, each `build_state` signal now requires the marker text **AND** the expected author. `archi_plan_posted` requires `_author_of(c) == bst-sa-archi`; `human_approved` requires `== BizEraERP`; `_verdict_of` skips any review not authored by the REV bot. **Fail-safe:** wrong/unknown/missing author → the signal does not count, so the loop never auto-advances on a forged marker. A new pure `_author_of` returns `""` on a missing author and **normalizes a trailing `[bot]` (`removesuffix`)**.
+
+**The login-format bug, caught at the +1 gate:** `GitHubReader` reads via `gh … --json` (GraphQL), which returns `author.login` **without** the `[bot]` suffix — so the constants are **bare** logins (`bst-sa-archi`), not `bst-sa-archi[bot]`. The operator caught this at the +1 (a `[bot]`-suffixed constant would have made the gate silently never count); normalization on both sides makes it robust to either serialization. **Part 2 — REV real-approve:** now a distinct actor from the ENGIN PR-author, REV casts a real `gh pr review --approve`/`--request-changes` (keeping the marker as the #199 fallback), firing the identity-gated explicit-state path. **Lesson: separation of powers must be structural (the actor field), not honor-system (a marker); and a GraphQL-vs-REST login-format mismatch can silently disable an identity gate.**
+
+## #208 / PR #209 — ADR-0001 memory metadata schema (2026-06-14)
+---
+name: rrr-208-adr-0001-memory-schema
+description: "The repo's first ADR: a per-entry memory front-matter schema that extends (not replaces) the existing auto-memory convention; 8-value type enum with legacy aliases."
+metadata:
+  node_type: memory
+  type: decision
+  title: "ADR-0001 memory metadata schema"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.22.1"
+  source_refs:
+    - "#208"
+    - "PR#209"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [memory, adr]
+---
+
+> Phase-1 keystone of #207 Lifecycle-Aware Memory: the repo's **first ADR**, seeding `docs/adr/` with a MADR-lite convention + a concrete front-matter schema for memory entries. v0.22.1.
+
+The schema **extends** the existing auto-memory frontmatter (`name`/`description`/`metadata:`) rather than replacing it — new lifecycle/provenance fields (`type`, `author_login`, `role`, `version`, `source_refs`, `supersedes`/`superseded_by`, …) nest under `metadata:`, so harness recall is unchanged. The 8-value `type` enum is the canonical superset with the legacy 4 values kept as **aliases** (no mass rewrite), and the doc reconciles the **bare-vs-`[bot]` `author_login`** convention with the P6 identity-gating in `orchestrator.py`. Advisory this phase (validation deferred to the consuming tooling); the Phase-2 trigger is quoted so the foundation can't drift into premature retrieval. **Lesson: extend the existing convention, don't replace it — adoption is forward-only with legacy aliases, zero migration.**
+
+## #210 / PR #211 — Option-B bounded-cost memory index (2026-06-14)
+---
+name: rrr-210-bounded-cost-memory-index
+description: "Bound the query cost of memory.md with a generated memory/INDEX.md (read index, jump to one section) instead of a physical split; retained generator + freshness drift-guard."
+metadata:
+  node_type: memory
+  type: decision
+  title: "Option-B bounded-cost memory index"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.22.2"
+  source_refs:
+    - "#210"
+    - "PR#211"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [memory, index]
+---
+
+> Phase-1 task 2 of #207: bound the *query* cost of the ~745-line `memory.md` cheaply (Option B), deferring the physical per-file split (Option A) behind a trigger. v0.22.2.
+
+`memory.md` stays byte-stable and canonical; a retained `scripts/gen-memory-index.py` (pure core + thin IO wrapper) generates `memory/INDEX.md` — a compact table (name · type · desc · source_refs · link) an agent reads first, then jumps to the one section it needs. Per section it **prefers ADR-0001 front-matter, else derives from the header**, so it indexes header-only entries today and enriches as front-matter lands. A **freshness drift-guard** (`test_index_is_fresh`) re-renders over the real `memory.md` and asserts byte-equality with the committed index, so any append that forgets to regenerate fails CI. **Lesson: bound the query cost (the actual gap) with a cheap regenerable view; don't pay the churn/risk of a physical split until a trigger says it's needed.**
+
+## #212 / PR #213 — backfill recent rrr + memory-architecture playbook (2026-06-14)
+---
+name: rrr-212-backfill-and-memory-playbook
+description: "Backfilled the newest 8 rrr sections with ADR-0001 front-matter (additive, 0 prose deletions); wrote memory-architecture.md with the regen discipline; first supersedes edge."
+metadata:
+  node_type: memory
+  type: decision
+  title: "backfill recent rrr + memory-architecture playbook"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.22.3"
+  source_refs:
+    - "#212"
+    - "PR#213"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [memory, backfill]
+---
+
+> Phase-1 tasks 3+4 of #207, closing the memory foundation. v0.22.3.
+
+Backfilled the newest 8 rrr sections (#144–#185) with ADR-0001 front-matter — **additive only**, every existing sentence byte-identical (`git diff`: inserts, zero deletions), honoring extend-only (Rule 5) as enrichment-over-unchanged-meaning. The first genuine **`supersedes` edge** is recorded (#175 supersedes #172). Task 4 added `knowledge/playbooks/memory-architecture.md` documenting the #207 decision, the 4 principles + BST-SA's strong/weak split, and **the regen discipline** — every `memory.md` append must run `uv run python scripts/gen-memory-index.py` or `test_index_is_fresh` goes red — with an add-a-new-rrr mini-recipe. **Lesson: additive enrichment is the opposite of an overwrite; the freshness test makes the regen discipline structural, not a convention to remember.**
