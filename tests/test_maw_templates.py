@@ -67,12 +67,35 @@ def test_engineer_template_has_switch_off() -> None:
     assert "never self-merge" in lowered
 
 
-def test_reviewer_template_is_comment_not_merge() -> None:
-    """The reviewer render says comment-verdict and never merge."""
+def test_reviewer_template_casts_verdict_not_merge() -> None:
+    """The reviewer render casts a real review verdict and still never merges (#205).
+
+    Pre-#205 it posted a `--comment` verdict; now REV is a distinct actor and casts
+    a real `gh pr review --approve` / `--request-changes`. The sacred-gate "never
+    merge (merge is the human gate)" is preserved — an approving review is NOT a
+    merge.
+    """
     out = render(template_for("reviewer", issue=148, pr=149))
     lowered = out.lower()
-    assert "comment" in lowered
+    assert "--approve" in lowered
+    assert "--request-changes" in lowered
     assert "never merge" in lowered
+
+
+def test_reviewer_template_emits_real_approve() -> None:
+    """#205 Part 2: the reviewer step emits real `--approve`/`--request-changes` verbs.
+
+    The verdict step (not the sacred-gate line) must name both review verbs, and the
+    marker line is KEPT in the verdict body (≥2 occurrences across the render, the
+    #199 comment-marker fallback) — proving the switch from `--comment` is real but
+    the marker discipline survives.
+    """
+    out = render(template_for("reviewer", issue=205, pr=206))
+    steps_region = out.split("Steps:", 1)[1]
+    assert "gh pr review --approve" in steps_region
+    assert "gh pr review --request-changes" in steps_region
+    # The reviewer marker stays in the verdict body (step + trailer) → ≥2 times.
+    assert out.count("<!-- agent: reviewer -->") >= 2
 
 
 def test_architect_step_emits_marker() -> None:
@@ -455,6 +478,8 @@ def test_no_unrelated_modifications() -> None:
         "knowledge/playbooks/fenced-pane-operations.md",
         # #192 Part 4 — worktree-freshness drive-precondition playbook.
         "knowledge/playbooks/worktree-freshness.md",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
         # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
         "src/bst_coffee/maw/mailbox.py",
         "tests/test_maw_mailbox.py",

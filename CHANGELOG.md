@@ -3,6 +3,51 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.22.0] — 2026-06-14
+
+### Added
+
+- **Identity-gated authority in `build_state` — author, not self-asserted marker**
+  ([#205], P6 post-provisioning). With the three per-role bot identities now
+  provisioned/activated, each authority signal requires both the marker text **AND**
+  the expected author identity, closing the forged-authority surface the capstone
+  hit 3× (forged +1 on #158, forged Option-A pick on #177, shared-bot attribution).
+  - New module constants `OPERATOR_LOGIN = "BizEraERP"` and
+    `ROLE_BOTS = {"architect": "bst-sa-archi", "reviewer": "bst-sa-rev"}` — **bare
+    logins, no `[bot]`**: `GitHubReader` reads via `gh … --json` (GraphQL), which
+    returns `author.login` **without** the suffix (verified live on #205; REST keeps
+    it, and we don't use REST here). The **engineer is intentionally absent** — its
+    work is detected structurally (the PR it opens), never by a marker.
+  - A pure, fail-safe helper `_author_of(item)` returns the author login or `""`
+    (missing/`None` author never raises) and **normalizes** a trailing `[bot]`
+    (`removesuffix`), so a future gh/version that returns the suffix still matches.
+  - `build_state` gains keyword-only `operator_login` / `role_bots` params (a `None`
+    `role_bots` sentinel → `ROLE_BOTS`; no mutable default) so tests inject and a
+    rename is one edit. Expected logins are normalized the same way before compare.
+  - Per signal: `archi_plan_posted` requires the architect marker **and**
+    `_author_of(c) == bst-sa-archi`; `human_approved` requires the approval marker
+    **and** `_author_of(c) == BizEraERP`; `_verdict_of` gains keyword-only
+    `reviewer_login` and **skips** any review not authored by the REV bot
+    (latest-contributing-wins unchanged). **Fail-safe:** wrong/unknown/missing author
+    → the signal does NOT count, so the loop never auto-advances on a forged marker.
+- **REV casts a real approval verdict** ([#205] Part 2): now a distinct actor from
+  the ENGIN PR-author, the reviewer template's verdict step switches from a
+  `--comment` workaround to a real `gh pr review --approve` (LGTM) /
+  `--request-changes`, which fires the identity-gated explicit-`state` path in
+  `_verdict_of`. The `<!-- agent: reviewer -->` marker line is **kept** in the
+  verdict body (the #199 comment-marker fallback), and the reviewer sacred gate is
+  reworded to "cast the review verdict (`--approve`/`--request-changes`) — never
+  merge (merge is the human gate)". An approving review is **not** a merge.
+
+### Fixed
+
+- **Playbook §2 key-path** ([#205] housekeeping): `knowledge/playbooks/p6-per-role-identities.md`
+  §2 staged `mint-manifest.py` commands referenced `…/keys/operator.priv.pem`; the
+  real operator key is `/opt/bst-sa/keys/operator.key.pem` (corrected in all three
+  per-role mint commands).
+
+[#205]: https://github.com/BizEraERP/bst-sa/issues/205
+
 ## [0.21.0] — 2026-06-13
 
 ### Added

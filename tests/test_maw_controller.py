@@ -317,6 +317,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_pipeline_runner.py",
         "tests/test_banner_extension.py",
         "tests/test_one_pane_rule.py",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
     }
     if not files & expected:
         pytest.skip("not on the MAW controller PR branch (expected files not in diff)")

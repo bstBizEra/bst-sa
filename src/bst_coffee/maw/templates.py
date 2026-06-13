@@ -23,8 +23,8 @@ emitted by :func:`render` in every spec's preamble, so the fence that constrains
 the agents becomes a tested invariant. Each role also carries exactly one
 **sacred-gate marker** (:data:`_SACRED_GATE`) mirroring the human gates the
 controller never auto-resolves: the architect STOPs for the +1, the engineer
-switches its seat off before merge, the reviewer posts a comment verdict and
-never merges.
+switches its seat off before merge, the reviewer casts a review verdict
+(`--approve`/`--request-changes`) and never merges.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ _ROLE_BANNER: dict[str, str] = {
 _SACRED_GATE: dict[str, str] = {
     "architect": "STOP — post the plan and await the human +1 before any code.",
     "engineer": "switch this seat OFF before the PR is merged — never self-merge.",
-    "reviewer": "post the verdict as a PR comment — never merge (merge is a human gate).",
+    "reviewer": "cast the review verdict (`gh pr review --approve` / `--request-changes`) — never merge (merge is the human gate).",
 }
 
 # Canonical per-role scope fence (role-specific, parameterized by issue) — the
@@ -114,12 +114,17 @@ _ROLE_STEPS: dict[str, tuple[str, ...]] = {
         "Check the scope guard covers every changed file.",
         "Verify the tests actually prove the criteria, not merely pass.",
         "Confirm the version tier and CHANGELOG match the change.",
-        # #192 Part 3 (forward-looking): the verdict comment ends with the literal
-        # marker line so a verdict is detectable the same way a plan is. The
-        # engineer deliberately has NO marker — its work is detected structurally
+        # #205 Part 2: REV is now a DISTINCT actor from the ENGIN PR-author, so
+        # GitHub permits its real review verdict (it blocks only *self*-approval).
+        # Cast it for real — `--approve` on pass, `--request-changes` on fail —
+        # which fires the identity-gated explicit-`state` path in `_verdict_of`.
+        # #192 Part 3: KEEP the literal marker line in the verdict body so a verdict
+        # stays detectable the same way a plan is (the #199 comment-marker fallback);
+        # the engineer deliberately has NO marker — its work is detected structurally
         # (the PR it opens), so author-vs-marker asymmetry is intentional.
-        "Post the verdict as a PR comment whose last line is the literal marker "
-        "`<!-- agent: reviewer -->` — never merge.",
+        "Cast the verdict as a real review — on pass `gh pr review --approve` "
+        "with an LGTM body, on fail `gh pr review --request-changes` — whose body's "
+        "last line is the literal marker `<!-- agent: reviewer -->`. Never merge.",
     ),
 }
 

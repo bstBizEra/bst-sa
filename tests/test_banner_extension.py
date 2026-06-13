@@ -117,6 +117,9 @@ def test_no_unrelated_modifications() -> None:
         ".claude/ARCHITECT.md", ".claude/ENGINEER.md", ".claude/REVIEWER.md",
         # feat/bst-coffee-version-flag (#130): top-level --version action
         "tests/test_cli.py",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
+        "tests/test_maw_status.py",
     }
     if not files & expected:
         pytest.skip("not on the banner-ext branch (expected files not in diff)")

@@ -22,6 +22,23 @@ from bst_coffee.maw import IssueStatus, render_board, summarize
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
+def _author_for(body: str) -> str:
+    """The expected author login for a marker body (#205 identity-gating).
+
+    The reader's real output always carries `author.login`, and `build_state` now
+    requires the marker to be authored by the expected identity. Infer it from the
+    marker so these fixtures mirror production (an archi-authored plan, an
+    operator-authored +1, a REV-authored verdict) and the signals still count.
+    """
+    if "<!-- agent: architect -->" in body:
+        return "bst-sa-archi"
+    if "<!-- founder/operator approval -->" in body:
+        return "BizEraERP"
+    if "<!-- agent: reviewer -->" in body:
+        return "bst-sa-rev"
+    return "someone"
+
+
 def _raw(*, comments: list[str], number: int, title: str, state: str = "OPEN",
          pr: dict | None = None) -> dict:
     """Build a combined issue+PR ``gh`` JSON dict shaped like the reader's output."""
@@ -30,7 +47,9 @@ def _raw(*, comments: list[str], number: int, title: str, state: str = "OPEN",
             "number": number,
             "title": title,
             "state": state,
-            "comments": [{"body": b} for b in comments],
+            "comments": [
+                {"body": b, "author": {"login": _author_for(b)}} for b in comments
+            ],
         },
         "pr": pr,
     }
@@ -186,6 +205,8 @@ def test_no_unrelated_modifications() -> None:
         "knowledge/playbooks/fenced-pane-operations.md",
         # #192 Part 4 — worktree-freshness drive-precondition playbook.
         "knowledge/playbooks/worktree-freshness.md",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
         # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
         "src/bst_coffee/maw/mailbox.py",
         "tests/test_maw_mailbox.py",

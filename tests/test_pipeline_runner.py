@@ -268,6 +268,8 @@ def test_no_unrelated_modifications() -> None:
         # feat/row-error-tolerance-m7 (#110): csv_io errors collector
         "src/bst_coffee/csv_io.py",
         "tests/test_csv_io.py",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
     }
     if not files & expected:
         pytest.skip("not on the feat/pipeline-runner-m4 PR branch (expected files not in diff)")

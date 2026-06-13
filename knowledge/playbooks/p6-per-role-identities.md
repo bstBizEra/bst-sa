@@ -98,7 +98,7 @@ agents mid-flight). `mint-manifest.py` takes repeatable `--capability bash_exec=
 ```bash
 # ARCHI — keys/manifest-agent1.json  (NO push, NO review, NO pr create)
 uv run python /opt/bst-sa/scripts/mint-manifest.py \
-  --key-in   /opt/bst-sa/keys/operator.priv.pem \
+  --key-in   /opt/bst-sa/keys/operator.key.pem \
   --pubkey-out /opt/bst-sa/keys/operator.pub.pem \
   --capability bash_exec='git fetch'   --capability bash_exec='git checkout' \
   --capability bash_exec='git switch'  --capability bash_exec='git status' \
@@ -116,7 +116,7 @@ uv run python /opt/bst-sa/scripts/mint-manifest.py \
 
 # ENGIN — keys/manifest-agent2.json  (ARCHI's set + git push + gh pr create + file_write)
 uv run python /opt/bst-sa/scripts/mint-manifest.py \
-  --key-in   /opt/bst-sa/keys/operator.priv.pem \
+  --key-in   /opt/bst-sa/keys/operator.key.pem \
   --pubkey-out /opt/bst-sa/keys/operator.pub.pem \
   --capability bash_exec='git fetch'   --capability bash_exec='git checkout' \
   --capability bash_exec='git switch'  --capability bash_exec='git status' \
@@ -138,7 +138,7 @@ uv run python /opt/bst-sa/scripts/mint-manifest.py \
 
 # REV — keys/manifest-agent3.json  (read + gh pr review/approve; NO push, NO pr create)
 uv run python /opt/bst-sa/scripts/mint-manifest.py \
-  --key-in   /opt/bst-sa/keys/operator.priv.pem \
+  --key-in   /opt/bst-sa/keys/operator.key.pem \
   --pubkey-out /opt/bst-sa/keys/operator.pub.pem \
   --capability bash_exec='git fetch'   --capability bash_exec='git checkout' \
   --capability bash_exec='git switch'  --capability bash_exec='git status' \

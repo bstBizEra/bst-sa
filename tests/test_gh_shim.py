@@ -365,6 +365,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_pipeline_runner.py",
         # fix/verify-step-uv-run-189 (#189) — Step-0 verify recipe uses `uv run python`.
         "src/bst_coffee/maw/templates.py",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
     }
     if not files & expected:
         pytest.skip("not on the token-shim PR branch (expected files not in diff)")
