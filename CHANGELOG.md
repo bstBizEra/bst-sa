@@ -3,6 +3,30 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.22.4] — 2026-06-14
+
+### Added
+
+- **Wrote the 7 missing recent rrr sections + backfilled the #137 capstone** ([#214],
+  closing the rrr-discipline gap surfaced during #212). Seven recent milestones had
+  shipped without rrr sections in `memory.md`, so `memory/INDEX.md` couldn't surface
+  them. Added them **natively** with ADR-0001 bare-`---` front-matter — appended below
+  the #137 capstone in merge order (#192 → #188 → #195 → #205 → #208 → #210 → #212),
+  each with prose distilled from the actual PR/issue thread (substantive for
+  #192/#195/#205, brief for #188, medium for the rest), exact `version` read from the
+  CHANGELOG, and `supersedes`/`superseded_by: null` (these are new milestone entries,
+  not replacements). `#195` is typed `evidence` (a discovered host-`gh` limitation);
+  the rest `decision`.
+  - **Backfilled the existing #137 capstone** section with ADR-0001 front-matter too
+    (additive — bare `---` block as the first non-blank line under its header, prose
+    byte-untouched), giving **contiguous front-matter coverage from #144 through #212**.
+  - `git diff` on `memory.md` is **200 insertions, 0 deletions** to existing prose
+    (7 appends + 1 insert-above-prose). `memory/INDEX.md` regenerated; all 8 affected
+    rows (7 new + #137) now show real `type`/`description`/`source_refs` instead of
+    header-derived `—`. Docs + index regen only — no runtime/DB/vector. Still Phase 1.
+
+[#214]: https://github.com/BizEraERP/bst-sa/issues/214
+
 ## [0.22.3] — 2026-06-14
 
 ### Added
