@@ -3,6 +3,50 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.21.0] — 2026-06-13
+
+### Added
+
+- **`_verdict_of` consumes a REV `COMMENTED` marker+token verdict, surfacing
+  `await_merge`** ([#199], the 7th and final #137 self-driving seam): the loop now
+  runs plan→+1→build→CI→review-dispatch autonomously (via the #195/#196 gh-graphql
+  PR-detection), and REV autonomously verifies + reviews + LGTMs — but `drive()`
+  could not surface the `await_merge` halt from that verdict. Root cause:
+  `orchestrator._verdict_of` derived `rev_verdict` **only** from a PR review's
+  `state` (`APPROVED`/`CHANGES_REQUESTED`), yet REV must **not**
+  `gh pr review --approve` (structural approval/merge is the operator gate — the
+  constitution), so it posts a `COMMENTED` review whose body carries
+  `<!-- agent: reviewer -->` + an `LGTM`/`REQUEST-CHANGES` token. That read as
+  `none`, re-routing `route_review` forever instead of reaching `await_merge`.
+  A new **pure** helper `_comment_verdict(body)` now maps such a body to
+  `approved`/`changes`: the literal reviewer marker is **required** (fail-safe),
+  the verdict token must appear as a **leading** line token (anchored after
+  optional markdown emphasis/quote chars, whole-word, case-insensitive), and
+  **both tokens present or neither → `none`** (an ambiguous review or a soft prose
+  mention like "this isn't an LGTM yet" never auto-approves). `_verdict_of` now
+  consults the body only for non-decisive states, so an explicit `APPROVED`/
+  `CHANGES_REQUESTED` state still wins (no regression) and latest-contributing-wins
+  is preserved. Mirrors how `archi_plan_posted` consumes the architect marker.
+  - **The marker SURFACES the `await_merge` halt — it does NOT authorize merge.**
+    It is used purely as a *label* (grep-provenance, per AGENTS.md "Labels, not
+    authorization"), never as gating authority over self-asserted text. A forged
+    `<!-- agent: reviewer --> LGTM` can at most make `drive()` **halt** at
+    `await_merge`, where the operator still merges by hand — the irreducible human
+    gate. Identity-gating the verdict on the reviewer's own identity is the forward
+    hardening once P6 lands per-role identities (out of scope here). No
+    `GitHubReader`, `controller.py`, or `next_action` change — the controller
+    already gates `await_merge` on `rev_verdict == "approved"`.
+  - 10 pure-data tests (AC1–AC10): COMMENTED+marker+`LGTM`→approved;
+    COMMENTED+marker+`REQUEST-CHANGES`→changes; `APPROVED`/`CHANGES_REQUESTED`
+    states unchanged; markerless `LGTM`→none; marker+soft-mention→none;
+    marker+both-tokens→none; latest-wins (both orders); state-precedence-over-body;
+    and end-to-end `build_state`→`rev_verdict=="approved"`→`next_action`==`await_merge`.
+  - Minor bump (new observable `build_state` behavior + a new `drive()` transition
+    to `await_merge`; existing state handling untouched). **Provenance note:** the
+    build mission for #199 arrived **unsigned** (no `MAW-SIGNED` envelope / Step 0);
+    the work proceeded on the verified operator `+1` (OWNER `BizEraERP`) on the
+    issue, not the unsigned dispatch — flagged here as #195 was.
+
 ## [0.20.0] — 2026-06-13
 
 ### Added
@@ -589,3 +633,4 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 [#192]: https://github.com/BizEraERP/bst-sa/issues/192
 [#195]: https://github.com/BizEraERP/bst-sa/issues/195
 [#197]: https://github.com/BizEraERP/bst-sa/issues/197
+[#199]: https://github.com/BizEraERP/bst-sa/issues/199
