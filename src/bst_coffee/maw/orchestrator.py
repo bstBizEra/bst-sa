@@ -38,6 +38,7 @@ import os
 import re
 import secrets
 import subprocess
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Protocol
@@ -68,6 +69,37 @@ _ROLE_OF: dict[int, str] = {1: "architect", 2: "engineer", 3: "reviewer"}
 
 # Default kill-switch sentinel; presence halts drive() at the next iteration top.
 HALT_PATH = Path(".maw/HALT")
+
+# P6 (#205) — identity-gated authority. Each authority signal now requires the
+# expected *author identity*, not merely the self-asserted marker text, closing
+# the forged-authority surface the capstone hit 3× (forged +1, forged pick,
+# shared-bot attribution). These are the default expected logins; build_state
+# takes them as keyword-only params so tests inject and a future rename is one
+# edit. The operator GitHub login whose comment alone counts as the human +1:
+OPERATOR_LOGIN = "BizEraERP"
+# Per-role bot logins whose authorship validates each role's authority signal.
+# BARE logins, NO `[bot]` suffix: GitHubReader reads via `gh … --json` (GraphQL),
+# which returns `author.login` WITHOUT the suffix (REST `gh api` keeps it; we
+# don't use REST here) — verified live on #205. _author_of normalizes both forms
+# anyway, so a future gh/version that returns the suffix still matches. Engineer
+# is intentionally ABSENT: its work is detected structurally (the PR it opens),
+# never by a marker, so it has no authority signal to gate.
+ROLE_BOTS: dict[str, str] = {
+    "architect": "bst-sa-archi",
+    "reviewer": "bst-sa-rev",
+}
+
+
+def _author_of(item: dict) -> str:
+    """The normalized login of a comment/review's author; ``''`` if absent.
+
+    Fail-safe (never raises): a missing/``None`` ``author`` or ``login`` yields
+    ``""``, which equals no expected login → the signal does NOT count. The login
+    is normalized by stripping a trailing ``[bot]`` so it matches whether the API
+    returned the suffix (REST) or not (GraphQL ``--json``, which GitHubReader uses).
+    """
+    login = str(((item.get("author") or {}).get("login")) or "")
+    return login.removesuffix("[bot]")
 
 
 class Reader(Protocol):
@@ -101,30 +133,61 @@ def role_of(agent: int | None) -> str:
         raise ValueError(f"no role for seat {agent!r}") from exc
 
 
-def build_state(raw: dict) -> MawState:
+def build_state(
+    raw: dict,
+    *,
+    operator_login: str = OPERATOR_LOGIN,
+    role_bots: Mapping[str, str] | None = None,
+) -> MawState:
     """Map raw ``gh`` JSON (:class:`Reader` output) into a P1 :class:`MawState`.
 
     The expected ``raw`` shape is the combined issue+PR view::
 
         {
-          "issue": {"state": "OPEN"|"CLOSED", "comments": [{"body": str}, ...]},
+          "issue": {"state": "OPEN"|"CLOSED",
+                    "comments": [{"body": str, "author": {"login": str}}, ...]},
           "pr": None | {"number": int, "state": "OPEN"|"MERGED"|"CLOSED",
                         "statusCheckRollup": [{"conclusion"|"state": str}, ...],
-                        "reviews": [{"state": "APPROVED"|"CHANGES_REQUESTED"|...}, ...]},
+                        "reviews": [{"state": ..., "author": {"login": str}}, ...]},
         }
 
-    *Manual-verify gap (v1):* this JSON->state mapping lives in the impure shell
-    and is **not** unit-covered (no live ``gh`` in tests) — acceptable for a
-    supervised, dry-run-default driver, flagged honestly per the plan.
+    **P6 identity-gating (#205):** each authority signal now requires both the
+    marker text AND the expected author identity — a forged marker by any other
+    actor no longer counts (fail-safe: wrong/unknown/missing author → the signal
+    does NOT count). ``operator_login`` / ``role_bots`` are keyword-only with the
+    module defaults (:data:`OPERATOR_LOGIN` / :data:`ROLE_BOTS`); a ``None``
+    ``role_bots`` sentinel resolves to :data:`ROLE_BOTS` (no mutable default).
+    Tests inject custom logins to prove the gating follows them. Expected logins
+    are normalized (trailing ``[bot]`` stripped) before compare, matching
+    :func:`_author_of`, so either serialization works.
+
+    *Manual-verify gap (v1):* the live ``gh`` IO around this mapping is **not**
+    unit-covered (no live ``gh`` in tests) — acceptable for a supervised,
+    dry-run-default driver, flagged honestly per the plan. The pure mapping
+    itself (including the new identity gating) IS unit-covered.
     """
+    role_bots = role_bots if role_bots is not None else ROLE_BOTS
+    architect_login = role_bots["architect"].removesuffix("[bot]")
+    reviewer_login = role_bots["reviewer"].removesuffix("[bot]")
+    operator_login = operator_login.removesuffix("[bot]")
+
     issue = raw.get("issue") or {}
     pr = raw.get("pr") or {}
     comments = issue.get("comments") or []
-    bodies = [str(c.get("body", "")) for c in comments]
 
     issue_open = str(issue.get("state", "")).upper() == "OPEN"
-    archi_plan_posted = any("<!-- agent: architect -->" in b for b in bodies)
-    human_approved = any("<!-- founder/operator approval -->" in b for b in bodies)
+    # Text AND identity (#205): the marker must be present AND the comment must be
+    # authored by the expected role/operator. Fail-safe — any other author → False.
+    archi_plan_posted = any(
+        "<!-- agent: architect -->" in str(c.get("body", ""))
+        and _author_of(c) == architect_login
+        for c in comments
+    )
+    human_approved = any(
+        "<!-- founder/operator approval -->" in str(c.get("body", ""))
+        and _author_of(c) == operator_login
+        for c in comments
+    )
 
     pr_state = str(pr.get("state", "")).upper()
     pr_open = pr_state == "OPEN"
@@ -142,7 +205,7 @@ def build_state(raw: dict) -> MawState:
         human_approved=human_approved,
         pr_open=pr_open,
         ci=_ci_of(pr),
-        rev_verdict=_verdict_of(pr),
+        rev_verdict=_verdict_of(pr, reviewer_login=reviewer_login),
         merged=merged,
     )
 
@@ -202,22 +265,32 @@ def _comment_verdict(body: str) -> str | None:
     return None
 
 
-def _verdict_of(pr: dict) -> str:
+def _verdict_of(pr: dict, *, reviewer_login: str = ROLE_BOTS["reviewer"]) -> str:
     """Reduce a PR's ``reviews`` to one of none/approved/changes (latest wins).
+
+    **P6 identity-gating (#205):** only reviews authored by ``reviewer_login`` (the
+    REV bot) carry authority — any other author is skipped, so a forged/wrong-actor
+    review never contributes a verdict (fail-safe). ``reviewer_login`` is normalized
+    (trailing ``[bot]`` stripped) and compared against the normalized
+    :func:`_author_of`, so either serialization matches. With REV now a *distinct*
+    actor from the ENGIN PR-author (#205 Part 2), its real ``--approve`` /
+    ``--request-changes`` review fires the explicit-``state`` path below.
 
     A review's explicit *decisive* ``state`` (``APPROVED``/``CHANGES_REQUESTED``)
     is authoritative and wins over its body. Otherwise (``COMMENTED``/``PENDING``/…)
     the body is consulted via :func:`_comment_verdict`, so a REV ``COMMENTED`` review
     carrying the reviewer marker + a leading ``LGTM``/``REQUEST-CHANGES`` token
-    contributes a verdict — letting ``drive()`` surface ``await_merge`` while REV
-    keeps its no-``--approve`` rule intact (#199). A non-contributing review
-    (``None``) is skipped, so marker-less or token-less reviews change nothing (no
-    regression vs the prior state-only behavior). Across reviews, the latest
-    *contributing* one wins.
+    contributes a verdict — the #199 comment-marker fallback, kept intact. A
+    non-contributing review (``None``) is skipped, so marker-less or token-less
+    reviews change nothing (no regression vs the prior state-only behavior). Across
+    the REV-authored reviews, the latest *contributing* one wins.
     """
+    reviewer_login = reviewer_login.removesuffix("[bot]")
     reviews = pr.get("reviews") or []
     verdict = "none"
     for review in reviews:
+        if _author_of(review) != reviewer_login:
+            continue  # fail-safe: only the REV bot's reviews carry authority (#205)
         state = str(review.get("state", "")).upper()
         if state == "APPROVED":
             contribution: str | None = "approved"  # explicit state wins over body

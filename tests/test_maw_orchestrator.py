@@ -718,9 +718,13 @@ def test_closed_issue_with_merged_pr_still_done() -> None:
 _REV_MARKER = "<!-- agent: reviewer -->"
 
 
-def _commented(body: str) -> dict:
-    """A COMMENTED review (REV's no-`--approve` form) with the given body."""
-    return {"state": "COMMENTED", "body": body}
+def _commented(body: str, *, author: str = "bst-sa-rev") -> dict:
+    """A COMMENTED review (REV's comment-marker form) with the given body.
+
+    Carries the REV bot author by default so identity-gating (#205) counts it; an
+    explicit ``author`` overrides it to exercise the wrong-actor fail-safe.
+    """
+    return {"state": "COMMENTED", "body": body, "author": {"login": author}}
 
 
 def test_verdict_commented_marker_lgtm_approved() -> None:
@@ -737,13 +741,17 @@ def test_verdict_commented_marker_request_changes() -> None:
 
 def test_verdict_approved_state_unchanged() -> None:
     """AC3: an explicit APPROVED state (no body) → approved (no regression)."""
-    pr = {"reviews": [{"state": "APPROVED", "body": ""}]}
+    pr = {"reviews": [{"state": "APPROVED", "body": "", "author": {"login": "bst-sa-rev"}}]}
     assert orchestrator_mod._verdict_of(pr) == "approved"
 
 
 def test_verdict_changes_state_unchanged() -> None:
     """AC4: an explicit CHANGES_REQUESTED state → changes (no regression)."""
-    pr = {"reviews": [{"state": "CHANGES_REQUESTED", "body": ""}]}
+    pr = {
+        "reviews": [
+            {"state": "CHANGES_REQUESTED", "body": "", "author": {"login": "bst-sa-rev"}}
+        ]
+    }
     assert orchestrator_mod._verdict_of(pr) == "changes"
 
 
@@ -783,7 +791,15 @@ def test_verdict_state_precedence_over_body() -> None:
 
     A real decisive state is never reinterpreted from the body.
     """
-    pr = {"reviews": [{"state": "APPROVED", "body": f"REQUEST-CHANGES\n\n{_REV_MARKER}"}]}
+    pr = {
+        "reviews": [
+            {
+                "state": "APPROVED",
+                "body": f"REQUEST-CHANGES\n\n{_REV_MARKER}",
+                "author": {"login": "bst-sa-rev"},
+            }
+        ]
+    }
     assert orchestrator_mod._verdict_of(pr) == "approved"
 
 
@@ -798,8 +814,14 @@ def test_build_state_commented_lgtm_reaches_await_merge() -> None:
         "issue": {
             "state": "OPEN",
             "comments": [
-                {"body": "ARCHI plan ...\n<!-- agent: architect -->"},
-                {"body": "Operator +1.\n<!-- founder/operator approval -->"},
+                {
+                    "body": "ARCHI plan ...\n<!-- agent: architect -->",
+                    "author": {"login": "bst-sa-archi"},
+                },
+                {
+                    "body": "Operator +1.\n<!-- founder/operator approval -->",
+                    "author": {"login": "BizEraERP"},
+                },
             ],
         },
         "pr": {
@@ -812,6 +834,131 @@ def test_build_state_commented_lgtm_reaches_await_merge() -> None:
     state = build_state(raw)
     assert state.rev_verdict == "approved"
     assert next_action(state).kind == "await_merge"
+
+
+# --- #205: identity-gated authority — author must match the expected identity ---
+#
+# Each authority signal now requires both the marker text AND the expected author
+# identity (operator for +1, archi bot for the plan, rev bot for the verdict).
+# Per the operator +1: GitHubReader reads via `gh … --json` (GraphQL), which
+# returns `author.login` WITHOUT `[bot]`, so the constants are BARE logins; but
+# `_author_of` normalizes a trailing `[bot]` so BOTH serializations match. A
+# wrong/unknown/missing author fails safe — the signal does NOT count.
+
+_ARCHI_MARKER = "<!-- agent: architect -->"
+_APPROVAL_MARKER = "<!-- founder/operator approval -->"
+
+
+def _comment(body: str, *, author: str | None = "bst-sa-rev") -> dict:
+    """An issue comment with the given body + author login (``None`` → no author key)."""
+    if author is None:
+        return {"body": body}
+    return {"body": body, "author": {"login": author}}
+
+
+def _issue_with_comments(*comments: dict) -> dict:
+    """A minimal OPEN-issue raw dict carrying the given comments, pr=None."""
+    return {"issue": {"state": "OPEN", "comments": list(comments)}, "pr": None}
+
+
+def test_author_of_normalizes_bot_suffix() -> None:
+    """``_author_of`` strips a trailing ``[bot]`` and fails safe on a missing author."""
+    assert orchestrator_mod._author_of({"author": {"login": "bst-sa-archi"}}) == "bst-sa-archi"
+    assert orchestrator_mod._author_of({"author": {"login": "bst-sa-archi[bot]"}}) == "bst-sa-archi"
+    assert orchestrator_mod._author_of({}) == ""
+    assert orchestrator_mod._author_of({"author": None}) == ""
+    assert orchestrator_mod._author_of({"author": {}}) == ""
+
+
+def test_archi_plan_counts_from_archi_bot_both_forms() -> None:
+    """The plan marker counts from the archi bot in BOTH ``[bot]``-less and -suffixed forms."""
+    for login in ("bst-sa-archi", "bst-sa-archi[bot]"):
+        raw = _issue_with_comments(_comment(f"plan\n{_ARCHI_MARKER}", author=login))
+        assert build_state(raw).archi_plan_posted is True, login
+
+
+def test_archi_plan_ignored_from_wrong_or_missing_author() -> None:
+    """A forged plan marker from the wrong/unknown/missing author does NOT count (fail-safe)."""
+    for login in ("bst-sa-engin", "bst-sa-engin[bot]", "randomuser"):
+        raw = _issue_with_comments(_comment(f"forged plan\n{_ARCHI_MARKER}", author=login))
+        assert build_state(raw).archi_plan_posted is False, login
+    # Missing author key entirely → also fails safe.
+    raw = _issue_with_comments(_comment(f"forged plan\n{_ARCHI_MARKER}", author=None))
+    assert build_state(raw).archi_plan_posted is False
+
+
+def test_human_approved_counts_from_operator() -> None:
+    """The +1 marker counts only when authored by the operator (`BizEraERP`)."""
+    raw = _issue_with_comments(_comment(f"+1\n{_APPROVAL_MARKER}", author="BizEraERP"))
+    assert build_state(raw).human_approved is True
+
+
+def test_human_approved_ignored_from_bot() -> None:
+    """A bot posting the +1 marker does NOT count — the #158 forged-+1 surface, closed."""
+    for login in ("bst-sa-archi", "bst-sa-archi[bot]", "bst-sa-engin", "randomuser", None):
+        raw = _issue_with_comments(_comment(f"forged +1\n{_APPROVAL_MARKER}", author=login))
+        assert build_state(raw).human_approved is False, login
+
+
+def test_rev_verdict_counts_from_rev_bot_both_forms() -> None:
+    """An APPROVED/CHANGES_REQUESTED review counts from the REV bot in both login forms."""
+    for login in ("bst-sa-rev", "bst-sa-rev[bot]"):
+        approved = {"reviews": [{"state": "APPROVED", "body": "", "author": {"login": login}}]}
+        assert orchestrator_mod._verdict_of(approved) == "approved", login
+        changes = {
+            "reviews": [{"state": "CHANGES_REQUESTED", "body": "", "author": {"login": login}}]
+        }
+        assert orchestrator_mod._verdict_of(changes) == "changes", login
+
+
+def test_rev_verdict_ignored_from_non_rev_author() -> None:
+    """A non-REV APPROVED review (e.g. an ENGIN self-approval) is ignored → ``none``."""
+    for login in ("bst-sa-engin", "bst-sa-engin[bot]", "randomuser"):
+        pr = {"reviews": [{"state": "APPROVED", "body": "", "author": {"login": login}}]}
+        assert orchestrator_mod._verdict_of(pr) == "none", login
+    # A review with no author at all also fails safe.
+    assert orchestrator_mod._verdict_of({"reviews": [{"state": "APPROVED", "body": ""}]}) == "none"
+
+
+def test_build_state_rev_verdict_gated_end_to_end() -> None:
+    """End-to-end: an ENGIN-authored APPROVED review never reaches ``rev_verdict``."""
+    raw = {
+        "issue": {"state": "OPEN", "comments": []},
+        "pr": {
+            "number": 7,
+            "state": "OPEN",
+            "statusCheckRollup": [{"conclusion": "SUCCESS"}],
+            "reviews": [{"state": "APPROVED", "body": "", "author": {"login": "bst-sa-engin"}}],
+        },
+    }
+    assert build_state(raw).rev_verdict == "none"
+
+
+def test_build_state_injects_identities() -> None:
+    """Custom ``operator_login`` / ``role_bots`` are honored — the rename-resilience seam.
+
+    Inject non-default logins and assert each signal follows the INJECTED identity:
+    the matching author counts, the module-default login no longer does.
+    """
+    role_bots = {"architect": "other-archi", "reviewer": "other-rev"}
+    raw = _issue_with_comments(
+        _comment(f"plan\n{_ARCHI_MARKER}", author="other-archi"),
+        _comment(f"+1\n{_APPROVAL_MARKER}", author="other-operator"),
+    )
+    state = build_state(raw, operator_login="other-operator", role_bots=role_bots)
+    assert state.archi_plan_posted is True
+    assert state.human_approved is True
+
+    # The module-DEFAULT logins must NOT count under the injected identities.
+    raw_default = _issue_with_comments(
+        _comment(f"plan\n{_ARCHI_MARKER}", author="bst-sa-archi"),
+        _comment(f"+1\n{_APPROVAL_MARKER}", author="BizEraERP"),
+    )
+    state_default = build_state(
+        raw_default, operator_login="other-operator", role_bots=role_bots
+    )
+    assert state_default.archi_plan_posted is False
+    assert state_default.human_approved is False
 
 
 def test_no_unrelated_modifications() -> None:
@@ -844,6 +991,8 @@ def test_no_unrelated_modifications() -> None:
         "knowledge/playbooks/fenced-pane-operations.md",
         # #192 Part 4 — worktree-freshness drive-precondition playbook.
         "knowledge/playbooks/worktree-freshness.md",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
         # P5 fence-native mailbox (#182) — one-pass scope-guard closure.
         "src/bst_coffee/maw/mailbox.py",
         "tests/test_maw_mailbox.py",
