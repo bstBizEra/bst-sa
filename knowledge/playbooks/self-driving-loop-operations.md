@@ -1,0 +1,260 @@
+# Playbook: running the self-driving loop end-to-end (the operator "Teach One")
+
+> Distilled from the #137 self-driving capstone — the first hands-off `drive()`
+> run, which drove #197 plan→+1→build→CI→review→merge→done (full detail in the
+> `memory.md` capstone rrr, *"#137 self-driving capstone"*, 2026-06-13).
+> Companion to `fenced-pane-operations.md` (the panes), `worktree-freshness.md`
+> (the pre-drive refresh), and `mission-authoring.md` (the mission format).
+>
+> Goal: an operator can run the autonomous loop **without hand-holding**. The
+> controller drives every *agent* dispatch from GitHub state; the human acts only
+> at the two irreducible gates — **+1** and **merge**.
+
+---
+
+## 0. The loop in one breath
+
+`drive(issue)` reads GitHub state → decides the next action → if that action is an
+agent step (plan / build / review) it **signs and dispatches** the mission to the
+seat's pane; if it is a human gate (`await_approval` / `await_merge`) or `done` it
+**stops**. The operator ticks it one stage at a time, approves the plan once,
+merges once. Everything between is autonomous.
+
+```
+issue ─▶ plan(auto) ─▶ +1 (HUMAN) ─▶ build(auto) ─▶ CI ─▶ review(auto) ─▶ merge (HUMAN) ─▶ done
+         ARCHI/pane1                  ENGIN/pane2          REV/pane3
+```
+
+---
+
+## 1. Pre-drive preconditions (do ALL of these first)
+
+A hands-off run only stays hands-off if the environment is set up before the first
+tick. Each of these maps to a seam the capstone hit when it was missing.
+
+### 1a. P3 token-shim adopted (no hourly respawns)
+
+The fenced seats refresh `GH_TOKEN` per-`gh`-call from the broker file, kept fresh
+by a vily user-cron — so a token minted after an agent started is picked up on its
+next `gh` call (no `--continue` respawn). Confirm the three adoption switches are
+live (see `fenced-pane-operations.md` for install detail):
+
+```bash
+# shim is on the fenced PATH and resolves before /usr/bin/gh
+which gh                      # → …/scripts/shim/gh
+# broker file exists, non-empty, group-readable by bst-agent
+ls -l /opt/bst-sa/keys/.gh-token
+# vily cron re-mints it (look for the agent-token line)
+crontab -l -u vily
+```
+
+> ⚠️ If `which gh` is `/usr/bin/gh`, the shim is **not** adopted — agents will hit
+> 401 mid-run and fail-closed. Fix PATH before driving, don't drive and hope.
+
+### 1b. All three agent worktrees refreshed to origin/main
+
+A seat on a stale branch resolves a stale `bst_coffee` and the Step-0 verify import
+fails *before any git op* (capstone seam 3 — `agents/2` was 47 commits behind). Run
+the idempotent refresh from `worktree-freshness.md`:
+
+```bash
+for N in 1 2 3; do
+  git -C /opt/bst-sa/agents/$N fetch origin
+  git -C /opt/bst-sa/agents/$N reset --hard origin/main
+done
+```
+
+> ⚠️ `reset --hard` discards uncommitted scratch in the seat — intended for a drive
+> precondition (every real artifact lands via a pushed branch + PR), never run over
+> a worktree holding unpushed work you mean to keep.
+
+### 1c. Operator key present and pointed-at for the drive process
+
+The dispatcher **signs** each mission with the operator private key; agents verify
+against the matching public key. Two distinct env vars:
+
+```bash
+# the DRIVE/SIGN process (operator side) — private key, default operator.key.pem
+export BST_OPERATOR_KEY_PATH=/opt/bst-sa/keys/operator.key.pem
+ls -l "$BST_OPERATOR_KEY_PATH"
+
+# the AGENT verify recipe (fenced side) — public key
+echo "$BST_OPERATOR_PUBKEY_PATH"   # must be set in each seat's env
+```
+
+### 1d. (recommended) gh GraphQL PR-resolution smoke check
+
+`GitHubReader` resolves the linked PR over `gh api graphql` (capstone seam 6 — the
+old `--json closedByPullRequestsReferences` died on host `gh` 2.4.0). Confirm the
+host can run it before driving — the one-liner is in `worktree-freshness.md` §5.
+
+---
+
+## 2. The drive loop — tick one stage at a time
+
+Run `drive()` from the operator/vily seat (it holds the tmux socket the dispatcher
+targets) with `max_iterations=1`, so each invocation advances exactly one stage and
+hands control back. The orchestrator auto-dispatches plan/build/review with the
+hardened paste-buffer submit; you re-tick after each agent finishes and at each gate.
+
+```bash
+uv run --project /opt/bst-sa python - <<'PY'
+from bst_coffee.maw import drive, GitHubReader, TmuxDispatcher
+
+actions = drive(
+    197,                                   # the issue to drive
+    reader=GitHubReader(),
+    dispatcher=TmuxDispatcher(window="ai-bst-sa:0", clear_settle=0.6),
+    max_iterations=1,                      # ONE stage per tick — re-run to advance
+    dry_run=False,                         # live: actually signs + dispatches
+)
+print(actions[-1].kind)                    # the stage this tick reached
+PY
+```
+
+- `dry_run=False` is what makes it live — `dry_run=True` decides + prints without
+  dispatching (use it to preview the next action safely).
+- The returned trace's last action tells you where the loop stopped: an agent
+  dispatch (`route_plan`/`route_build`/`route_review`), a gate
+  (`await_approval`/`await_merge`), or `done`.
+- `clear_settle=0.6` is the post-`/clear` settle that keeps the mission out of
+  scrollback (capstone seam 1). The window is the tmux window holding the seats.
+- **Kill-switch:** `drive()` checks `halt_path` at the top of every iteration —
+  drop the HALT file and the loop stops cleanly before any further dispatch.
+
+After a tick dispatches an agent, wait for that agent to post its result
+(plan comment / PR / review), then tick again — `build_state` will see the new
+state and route the next stage.
+
+---
+
+## 3. The two human gates
+
+The controller **never** approves and **never** merges — those are the only
+authority surface, and they stay human (the constitution).
+
+### +1 (plan approval) — `await_approval`
+
+After ARCHI posts the plan, the operator approves by posting an issue comment whose
+body contains the literal marker `build_state` looks for:
+
+```bash
+gh issue comment 197 -R BizEraERP/bst-sa \
+  --body-file - <<'EOF'
++1 — plan approved, proceed to build.
+<!-- founder/operator approval -->
+EOF
+```
+
+`build_state.human_approved` flips `True` only when a comment body contains
+`<!-- founder/operator approval -->`. The next tick then routes build.
+
+### merge — `await_merge`
+
+After REV's LGTM and green CI, the operator merges:
+
+```bash
+gh pr merge <PR#> -R BizEraERP/bst-sa --squash --delete-branch
+```
+
+> ⚠️ **#199 seam (OPEN):** REV posts its LGTM as a `--comment`, **not**
+> `gh pr review --approve` (structural approval is the operator gate). So
+> `_verdict_of` reads the verdict as `none` and `drive()` does **not** yet surface
+> a distinct `await_merge` halt. That's fine — `await_merge` is a human gate
+> anyway: the operator merges on REV's **posted LGTM comment**. When #199 lands
+> (consume REV's `<!-- agent: reviewer -->` comment-marker verdict), `drive()` will
+> surface `await_merge` on its own.
+
+---
+
+## 4. What each agent does on receipt (so you know it's healthy)
+
+Every dispatched seat does the same two things before its real work — watch for both
+in the pane:
+
+1. **Verify-first.** It saves the `MAW-SIGNED` block to `mission.txt` and runs the
+   canonical Step-0 recipe pinned to the canonical repo, proceeding **only** on
+   `ok True`:
+
+   ```bash
+   uv run --project /opt/bst-sa python - <<'PY'
+   import os, pathlib
+   from bst_coffee.maw import MissionEnvelope, verify_mission
+   raw = pathlib.Path("mission.txt").read_text()
+   # …reconstruct envelope from the MAW-SIGNED header + verbatim BEGIN/END body…
+   pubkey = pathlib.Path(os.environ["BST_OPERATOR_PUBKEY_PATH"]).read_bytes()
+   print("ok", verify_mission(envelope, pubkey).ok)
+   PY
+   ```
+
+   `--project /opt/bst-sa` resolves the verifier from the operator-controlled main
+   checkout — staleness-proof and tamper-resistant (capstone seam 3). On `ok False`
+   the agent posts `MISSION-REJECTED: bad signature` and stops — a healthy refusal,
+   not a failure to fix by weakening the check.
+
+2. **Emit its role marker.** The agent ends its plan/verdict comment with its own
+   `<!-- agent: ROLE -->` marker (`architect` / `reviewer`). `build_state` keys off
+   that marker to advance — without it, the loop re-routes the same stage forever
+   (capstone seam 4). (Engineer is the exception: a build is detected structurally
+   via the PR, not a marker.)
+
+Seat ↔ pane ↔ role: pane 1 = ARCHI (`agents/1`), pane 2 = ENGIN (`agents/2`),
+pane 3 = REV (`agents/3`); the envelope's `agent` field is the pane number.
+
+---
+
+## 5. Operating rules (the hard-won ones)
+
+> ⚠️ **BARE `uv run` — never a `PATH=` prefix.** Post-P3-adoption the L0 manifest
+> **denies a `PATH=…:$PATH` command prefix** and **denies shell pipes**. Every
+> mission recipe and operator command must be flush, bare-prefixed
+> (`uv run …`, `git …`, `gh …`) — no `PATH=… cmd`, no `cmd | other`. A recipe that
+> deviates from this is the spoof signal, not a convenience.
+
+> ⚠️ **Coach git via `sg bst-agent`.** The `.git` is shared across the fenced
+> seats. A coach/operator `git fetch` run as plain `vily` leaves `vily:vily`-owned
+> objects the bst-agent seats can't write (capstone seam 5). Run coach git under
+> `sg bst-agent` (or root-normalize ownership after) so objects land
+> group-writable from the start.
+
+> ⚠️ **`TmuxDispatcher` is the real dispatch path.** The live-validated hardening
+> (settle-after-`/clear` + bracketed `load-buffer`/`paste-buffer`) is now *inside*
+> `TmuxDispatcher.dispatch`; the prototype `scripts/_demo_drive.py` is **retired**.
+> Don't resurrect it — drive through `TmuxDispatcher`.
+
+Plus the standing fence rules: no leading `cd` (use `git -C <path>`); `--body-file`
+for any URL/multi-line body; `git grep`, never bare `grep`.
+
+---
+
+## 6. The 7 integration seams — quick reference
+
+The capstone surfaced 7 seams between components that all passed unit tests but had
+never carried a live mission. Recognize a recurrence fast here; full
+symptom→root-cause→fix detail is in the `memory.md` capstone rrr.
+
+| # | Seam | Status |
+|---|------|--------|
+| 1 | `TmuxDispatcher` raced `/clear` → mission in scrollback; flaky multiline submit | ✅ FIXED (#192/#193 — settle + paste-buffer) |
+| 2 | Step-0 verify named `python3` (L0-denied; can't import `bst_coffee`) | ✅ FIXED (#189/#190 — `uv run python`) |
+| 3 | Verify built from the agent's stale/tamperable worktree | ✅ FIXED (#192/#193 — `uv run --project /opt/bst-sa`) |
+| 4 | Role templates didn't emit `<!-- agent: ROLE -->` → loop re-routed forever | ✅ FIXED (#192/#193 — templates emit the marker) |
+| 5 | Shared-`.git` ownership drift (coach git as `vily`) | ⚠️ operational — coach git via `sg bst-agent` (not yet code-enforced) |
+| 6 | `GitHubReader` used a `gh` 2.4.0-unsupported field → loop never saw the PR | ✅ FIXED (#195/#196 — `gh api graphql`) |
+| 7 | Verdict read from `APPROVED` state, but REV posts `--comment` LGTM | 🔧 OPEN (#199 — operator merges on the posted LGTM meanwhile) |
+
+---
+
+## 7. "Healthy" baseline — what a good run looks like
+
+Compare any run against the capstone's #197 run, the known-good reference:
+
+- **Sequence:** `plan → +1 → build → CI → review → merge → done`; the final action
+  is `done` (the capstone trace ended `('done', None)`).
+- **Every agent verified `ok True`** at Step 0 before acting (and refused honestly
+  if it couldn't — never fabricated a verification).
+- **Zero L0 denies on the happy path** — every command an agent ran was within its
+  granted prefixes. A deny on the happy path means a recipe drifted from the bare-
+  `uv run` / no-pipe contract (rule §5), not that the fence is wrong.
+- **Humans touched only +1 and merge.** Any other human intervention is a seam to
+  log and file as an issue — that is exactly how the 7 above were found.
