@@ -733,6 +733,8 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/memory/mcp_server.py",
         "scripts/migrate_memory_md.py",
         "tests/test_memory_mcp.py",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
     }
     if not files & expected:
         pytest.skip(

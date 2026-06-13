@@ -135,6 +135,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_sink_wiring.py",
         # feat/bst-coffee-version-flag (#130): top-level --version action
         "tests/test_cli.py",
+        # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
+        "knowledge/playbooks/p6-per-role-identities.md",
 }
     if not files & expected:
         pytest.skip("not on the one-pane-rule PR branch (expected files not in diff)")
