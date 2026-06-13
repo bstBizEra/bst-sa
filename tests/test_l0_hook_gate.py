@@ -525,6 +525,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_mcp.py",
         # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
         "knowledge/playbooks/p6-per-role-identities.md",
+        # docs(adr): ADR-0001 memory metadata schema (Phase 1 of #207).
+        "docs/adr/0001-memory-metadata-schema.md",
+        "docs/adr/README.md",
     }
     if not files & expected:
         pytest.skip("not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)")

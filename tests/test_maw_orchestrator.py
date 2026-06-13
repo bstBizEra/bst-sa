@@ -1046,6 +1046,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_l0_sink.py",
         "tests/test_l0_sink_wiring.py",
         "tests/test_pipeline_runner.py",
+        # docs(adr): ADR-0001 memory metadata schema (Phase 1 of #207).
+        "docs/adr/0001-memory-metadata-schema.md",
+        "docs/adr/README.md",
     }
     if not files & expected:
         pytest.skip("not on the orchestrator PR branch (expected files not in diff)")

@@ -3,6 +3,27 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.22.1] — 2026-06-14
+
+### Added
+
+- **ADR-0001: Memory Metadata Schema** ([#208], Phase 1 foundation of #207
+  Lifecycle-Aware Memory). Seeds `docs/adr/` (the repo had zero ADRs) with a
+  MADR-lite convention and a concrete, copy-pasteable front-matter schema for
+  memory entries (rrr + auto-memory). The schema **extends** the existing
+  auto-memory frontmatter (`name` / `description` / `metadata:`) rather than
+  replacing it: new lifecycle/provenance fields (`type`, `author_login`, `role`,
+  `created_at`, `version`, `source_refs`, `supersedes` / `superseded_by`, …) nest
+  under `metadata:`, so harness recall is unchanged. The 8-value `type` enum is the
+  canonical superset, with the legacy 4 values kept as **aliases** (no mass
+  rewrite). Documents the bare-vs-`[bot]` `author_login` reconciliation with the P6
+  identity-gating in `orchestrator.py`, and quotes the #207 Phase-2 trigger so the
+  foundation cannot drift into premature retrieval work. Pure-docs, advisory this
+  phase — validation is deferred to the consuming tooling. Adds a `docs/adr/README.md`
+  index where ADR-0002+ register.
+
+[#208]: https://github.com/BizEraERP/bst-sa/issues/208
+
 ## [0.22.0] — 2026-06-14
 
 ### Added
