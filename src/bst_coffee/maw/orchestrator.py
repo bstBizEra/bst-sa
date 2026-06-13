@@ -35,6 +35,7 @@ Hard safety requirements
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import subprocess
 from datetime import datetime, timezone
@@ -161,16 +162,71 @@ def _ci_of(pr: dict) -> str:
     return "green"
 
 
+_REVIEWER_MARKER = "<!-- agent: reviewer -->"
+# Verdict tokens anchored at LINE START, after optional markdown emphasis/quote
+# chars (``*``/``_``/``>``/whitespace) — a *leading* token only, whole-word
+# (``\b``), case-insensitive. A mid-sentence prose mention ("this isn't an LGTM
+# yet") never matches, which is what makes the soft-mention case fail safe.
+_APPROVE_LINE = re.compile(r"^\s*[*_>\s]*LGTM\b", re.IGNORECASE)
+_CHANGES_LINE = re.compile(
+    r"^\s*[*_>\s]*(REQUEST[ -]CHANGES|CHANGES[ -]REQUESTED)\b", re.IGNORECASE
+)
+
+
+def _comment_verdict(body: str) -> str | None:
+    """Map a REV-authored review *body* to ``"approved"``/``"changes"``/``None``.
+
+    Fail-safe by construction: returns ``None`` unless the body carries the literal
+    reviewer marker ``<!-- agent: reviewer -->`` (marker **required**) AND exactly
+    one verdict polarity appears as a leading line token. Both polarities present,
+    or neither, → ``None`` — an ambiguous review or a soft prose mention never
+    auto-approves.
+
+    The marker is used here only as a *label* (its sanctioned grep-provenance role,
+    mirroring ``archi_plan_posted``) to **surface the ``await_merge`` halt** for the
+    operator. It does **not** authorize merge: a forged marker can at most make
+    ``drive()`` halt at ``await_merge``, where the operator still merges by hand —
+    the irreducible human gate ("labels, not authorization"). Identity-gating the
+    verdict on the reviewer's own identity is the forward hardening once P6 lands
+    per-role identities; out of scope here.
+    """
+    if _REVIEWER_MARKER not in body:
+        return None
+    lines = body.splitlines()
+    approve = any(_APPROVE_LINE.match(line) for line in lines)
+    changes = any(_CHANGES_LINE.match(line) for line in lines)
+    if approve and not changes:
+        return "approved"
+    if changes and not approve:
+        return "changes"
+    return None
+
+
 def _verdict_of(pr: dict) -> str:
-    """Reduce a PR's ``reviews`` to one of none/approved/changes (latest wins)."""
+    """Reduce a PR's ``reviews`` to one of none/approved/changes (latest wins).
+
+    A review's explicit *decisive* ``state`` (``APPROVED``/``CHANGES_REQUESTED``)
+    is authoritative and wins over its body. Otherwise (``COMMENTED``/``PENDING``/…)
+    the body is consulted via :func:`_comment_verdict`, so a REV ``COMMENTED`` review
+    carrying the reviewer marker + a leading ``LGTM``/``REQUEST-CHANGES`` token
+    contributes a verdict — letting ``drive()`` surface ``await_merge`` while REV
+    keeps its no-``--approve`` rule intact (#199). A non-contributing review
+    (``None``) is skipped, so marker-less or token-less reviews change nothing (no
+    regression vs the prior state-only behavior). Across reviews, the latest
+    *contributing* one wins.
+    """
     reviews = pr.get("reviews") or []
     verdict = "none"
     for review in reviews:
         state = str(review.get("state", "")).upper()
         if state == "APPROVED":
-            verdict = "approved"
+            contribution: str | None = "approved"  # explicit state wins over body
         elif state == "CHANGES_REQUESTED":
-            verdict = "changes"
+            contribution = "changes"
+        else:
+            contribution = _comment_verdict(str(review.get("body", "")))
+        if contribution is not None:
+            verdict = contribution
     return verdict
 
 

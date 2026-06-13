@@ -706,6 +706,114 @@ def test_closed_issue_with_merged_pr_still_done() -> None:
     assert next_action(build_state(raw)).kind == "done"
 
 
+# --- #199: _verdict_of consumes a REV COMMENTED marker+token verdict ---------
+#
+# REV must NOT `gh pr review --approve` (merge is the operator gate), so it posts
+# a COMMENTED review carrying `<!-- agent: reviewer -->` + a leading LGTM/
+# REQUEST-CHANGES token. These prove `_verdict_of` consumes that body verdict
+# (surfacing `await_merge`) while keeping explicit state decisive and fail-safe on
+# ambiguity. All pure-data — no live gh. The marker SURFACES the halt; it does NOT
+# authorize merge (the operator still merges by hand).
+
+_REV_MARKER = "<!-- agent: reviewer -->"
+
+
+def _commented(body: str) -> dict:
+    """A COMMENTED review (REV's no-`--approve` form) with the given body."""
+    return {"state": "COMMENTED", "body": body}
+
+
+def test_verdict_commented_marker_lgtm_approved() -> None:
+    """AC1: COMMENTED + marker + leading LGTM (markdown-emphasised) → approved."""
+    pr = {"reviews": [_commented(f"**LGTM** — ran the suite, all green.\n\n{_REV_MARKER}")]}
+    assert orchestrator_mod._verdict_of(pr) == "approved"
+
+
+def test_verdict_commented_marker_request_changes() -> None:
+    """AC2: COMMENTED + marker + leading REQUEST-CHANGES → changes."""
+    pr = {"reviews": [_commented(f"REQUEST-CHANGES: the helper needs a docstring.\n\n{_REV_MARKER}")]}
+    assert orchestrator_mod._verdict_of(pr) == "changes"
+
+
+def test_verdict_approved_state_unchanged() -> None:
+    """AC3: an explicit APPROVED state (no body) → approved (no regression)."""
+    pr = {"reviews": [{"state": "APPROVED", "body": ""}]}
+    assert orchestrator_mod._verdict_of(pr) == "approved"
+
+
+def test_verdict_changes_state_unchanged() -> None:
+    """AC4: an explicit CHANGES_REQUESTED state → changes (no regression)."""
+    pr = {"reviews": [{"state": "CHANGES_REQUESTED", "body": ""}]}
+    assert orchestrator_mod._verdict_of(pr) == "changes"
+
+
+def test_verdict_markerless_lgtm_none() -> None:
+    """AC5: marker ABSENT but body says LGTM → none (marker is required)."""
+    pr = {"reviews": [_commented("LGTM — looks great, ship it!")]}
+    assert orchestrator_mod._verdict_of(pr) == "none"
+
+
+def test_verdict_marker_soft_mention_none() -> None:
+    """AC6: marker present but only a prose mention ("not an LGTM yet") → none.
+
+    The leading-token anchor means a mid-sentence "an LGTM" never matches — the
+    load-bearing fail-safe default the operator emphasised.
+    """
+    pr = {"reviews": [_commented(f"This isn't an LGTM yet — please address the nit.\n\n{_REV_MARKER}")]}
+    assert orchestrator_mod._verdict_of(pr) == "none"
+
+
+def test_verdict_marker_both_tokens_none() -> None:
+    """AC7: marker + both an LGTM line and a REQUEST-CHANGES line → none (ambiguous)."""
+    body = f"LGTM on the core.\nREQUEST-CHANGES on the test naming.\n\n{_REV_MARKER}"
+    pr = {"reviews": [_commented(body)]}
+    assert orchestrator_mod._verdict_of(pr) == "none"
+
+
+def test_verdict_latest_wins_comment() -> None:
+    """AC8: latest contributing comment wins — both orders."""
+    lgtm = _commented(f"LGTM\n\n{_REV_MARKER}")
+    changes = _commented(f"REQUEST-CHANGES — one more nit.\n\n{_REV_MARKER}")
+    assert orchestrator_mod._verdict_of({"reviews": [lgtm, changes]}) == "changes"
+    assert orchestrator_mod._verdict_of({"reviews": [changes, lgtm]}) == "approved"
+
+
+def test_verdict_state_precedence_over_body() -> None:
+    """AC9: a single review with state=APPROVED + body marker-REQUEST-CHANGES → approved.
+
+    A real decisive state is never reinterpreted from the body.
+    """
+    pr = {"reviews": [{"state": "APPROVED", "body": f"REQUEST-CHANGES\n\n{_REV_MARKER}"}]}
+    assert orchestrator_mod._verdict_of(pr) == "approved"
+
+
+def test_build_state_commented_lgtm_reaches_await_merge() -> None:
+    """AC10: end-to-end — a REV COMMENTED marker+LGTM PR drives to await_merge.
+
+    `build_state(raw)` reads `rev_verdict == "approved"` from the comment verdict,
+    and `next_action` then reaches the `await_merge` human gate (the seam #199
+    closes) instead of re-routing review.
+    """
+    raw = {
+        "issue": {
+            "state": "OPEN",
+            "comments": [
+                {"body": "ARCHI plan ...\n<!-- agent: architect -->"},
+                {"body": "Operator +1.\n<!-- founder/operator approval -->"},
+            ],
+        },
+        "pr": {
+            "number": 42,
+            "state": "OPEN",
+            "statusCheckRollup": [{"conclusion": "SUCCESS"}],
+            "reviews": [_commented(f"LGTM — verified ok True, suite green.\n\n{_REV_MARKER}")],
+        },
+    }
+    state = build_state(raw)
+    assert state.rev_verdict == "approved"
+    assert next_action(state).kind == "await_merge"
+
+
 def test_no_unrelated_modifications() -> None:
     """Branch diff vs main only touches the orchestrator surface (#151).
 
