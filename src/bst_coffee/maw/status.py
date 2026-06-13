@@ -15,6 +15,7 @@ in tests), consistent with the existing ``build_state`` manual-verify gap.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from bst_coffee.maw.controller import MawState, next_action
@@ -128,13 +129,17 @@ def _row(flag: str, issue: str, title: str, state: str, nxt: str) -> str:
     )
 
 
-def render_board(statuses: list[IssueStatus]) -> str:
+def render_board(statuses: list[IssueStatus], *, rrr_advisory: str = "") -> str:
     """Render a deterministic fixed-width board of issue statuses.
 
     Pure function of its input: the same list in yields a byte-identical string
     out. Rows keep input order (no sorting). Human-gate rows carry a distinct
     leading ``⚑`` flag that non-gate rows never show, so where a ``+1``/merge is
     owed is unmissable. A trailing legend explains the markers.
+
+    ``rrr_advisory`` (#216) is an optional non-blocking line appended below the
+    legend when non-empty (e.g. from :func:`render_rrr_advisory`); empty by default
+    so a clean board is byte-identical to before — it never gates, never fails.
     """
     sep = "-" * _TOTAL
     lines = [
@@ -149,28 +154,89 @@ def render_board(statuses: list[IssueStatus]) -> str:
         )
     lines.append(sep)
     lines.append(_LEGEND)
+    if rrr_advisory:
+        lines.append(rrr_advisory)
     return "\n".join(lines) + "\n"
+
+
+# rrr section headers look like ``## #NNN …`` or ``## #NNN / PR #MMM — …``. Anchor
+# on the header line + the issue number with a non-digit boundary so ``#205`` never
+# matches ``#2050``; a ``#NNN`` mentioned in prose (not at a ``## `` header) is never
+# counted as coverage. (The ``rrr — Issue #NNN`` legacy form predates this window and
+# is out of the recent-closed scope the advisory checks.)
+_RRR_HEADER_RE = re.compile(r"(?m)^##\s+#(\d+)(?!\d)")
+
+
+def rrr_coverage(closed_issues: list[int], memory_md: str) -> list[int]:
+    """Closed issues with NO rrr section header in ``memory_md`` — pure, deterministic.
+
+    A number is *covered* iff some line of ``memory_md`` is an rrr section HEADER for
+    it (``^## #NNN`` with a non-digit boundary, tolerating the ``## #NNN / PR #MMM — …``
+    form). Prose mentions of ``#NNN`` inside another entry's body never count — only
+    header lines match. Returns the missing subset in the input order of
+    ``closed_issues`` (the deserve-an-rrr judgment is left to the human).
+    """
+    covered = {int(n) for n in _RRR_HEADER_RE.findall(memory_md)}
+    return [n for n in closed_issues if n not in covered]
+
+
+def render_rrr_advisory(missing: list[int]) -> str:
+    """One advisory line for closed issues lacking an rrr; ``""`` when none — pure.
+
+    Informational only: never a gate, never a CI failure, never a routing decision,
+    and it makes **no** "deserves an rrr" judgment — it reports a raw header
+    present/absent fact and hands triage to the human. Empty list → empty string so a
+    clean board carries no noise.
+    """
+    if not missing:
+        return ""
+    refs = ", ".join(f"#{n}" for n in missing)
+    return (
+        "advisory: closed issues without an rrr (triage which deserve one): "
+        f"{refs} — informational, not a gate."
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     """Thin, read-only CLI: print the board for a list of issue numbers.
 
     The single impure seam. It reads each issue's live state via the existing
-    :class:`~bst_coffee.maw.orchestrator.GitHubReader`, summarizes, and prints
-    the board. It **never** dispatches and **never** writes — a dashboard only.
-    Uncovered by design (no live ``gh`` in tests), like ``build_state``.
+    :class:`~bst_coffee.maw.orchestrator.GitHubReader`, summarizes, prints the
+    board, and appends the #216 rrr-coverage advisory computed over a BOUNDED
+    window of recently-closed issues (``--limit``, default 30 — never all history)
+    vs. the rrr section headers in ``memory.md``. It **never** dispatches, gates,
+    or writes — a dashboard only. Uncovered by design (no live ``gh`` in tests),
+    like ``build_state``.
     """
     import sys
+    from pathlib import Path
 
-    from bst_coffee.maw.orchestrator import GitHubReader
+    from bst_coffee.maw.orchestrator import GitHubReader, list_closed_issues
 
     args = sys.argv[1:] if argv is None else argv
-    if not args:
-        print("usage: python -m bst_coffee.maw.status <issue> [<issue> ...]")
+    # Optional `--limit N` knob bounds the rrr-advisory window (thin-shell only —
+    # the pure core never sees a window). Remaining args are board issue numbers.
+    limit = 30
+    issue_args: list[str] = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--limit" and i + 1 < len(args):
+            limit = int(args[i + 1])
+            i += 2
+            continue
+        issue_args.append(args[i])
+        i += 1
+    if not issue_args:
+        print("usage: python -m bst_coffee.maw.status [--limit N] <issue> [<issue> ...]")
         return 2
+
     reader = GitHubReader()
-    statuses = [summarize(reader.fetch(int(a))) for a in args]
-    print(render_board(statuses), end="")
+    statuses = [summarize(reader.fetch(int(a))) for a in issue_args]
+
+    memory_md = (Path(__file__).resolve().parents[3] / "memory.md").read_text(encoding="utf-8")
+    advisory = render_rrr_advisory(rrr_coverage(list_closed_issues(limit), memory_md))
+
+    print(render_board(statuses, rrr_advisory=advisory), end="")
     return 0
 
 
