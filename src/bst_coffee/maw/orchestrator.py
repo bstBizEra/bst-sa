@@ -534,6 +534,28 @@ class GitHubReader:
         return {"issue": json.loads(issue_raw.stdout), "pr": pr}
 
 
+def list_closed_issues(limit: int = 30) -> list[int]:
+    """Return recently-closed issue numbers via ``gh issue list`` — BOUNDED window.
+
+    Reads at most ``limit`` (default 30) closed issues — a deliberately bounded
+    recent window, **never** all history — so the #216 rrr-coverage advisory stays
+    cheap and noise-free. The window knob lives here in the impure shell, not in the
+    pure :func:`~bst_coffee.maw.status.rrr_coverage` core. Returns the numbers in
+    ``gh``'s order (newest-first). Impure shell — not unit-covered (no live ``gh``
+    in tests), consistent with :class:`GitHubReader`.
+    """
+    import json
+
+    result = subprocess.run(
+        ["gh", "issue", "list", "--state", "closed", "--limit", str(limit), "--json", "number"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    issues = json.loads(result.stdout or "[]") or []
+    return [int(i["number"]) for i in issues if i.get("number") is not None]
+
+
 class GitHubMailbox:
     """Fence-native agent↔agent channel over GitHub comments (P5, #182).
 

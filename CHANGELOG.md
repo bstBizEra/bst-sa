@@ -3,6 +3,35 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.22.5] — 2026-06-14
+
+### Added
+
+- **rrr-coverage advisory on the P4 status board** ([#216]). A non-blocking
+  advisory surfacing the rrr-discipline gap #214 exposed (7 milestones shipped
+  without rrr sections, invisible until the index work). The fix for an
+  *invisibility* problem is *visibility*, not a gate — so this never fails CI, never
+  blocks a merge, never routes, and makes **no** "deserves an rrr" judgment (it hands
+  triage to the human). ENFORCE stays excluded (the #205 "structural, not
+  honor-system" lesson is about **authority**, a binary unambiguous predicate — it
+  does not transfer to fuzzy doc hygiene); no allowlist (that re-introduces the fuzzy
+  judgment).
+  - Two pure functions in `bst_coffee.maw.status`: `rrr_coverage(closed_issues,
+    memory_md)` returns the subset of closed issues with **no rrr section header** in
+    `memory.md` — header-anchored (`^## #NNN`, number-boundary-safe so `#205` ≠
+    `#2050`, tolerating the `## #NNN / PR #MMM — …` form), never matching prose
+    mentions; and `render_rrr_advisory(missing)` renders one line (empty list → `""`,
+    no noise). Both deterministic, no IO. `render_board` gains an optional
+    keyword-only `rrr_advisory` appended below the legend when non-empty (default
+    `""` → a clean board is byte-identical).
+  - The impure seam stays in the thin shell: `orchestrator.list_closed_issues(limit=30)`
+    reads a **bounded** window via `gh issue list --state closed --limit N` (never all
+    history); `status.main` gains a `--limit` knob, reads `memory.md`, and prints the
+    advisory after the board. Patch tier; no DB/vector, no CI gate, no new runtime
+    path. Still OS-hardening (not Phase-2).
+
+[#216]: https://github.com/BizEraERP/bst-sa/issues/216
+
 ## [0.22.4] — 2026-06-14
 
 ### Added

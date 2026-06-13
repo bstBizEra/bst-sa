@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from bst_coffee.maw import IssueStatus, render_board, summarize
+from bst_coffee.maw.status import render_rrr_advisory, rrr_coverage
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -143,6 +144,73 @@ def test_render_board_marks_gates() -> None:
 
     assert "⚑" in gate_row
     assert "⚑" not in nongate_row
+
+
+# --- #216: rrr-coverage advisory (pure core) -------------------------------
+#
+# A non-blocking advisory listing closed issues with NO rrr SECTION HEADER in
+# memory.md. Header-anchored (`^## #NNN`, number-boundary-safe so #205 ≠ #2050),
+# never matching prose mentions; makes no "deserves an rrr" judgment. Pure-core
+# tests only — the bounded gh-issue-list window lives in the (uncovered) thin shell.
+
+
+def test_rrr_coverage_present_not_listed() -> None:
+    """An issue WITH an rrr section header is covered → not listed."""
+    memory = "## #205 / PR #206 — P6 identity-gated authority (2026-06-14)\n\nbody text\n"
+    assert rrr_coverage([205], memory) == []
+
+
+def test_rrr_coverage_absent_listed() -> None:
+    """An issue with NO header is missing → listed (input order preserved)."""
+    memory = "## #205 / PR #206 — foo\n\nbody\n## #208 — bar\n"
+    assert rrr_coverage([218, 205, 221], memory) == [218, 221]
+
+
+def test_rrr_advisory_empty_is_blank() -> None:
+    """No missing issues → empty string (no board noise)."""
+    assert render_rrr_advisory([]) == ""
+
+
+def test_rrr_coverage_header_not_prose() -> None:
+    """A #NNN only in another entry's BODY/prose is NOT coverage; no false header match."""
+    memory = (
+        "## #205 / PR #206 — foo\n"
+        "This entry references #218 in prose and lists - see #221 here.\n"
+        "> blockquote mentioning #999\n"
+    )
+    # #205 has a header (covered); #218/#221/#999 appear only in prose → still missing.
+    assert rrr_coverage([205, 218, 221, 999], memory) == [218, 221, 999]
+
+
+def test_rrr_coverage_number_boundary() -> None:
+    """#205 must NOT be matched by a `## #2050` header (non-digit boundary)."""
+    memory = "## #2050 — a much later issue\n\nbody\n"
+    assert rrr_coverage([205], memory) == [205]  # 205 not covered by 2050
+    assert rrr_coverage([2050], memory) == []  # 2050 IS covered by its own header
+
+
+def test_rrr_advisory_format() -> None:
+    """The advisory is the exact one-line, human-triage, not-a-gate string."""
+    assert render_rrr_advisory([218, 221]) == (
+        "advisory: closed issues without an rrr (triage which deserve one): "
+        "#218, #221 — informational, not a gate."
+    )
+
+
+def test_render_board_appends_advisory() -> None:
+    """render_board appends the advisory below the legend only when non-empty.
+
+    With no advisory (default) the board is byte-identical to before; with one, the
+    plain board is a prefix and the advisory is the last line.
+    """
+    statuses = _statuses()
+    plain = render_board(statuses)
+    advisory = "advisory: closed issues without an rrr (triage which deserve one): #218 — informational, not a gate."
+    withadv = render_board(statuses, rrr_advisory=advisory)
+
+    assert "advisory:" not in plain
+    assert withadv.startswith(plain)
+    assert withadv.endswith(advisory + "\n")
 
 
 def test_status_is_pure() -> None:

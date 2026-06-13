@@ -190,6 +190,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_pipeline_runner.py",
         # docs(memory): #212 memory-architecture playbook (Phase 1 task 4 of #207).
         "knowledge/playbooks/memory-architecture.md",
+        # feat(maw): #216 rrr-coverage advisory on the P4 status board.
+        "src/bst_coffee/maw/status.py",
+        "src/bst_coffee/maw/orchestrator.py",
     }
     if not files & expected:
         pytest.skip("not on the memory-index PR branch (expected files not in diff)")
