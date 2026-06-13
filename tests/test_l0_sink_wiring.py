@@ -440,6 +440,8 @@ def test_no_unrelated_modifications() -> None:
         "memory/INDEX.md",
         "memory.md",
         "tests/test_memory_index.py",
+        # docs(memory): #212 memory-architecture playbook (Phase 1 task 4 of #207).
+        "knowledge/playbooks/memory-architecture.md",
     }
     if not files & expected:
         pytest.skip(
