@@ -582,6 +582,25 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Hardening. The OS is verified-live + autonomous-dispatch. Remaining: P6 (identities), P-BRAIN-v2 (P0 signing wired into dispatch), P3/P4/P5.
 
 ## #144 / PR #164 — L0 hook fail-closed completeness (uv-broken-python edge) (2026-06-12)
+---
+name: rrr-144-l0-hook-fail-closed-completeness
+description: "L0 gate made fail-closed across all interpreter-failure modes; the uv-broken probe lives inside the && chain so set -e can't re-open the gate."
+metadata:
+  node_type: memory
+  type: decision
+  title: "L0 hook fail-closed completeness (uv-broken-python edge)"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-12"
+  version: "0.14.1"
+  source_refs:
+    - "#144"
+    - "PR#164"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, l0, security]
+---
 
 > Sibling of #139, auto-surfaced by the review-notes-to-issues rule (from REV's #143 nit). v0.14.0 → 0.14.1. The L0 gate is now fail-closed across ALL interpreter-failure modes.
 
@@ -594,6 +613,25 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Security completeness. L0 fail-closed is now total. Remaining: P-BRAIN v2 (P0 signing in dispatch), P3/P4/P5, P6 (operator identities).
 
 ## #166 / PR #167 — P-BRAIN v2 signed dispatch (authenticated autonomous loop) (2026-06-12)
+---
+name: rrr-166-pbrain-v2-signed-dispatch
+description: "TmuxDispatcher signs each mission and render emits a Step-0 verify wrapping the canonical body verbatim; the agent verifies-then-acts, tampered missions fail."
+metadata:
+  node_type: memory
+  type: decision
+  title: "P-BRAIN v2 signed dispatch (authenticated autonomous loop)"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-12"
+  version: "0.15.0"
+  source_refs:
+    - "#166"
+    - "PR#167"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, security, dispatch]
+---
 
 > Wires P0's pure signing core into live dispatch. v0.14.1 → 0.15.0. The trust architecture's code side is now complete.
 
@@ -612,6 +650,25 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Capstone of the trust architecture (code). Remaining: P3/P4/P5 (enhancements), P6 (operator structural identities), v3 (structural mission enforcement).
 
 ## #169 / PR #170 — P4 status board (loop observability) (2026-06-12)
+---
+name: rrr-169-p4-status-board
+description: "Read-only pure status board (summarize/render_board) over the cores; the live demo also surfaced the build_state non-task-issue mis-mapping gap."
+metadata:
+  node_type: memory
+  type: decision
+  title: "P4 status board (loop observability)"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-12"
+  version: "0.16.0"
+  source_refs:
+    - "#169"
+    - "PR#170"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, observability]
+---
 
 > Read-only dashboard over the cores. v0.15.0 → 0.16.0. The OS is now WATCHABLE.
 
@@ -626,6 +683,25 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Observability shipped. Next: build_state mapping hardening (the board's first real finding), then P3/P5, P6 (operator), v3 (future).
 
 ## #172 / PR #173 — build_state fix: open issues never read as merged (2026-06-12)
+---
+name: rrr-172-build-state-open-never-merged
+description: "PURE invariant merged = (pr merged) AND not issue_open + reader resolves the linked closing PR; the first bug found by the P4 board, fixed through the loop."
+metadata:
+  node_type: memory
+  type: decision
+  title: "build_state fix: open issues never read as merged"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-12"
+  version: "0.16.1"
+  source_refs:
+    - "#172"
+    - "PR#173"
+  supersedes: null
+  superseded_by: "rrr-175-build-state-closed-terminal"
+  confidence: high
+  tags: [maw, build-state, bugfix]
+---
 
 > The first bug FOUND BY the OS's own observability (P4 board), FIXED through its own loop, CONFIRMED by re-running the board. Self-improvement cycle demonstrated end-to-end. v0.16.0 → 0.16.1.
 
@@ -644,6 +720,25 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Correctness fix. Remaining: P3/P5 (code enhancements), P6 (operator identities), v3 (future structural enforcement), + minor closed-issue board polish.
 
 ## #175 / PR #176 — build_state: a CLOSED issue is always terminal (invariant pair w/ #172 COMPLETE) (2026-06-12)
+---
+name: rrr-175-build-state-closed-terminal
+description: "Symmetric collapse merged = not issue_open completes the #172/#175 invariant pair (proven live) and subsumes #172's now-dead PR-merge terms."
+metadata:
+  node_type: memory
+  type: decision
+  title: "build_state: a CLOSED issue is always terminal (invariant pair w/ #172 complete)"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-12"
+  version: "0.16.2"
+  source_refs:
+    - "#175"
+    - "PR#176"
+  supersedes: "rrr-172-build-state-open-never-merged"
+  superseded_by: null
+  confidence: high
+  tags: [maw, build-state, bugfix]
+---
 
 > Closes the exact residual the #172 retro flagged ("closed #158 shows route_build not done — future polish"). The #172/#175 invariant pair is now complete and verified live. v0.16.1 → 0.16.2.
 
@@ -664,6 +759,25 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Correctness polish completing the invariant pair. Remaining: #177 (route_retro decision — operator), P6/#153 (per-role identities — operator), P3/P5 (enhancements), token-broker auto-refresh (the friction fix), v3 (future structural enforcement).
 
 ## #177 / PR #180 — remove vestigial route_retro (Option A); first full loop via relaunched tmux (2026-06-12)
+---
+name: rrr-177-remove-vestigial-route-retro
+description: "Dropped the structurally-unreachable route_retro branch (Option A); retrospective documented as a manual coach stage; a 384-state sweep proves none emits it."
+metadata:
+  node_type: memory
+  type: decision
+  title: "remove vestigial route_retro (Option A); first full loop via relaunched tmux"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-12"
+  version: "0.16.3"
+  source_refs:
+    - "#177"
+    - "PR#180"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, controller, governance]
+---
 
 > The #172/#175 invariant pair (`merged ⟹ closed`, then `merged = not issue_open`) made `route_retro` — which needs `merged AND issue_open` — structurally unreachable. #177 asked the operator: (A) accept it as vestigial and remove the dead branch, or (B) reintroduce a merged-but-open window for auto-retro. Operator chose **A**. v0.16.2 → 0.16.3.
 
@@ -682,6 +796,25 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Vestigial-branch removal (Option A) — the router is now smaller and exhaustively proven to never emit the removed kind. Remaining: **#153/P6** (structural per-role identities — the durable fix for both governance failures above, operator-gated), **token-broker auto-refresh** (the recurring hourly-token-expiry friction), P3/P5 (enhancements), v3 (future structural mission enforcement).
 
 ## #182 / PR #183 — P5 fence-native mailbox (v0.17.0); roadmap P1/P2/P4/P5 done (2026-06-12)
+---
+name: rrr-182-p5-fence-native-mailbox
+description: "Agent-to-agent messaging moved onto GitHub comments (pure mailbox core + thin GitHubMailbox shell); unsigned v1, a no-authority coordination channel."
+metadata:
+  node_type: memory
+  type: decision
+  title: "P5 fence-native mailbox"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-12"
+  version: "0.17.0"
+  source_refs:
+    - "#182"
+    - "PR#183"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, mailbox]
+---
 
 > The pane channel (`tmux send-keys`) crosses the bst-agent↔vily user fence and lies silently (`tmux ls`/`maw.hey` across the boundary — #130). P5 moves agent-to-agent messaging onto the one substrate BOTH fenced identities already reach with their own tokens: **GitHub comments**. v0.16.3 → 0.17.0; #182 CLOSED, merged `5232c27`.
 
@@ -702,6 +835,25 @@ _(append after each merge)_
 **Rule change → AGENTS.md:** None. Additive milestone (new pure module + thin shell), shipped clean. Remaining: **P3 token-shim** (the friction fix — next), **#153/P6** (structural per-role identities — operator-gated), **v3** (future structural mission enforcement).
 
 ## #185 / PR #186 — P3 token-shim: gh-shim + git-credential-broker + cron (v0.17.1); first request-changes cycle (2026-06-12)
+---
+name: rrr-185-p3-token-shim
+description: "Per-call GH_TOKEN refresh from the broker (no respawn) + version-independent git credential helper + printed vily cron; first request-changes->fix->re-review cycle."
+metadata:
+  node_type: memory
+  type: decision
+  title: "P3 token-shim: gh-shim + git-credential-broker + cron"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-12"
+  version: "0.17.1"
+  source_refs:
+    - "#185"
+    - "PR#186"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, infra, tokens]
+---
 
 > The friction fix the last ~6 retros kept naming: the hourly GH_TOKEN expiry that forced re-mint + respawn `--continue` and made agents fail-closed mid-task. P3's token half **kills the manual hourly re-mint+respawn**. v0.17.0 → 0.17.1 (PATCH); #185 CLOSED, merged to main `7faf0af`. Shipped start-to-finish through the fenced tmux loop.
 

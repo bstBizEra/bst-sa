@@ -3,6 +3,33 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.22.3] — 2026-06-14
+
+### Added
+
+- **Memory foundation completed** ([#212], Phase 1 tasks 3+4 of #207, closing the
+  memory foundation begun in ADR-0001 #208 and the bounded-cost index #210).
+  - **Backfilled the newest 8 rrr sections** of `memory.md` (#144, #166, #169, #172,
+    #175, #177, #182, #185) with ADR-0001 YAML front-matter — **additive only**, every
+    existing sentence byte-identical (a `git diff` shows inserted lines, zero prose
+    edits/deletions). This honors extend-only (Rule 5): enrichment over unchanged
+    meaning, pre-sanctioned by ADR-0001/#207. Forward-only — the older ~40 entries
+    stay header-only. `memory/INDEX.md` regenerated; the backfilled rows now carry
+    real `type` (`decision`) / `description` / `source_refs` instead of header-derived
+    `—`. The `#175 supersedes #172` lifecycle edge is recorded
+    (`supersedes` / `superseded_by`).
+  - **New playbook `knowledge/playbooks/memory-architecture.md`** — the #207
+    Lifecycle-Aware decision (foundation-now, triggers-gated), the 4 principles and
+    where BST-SA is strong (versioned / provenance) vs weak (bounded-cost /
+    multi-hop), the Phase-1 artifacts, **the regenerate discipline** (every
+    `memory.md` append must run `uv run python scripts/gen-memory-index.py` or
+    `test_index_is_fresh` goes red) with an "add a new rrr" mini-recipe, and the
+    Phase-2 / Option-A split triggers.
+  - Docs + additive metadata + index regen only — no DB/vector/graph, no runtime
+    path change. Still Phase 1.
+
+[#212]: https://github.com/BizEraERP/bst-sa/issues/212
+
 ## [0.22.2] — 2026-06-14
 
 ### Added

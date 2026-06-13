@@ -188,6 +188,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_templates.py",
         "tests/test_one_pane_rule.py",
         "tests/test_pipeline_runner.py",
+        # docs(memory): #212 memory-architecture playbook (Phase 1 task 4 of #207).
+        "knowledge/playbooks/memory-architecture.md",
     }
     if not files & expected:
         pytest.skip("not on the memory-index PR branch (expected files not in diff)")
