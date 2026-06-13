@@ -15,6 +15,7 @@ from bst_coffee.cost_report import build_cost_report
 from bst_coffee.csv_io import read_price_rows, write_price_rows
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE, get_usd_lak_rate
 from bst_coffee.rate_fetchers import bcel_fetcher
+from bst_coffee.selling_price import DEFAULT_MARGIN
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -33,6 +34,10 @@ def _build_parser() -> argparse.ArgumentParser:
     rate_group.add_argument(
         "--live-rate", action="store_true",
         help="fetch the current USD→LAK rate from BCEL (falls back to last-known on failure)",
+    )
+    report.add_argument(
+        "--margin", type=float, default=DEFAULT_MARGIN,
+        help="suggested-retail gross-margin fraction in [0,1) (default 0.30)",
     )
     return parser
 
@@ -61,7 +66,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"input file not found: {args.in_path}")  # exits 2
     try:
         rows = read_price_rows(args.in_path)
-        out_rows = build_cost_report(rows, exchange_rate=_resolve_rate(args))
+        out_rows = build_cost_report(
+            rows, exchange_rate=_resolve_rate(args), margin=args.margin
+        )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

@@ -3,6 +3,38 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.23.0] — 2026-06-14
+
+### Added
+
+- **Suggested retail price (`--margin`) in `bst-coffee report`** ([#218], the first
+  real product feature through the loop). The report now tells the full story —
+  **ICO price (USD) → LAK landed cost → suggested retail price** at a configurable
+  gross margin — by **reusing** the existing `selling_price.suggest_retail_price`
+  (no re-implementation; `selling_price.py`, `csv_io.py`, and the landed-cost path
+  are untouched).
+  - `cost_report.build_cost_report` gains `margin: float = DEFAULT_MARGIN` and
+    appends a `suggested_retail_lak` column per row (`{**row, "lak_cost": …,
+    "suggested_retail_lak": suggest_retail_price(lak_cost, margin)}`). Input rows
+    are still not mutated, empty input → empty list, and the row-index error
+    convention for missing/non-numeric `price_usd` is unchanged. An **up-front
+    guard** (`suggest_retail_price(0.0, margin)`) validates the margin once via the
+    canonical `[0,1)` bounds before the row loop — delegating to the authoritative
+    contract (no parallel bounds check) and making rejection deterministic
+    regardless of row count (empty-input + bad-margin errors instead of silently
+    writing an empty file).
+  - `bst-coffee report` gains an optional `--margin` flag (a gross-margin fraction
+    in `[0,1)`, default `selling_price.DEFAULT_MARGIN` = 0.30, single-sourced). A
+    bad-but-float margin (`-0.5`/`1.5`) → the delegated `ValueError` → the existing
+    `Error:` / exit 1 path (no new error code); a non-float (`abc`) → argparse exit
+    2. The new `suggested_retail_lak` column flows to the output CSV via the
+    unchanged `write_price_rows` (appended last, after `lak_cost`).
+  - Minor bump (new back-compat CLI flag + additive output column; existing columns
+    unchanged, default reproduces prior pricing). The itemized landed-cost model
+    (replacing the flat `LANDED_MULTIPLIER`) remains a separate flagship issue.
+
+[#218]: https://github.com/BizEraERP/bst-sa/issues/218
+
 ## [0.22.5] — 2026-06-14
 
 ### Added

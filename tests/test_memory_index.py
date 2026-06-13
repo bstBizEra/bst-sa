@@ -193,6 +193,11 @@ def test_no_unrelated_modifications() -> None:
         # feat(maw): #216 rrr-coverage advisory on the P4 status board.
         "src/bst_coffee/maw/status.py",
         "src/bst_coffee/maw/orchestrator.py",
+        # feat(coffee): #218 suggested retail price (--margin) in bst-coffee report.
+        "src/bst_coffee/cost_report.py",
+        "tests/test_cost_report.py",
+        "src/bst_coffee/cli.py",
+        "tests/test_report_cli.py",
     }
     if not files & expected:
         pytest.skip("not on the memory-index PR branch (expected files not in diff)")
