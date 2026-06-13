@@ -1,5 +1,7 @@
 # memory.md — Project Learnings (lightweight)
 
+> → see [`memory/INDEX.md`](memory/INDEX.md) for the queryable index — read it first, then jump to the one section you need (Phase-1 bounded query cost, #210).
+
 > The **Architect reads this before planning each task.** Keep it short. Append one
 > section per shipped task during the retrospective (`rrr`). Don't let it bloat.
 

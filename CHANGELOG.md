@@ -3,6 +3,34 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.22.2] — 2026-06-14
+
+### Added
+
+- **Bounded-cost memory index** ([#210], Phase 1 task 2 of #207, Option B —
+  index-first). `memory.md` stays the canonical, byte-stable source of truth; a new
+  retained utility `scripts/gen-memory-index.py` generates `memory/INDEX.md` — a
+  compact, regenerable *view* (name · type · one-line desc · source_refs · link)
+  so an agent reads the index then jumps to the one section it needs instead of
+  loading the whole ~745-line archive. The index is never a 2nd source of truth:
+  if stale/deleted, re-run the script; git + `memory.md` remain canonical.
+  - **Pure core** (`render_index` / `derive_row` / `sections_from_markdown` +
+    helpers): deterministic, idempotent, no IO/network/clock — only `main()` does
+    file IO. Per section it prefers ADR-0001 front-matter when present, else derives
+    `name`/`type`/`description`/`source_refs` from the header (GitHub-accurate
+    anchors), so it indexes today's header-only entries and enriches automatically
+    as the task-3 backfill lands. Forward-compatible: also globs `memory/rrr-*.md`
+    once the Option-A split happens (one generator, both layouts).
+  - A **freshness drift-guard** test (`test_index_is_fresh`) re-renders over the
+    real `memory.md` and asserts byte-equality with the committed `memory/INDEX.md`,
+    so any append that forgets to regenerate fails CI with the fix command. **The
+    accepted discipline: every future `memory.md` append must regenerate the index.**
+  - Adds a Rule-13a sidecar `scripts/gen-memory-index.meta.yaml` and a 2-line
+    pointer at the top of `memory.md`. Still Phase 1 — the physical per-file split
+    (Option A) stays trigger-gated; no DB/vector/graph, no `bst_coffee` runtime path.
+
+[#210]: https://github.com/BizEraERP/bst-sa/issues/210
+
 ## [0.22.1] — 2026-06-14
 
 ### Added
