@@ -1,0 +1,195 @@
+"""Tests for scripts/gen-memory-index.py — the bounded-cost memory index (#210).
+
+Phase-1 task 2 of #207 (Option B, index-first). The asserted core
+(``render_index`` / ``derive_row`` / ``sections_from_markdown`` and helpers) is
+pure: deterministic, idempotent, no IO/network/clock. The freshness test is the
+honesty drift-guard — it re-renders the index over the REAL ``memory.md`` and
+asserts byte-equality with the committed ``memory/INDEX.md``, so any append that
+forgets to regenerate fails CI with a copy-pasteable fix command.
+
+The generator lives under ``scripts/`` with a hyphenated filename (not an
+importable module name), so it is loaded from its path via importlib.
+"""
+
+from __future__ import annotations
+
+import ast
+import glob
+import importlib.util
+import inspect
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "scripts" / "gen-memory-index.py"
+
+
+def _load_module():
+    """Load the hyphen-named generator from its file path (no __main__ run)."""
+    spec = importlib.util.spec_from_file_location("gen_memory_index", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+gen = _load_module()
+
+
+def test_header_parsing_extracts_refs() -> None:
+    """A header-only section derives name (kebab), the header as desc, and refs.
+
+    ``#NNN`` / ``PR #MMM`` are regex-extracted into ``source_refs`` in order, and
+    the link is a GitHub-accurate anchor into the source file.
+    """
+    text = "## #205 / PR #206 — Identity gating\n\nsome prose\n"
+    sections = gen.sections_from_markdown(text, link_target="../memory.md")
+    assert len(sections) == 1
+    row = gen.derive_row(sections[0])
+
+    assert row["name"] == "205-pr-206-identity-gating"
+    assert row["type"] == "—"
+    assert row["desc"] == "#205 / PR #206 — Identity gating"
+    assert row["refs"] == ["#205", "PR#206"]
+    assert row["link"] == "../memory.md#205--pr-206--identity-gating"
+
+
+def test_frontmatter_overrides_header() -> None:
+    """A section WITH ADR-0001 front-matter yields front-matter fields, not header-derived."""
+    text = (
+        "## #999 / PR #1000 — Plain header title\n"
+        "---\n"
+        "name: rrr-205-identity-gated-authority\n"
+        'description: "Custom description from front-matter"\n'
+        "metadata:\n"
+        "  type: decision\n"
+        "  source_refs:\n"
+        '    - "#205"\n'
+        '    - "PR#206"\n'
+        "---\n"
+        "\nprose body\n"
+    )
+    sections = gen.sections_from_markdown(text, link_target="../memory.md")
+    row = gen.derive_row(sections[0])
+
+    assert row["name"] == "rrr-205-identity-gated-authority"
+    assert row["type"] == "decision"
+    assert row["desc"] == "Custom description from front-matter"
+    assert row["refs"] == ["#205", "PR#206"]
+    # The link still anchors on the real header (front-matter does not move it).
+    assert row["link"] == "../memory.md#999--pr-1000--plain-header-title"
+
+
+def test_render_is_idempotent() -> None:
+    """Rendering the same sections twice is byte-identical (a deterministic view)."""
+    text = "## #1 — Alpha\n\nx\n\n## #2 — Beta\n\ny\n"
+    sections = gen.sections_from_markdown(text, link_target="../memory.md")
+    first = gen.render_index(sections)
+    second = gen.render_index(sections)
+    assert first == second
+    # build_index is the full composition and must be idempotent too.
+    assert gen.build_index(text) == gen.build_index(text)
+
+
+def test_index_is_fresh() -> None:
+    """The committed memory/INDEX.md equals a fresh render over the real memory.md.
+
+    Mirrors the IO wrapper exactly (memory.md + any memory/rrr-*.md), so a stale
+    index — an append that forgot to regenerate — fails here with the fix command.
+    """
+    memory_text = (REPO_ROOT / "memory.md").read_text(encoding="utf-8")
+    rrr_files = [
+        (Path(p).name, Path(p).read_text(encoding="utf-8"))
+        for p in sorted(glob.glob(str(REPO_ROOT / "memory" / "rrr-*.md")))
+    ]
+    expected = gen.build_index(memory_text, rrr_files)
+    committed = (REPO_ROOT / "memory" / "INDEX.md").read_text(encoding="utf-8")
+    assert committed == expected, (
+        "memory/INDEX.md is stale — regenerate with: "
+        "uv run python scripts/gen-memory-index.py"
+    )
+
+
+def test_core_has_no_io() -> None:
+    """Static guard: the module's top-level imports are pure (no IO modules).
+
+    The only impure seam is ``main()``, which imports ``glob`` / ``pathlib``
+    *inside* the function — so the module top level (and therefore the pure core)
+    imports nothing but ``re`` / ``__future__``. We also scan each pure function's
+    source for IO/clock call tokens.
+    """
+    source = SCRIPT.read_text(encoding="utf-8")
+    # Only module-level (col_offset == 0) imports count as the core's surface;
+    # main()'s glob/pathlib imports are indented inside the function.
+    tree = ast.parse(source)
+    core_imports = {
+        a.name.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import) and node.col_offset == 0
+        for a in node.names
+    }
+    core_imports |= {
+        node.module.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module and node.col_offset == 0
+    }
+    assert core_imports <= {"__future__", "re"}, f"core imports IO: {sorted(core_imports)}"
+
+    forbidden = ["open(", "subprocess", "socket", "urllib", "requests",
+                 ".read_text", ".write_text", "glob.", "datetime", "time.", "Path("]
+    pure_fns = [
+        gen.extract_refs, gen.slug, gen.github_anchor, gen.parse_frontmatter,
+        gen.derive_row, gen.sections_from_markdown, gen.render_index, gen.build_index,
+    ]
+    for fn in pure_fns:
+        fn_src = inspect.getsource(fn)
+        present = [tok for tok in forbidden if tok in fn_src]
+        assert not present, f"{fn.__name__} must stay pure; found: {present}"
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs main only touches the memory-index surface (#210)."""
+    import subprocess
+
+    import pytest
+
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # feat/memory-index-210 (#210): bounded-cost index + generator + sidecar + tests.
+        "scripts/gen-memory-index.py",
+        "scripts/gen-memory-index.meta.yaml",
+        "memory/INDEX.md",
+        "memory.md",
+        "tests/test_memory_index.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        # One-pass scope-guard updates across the firing guards.
+        "tests/test_banner_extension.py",
+        "tests/test_gh_shim.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
+    }
+    if not files & expected:
+        pytest.skip("not on the memory-index PR branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"

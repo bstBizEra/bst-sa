@@ -1,0 +1,11 @@
+name: "gen-memory-index.py"
+description: "Regenerate memory/INDEX.md, the bounded-cost query index over memory.md (Phase-1 task 2 of #207, Option B index-first). memory.md + git stay canonical; INDEX.md is a regenerable view, never a 2nd source of truth."
+author: "bst-sa-engin"
+created_at: "2026-06-14T00:00:00Z"
+used_count: 1
+last_used: "2026-06-14T00:00:00Z"
+one_time_fix: false
+utility_classification: "validation"
+approved_by: ["architect"]
+has_tests: true
+security_reviewed: true

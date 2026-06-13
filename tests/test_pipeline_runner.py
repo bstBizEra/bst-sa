@@ -273,6 +273,12 @@ def test_no_unrelated_modifications() -> None:
         # docs(adr): ADR-0001 memory metadata schema (Phase 1 of #207).
         "docs/adr/0001-memory-metadata-schema.md",
         "docs/adr/README.md",
+        # feat/memory-index-210 (#210): bounded-cost index + generator + sidecar + tests.
+        "scripts/gen-memory-index.py",
+        "scripts/gen-memory-index.meta.yaml",
+        "memory/INDEX.md",
+        "memory.md",
+        "tests/test_memory_index.py",
     }
     if not files & expected:
         pytest.skip("not on the feat/pipeline-runner-m4 PR branch (expected files not in diff)")
