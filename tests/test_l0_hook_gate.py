@@ -536,6 +536,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_index.py",
         # docs(memory): #212 memory-architecture playbook (Phase 1 task 4 of #207).
         "knowledge/playbooks/memory-architecture.md",
+        # feat(coffee): #218 suggested retail price (--margin) in bst-coffee report.
+        "src/bst_coffee/cost_report.py",
+        "tests/test_cost_report.py",
     }
     if not files & expected:
         pytest.skip("not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)")
