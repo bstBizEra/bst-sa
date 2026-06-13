@@ -120,6 +120,9 @@ def test_no_unrelated_modifications() -> None:
         # P6 identity-gated authority (#205): playbook §2 key-path housekeeping fix.
         "knowledge/playbooks/p6-per-role-identities.md",
         "tests/test_maw_status.py",
+        # docs(adr): ADR-0001 memory metadata schema (Phase 1 of #207).
+        "docs/adr/0001-memory-metadata-schema.md",
+        "docs/adr/README.md",
     }
     if not files & expected:
         pytest.skip("not on the banner-ext branch (expected files not in diff)")

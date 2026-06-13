@@ -234,6 +234,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_templates.py",
         "tests/test_one_pane_rule.py",
         "tests/test_pipeline_runner.py",
+        # docs(adr): ADR-0001 memory metadata schema (Phase 1 of #207).
+        "docs/adr/0001-memory-metadata-schema.md",
+        "docs/adr/README.md",
     }
     if not files & expected:
         pytest.skip("not on the P4 status-board PR branch (expected files not in diff)")
