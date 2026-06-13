@@ -35,6 +35,7 @@ keys/bst-sa-agent.app-id
 keys/bst-sa-agent.private-key.pem
 keys/*.gh-token
 keys/.gh-token
+keys/.gh-token-*
 agents/**/.gh-token
 agents/.bst-agent-gh-token
 keys/manifest-agent*.json
