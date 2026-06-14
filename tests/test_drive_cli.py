@@ -229,6 +229,12 @@ def test_no_unrelated_modifications() -> None:
         # feat(coffee): #235 quote --out CSV line-item breakdown (#228 P2).
         "src/bst_coffee/cli.py",
         "tests/test_quote_cli.py",
+        # feat(coffee): #229 DAP-bonded delivery mode (LDC Binh Duong).
+        "src/bst_coffee/export_cost.py",
+        "src/bst_coffee/config.py",
+        "tests/test_export_cost.py",
+        "tests/test_config.py",
+        "docs/research/coffee-export-cost-model.md",
     }
     if not files & expected:
         pytest.skip("not on the os2-drive-hardening PR branch (expected files absent)")

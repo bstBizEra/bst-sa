@@ -20,7 +20,7 @@ from bst_coffee.coffee_cost import (
     LandedRates,
     default_landed_rates,
 )
-from bst_coffee.export_cost import ExportParams, default_export_params
+from bst_coffee.export_cost import DELIVERY_MODES, ExportParams, default_export_params
 from bst_coffee.selling_price import DEFAULT_MARGIN
 
 # The [landed] keys that map 1:1 to LandedRates fields.
@@ -43,7 +43,8 @@ _FX_FIELDS = frozenset({"ttl_seconds"})
 _PROCESSING_FIELDS = frozenset(
     {"wet", "hulling", "grading", "packaging", "warehousing"}
 )
-# The [export] keys (#228 — export build-up rates / FOB add-ons).
+# The [export] keys (#228 — export build-up rates / FOB add-ons; #229 adds the
+# delivery_mode selector + the bonded_delivery add-on).
 _EXPORT_FIELDS = frozenset(
     {
         "conversion_ratio",
@@ -56,6 +57,8 @@ _EXPORT_FIELDS = frozenset(
         "border",
         "transit",
         "thc",
+        "delivery_mode",
+        "bonded_delivery",
     }
 )
 # Valid coffee types — the same set coffee_cost keys its duty defaults on.
@@ -77,7 +80,8 @@ class ConfigValues:
     margin: float | None
     fx_ttl_seconds: float | None = None
     processing: dict[str, float] = field(default_factory=dict)  # #228 [processing]
-    export: dict[str, float] = field(default_factory=dict)  # #228 [export]
+    export: dict[str, float] = field(default_factory=dict)  # #228 [export] (numeric keys)
+    export_delivery_mode: str | None = None  # #229 [export].delivery_mode (a string)
 
 
 def _as_float(value: object, where: str) -> float:
@@ -147,8 +151,20 @@ def parse_config(raw: dict) -> ConfigValues:
     unknown_export = set(export_raw) - _EXPORT_FIELDS
     if unknown_export:
         raise ValueError(f"unknown key in [export]: {sorted(unknown_export)[0]!r}")
+    # #229: delivery_mode is a validated STRING selector (like [report].coffee_type),
+    # kept off the numeric ``export`` dict; every other [export] key coerces to float.
+    export_delivery_mode = export_raw.get("delivery_mode")
+    if export_delivery_mode is not None and export_delivery_mode not in DELIVERY_MODES:
+        raise ValueError(
+            f"[export].delivery_mode must be one of {sorted(DELIVERY_MODES)}, "
+            f"got {export_delivery_mode!r}"
+        )
     processing = {k: _as_float(v, f"[processing].{k}") for k, v in processing_raw.items()}
-    export = {k: _as_float(v, f"[export].{k}") for k, v in export_raw.items()}
+    export = {
+        k: _as_float(v, f"[export].{k}")
+        for k, v in export_raw.items()
+        if k != "delivery_mode"
+    }
 
     return ConfigValues(
         landed=landed,
@@ -157,6 +173,7 @@ def parse_config(raw: dict) -> ConfigValues:
         fx_ttl_seconds=fx_ttl_seconds,
         processing=processing,
         export=export,
+        export_delivery_mode=export_delivery_mode,
     )
 
 
@@ -210,6 +227,7 @@ def resolve_export_params(
     *,
     entry_point: str,
     coffee_type: str,
+    delivery_mode: str | None = None,
     conversion_ratio: float | None = None,
     reject_pct: float | None = None,
     wet: float | None = None,
@@ -225,17 +243,24 @@ def resolve_export_params(
     transit: float | None = None,
     thc: float | None = None,
     export_levy_pct: float | None = None,
+    bonded_delivery: float | None = None,
 ) -> ExportParams:
-    """Resolve the export :class:`ExportParams` with **flag > config > default** — pure (#228).
+    """Resolve the export :class:`ExportParams` with **flag > config > default** — pure (#228/#229).
 
-    ``entry_point`` / ``coffee_type`` are the required CLI selectors (not config). The
-    base is :func:`~bst_coffee.export_cost.default_export_params` (the documented
-    entry×type defaults); each setting is overlaid with the config ``[export]`` /
-    ``[processing]`` value, then the non-``None`` CLI flag (flag wins). The final
-    ``ExportParams(...)`` runs ``__post_init__`` (delegated validation). CLI values are
-    explicit params (not an argparse ``Namespace``) so this core is testable.
+    ``entry_point`` / ``coffee_type`` are the required CLI selectors (not config).
+    ``delivery_mode`` (#229) is resolved **first** (flag → ``cfg.export_delivery_mode``
+    → ``"fob_laem_chabang"``) because the per-route ``transit``/``bonded_delivery``
+    defaults depend on it — exactly as ``coffee_type`` seeds the duty default. The base
+    is :func:`~bst_coffee.export_cost.default_export_params(entry, type, mode)`; each
+    setting is overlaid with the config ``[export]`` / ``[processing]`` value, then the
+    non-``None`` CLI flag (flag wins). The final ``ExportParams(...)`` runs
+    ``__post_init__`` (delegated validation). CLI values are explicit params (not an
+    argparse ``Namespace``) so this core is testable.
     """
-    base = default_export_params(entry_point, coffee_type)
+    resolved_mode = (
+        delivery_mode or cfg.export_delivery_mode or "fob_laem_chabang"
+    )
+    base = default_export_params(entry_point, coffee_type, resolved_mode)
     overlay: dict[str, float] = {}
 
     def pick(param: str, source: dict[str, float], key: str, cli_value: float | None) -> None:
@@ -254,6 +279,7 @@ def resolve_export_params(
     pick("border_usd", cfg.export, "border", border)
     pick("transit_usd", cfg.export, "transit", transit)
     pick("thc_usd", cfg.export, "thc", thc)
+    pick("bonded_delivery_usd", cfg.export, "bonded_delivery", bonded_delivery)
     pick("wet_usd", cfg.processing, "wet", wet)
     pick("hulling_usd", cfg.processing, "hulling", hulling)
     pick("grading_usd", cfg.processing, "grading", grading)

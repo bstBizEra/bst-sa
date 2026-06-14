@@ -15,10 +15,16 @@ import pytest
 
 from bst_coffee.export_cost import (
     CONTAINER_KG,
+    DEFAULT_BONDED_DELIVERY_USD,
     DEFAULT_CONVERSION,
+    DEFAULT_TRANSIT_BINH_DUONG_USD,
+    DEFAULT_TRANSIT_USD,
+    DELIVERY_MODES,
     ExportParams,
+    _addons_for,
     cost_breakdown,
     default_export_params,
+    delivered_cost,
     exw_cost,
     fob_cost,
 )
@@ -153,3 +159,91 @@ def test_replace_keeps_validation() -> None:
     """Overriding via dataclasses.replace re-runs __post_init__."""
     with pytest.raises(ValueError):
         replace(default_export_params("green", "arabica"), margin=1.0)
+
+
+# --- #229: delivery-mode dimension -------------------------------------------
+
+
+def _mode_preflight(delivery_mode: str, **over) -> ExportParams:
+    """The §6 exact stack: exw == 10.00, add-ons inland .50/clear .25/docs .25/
+    border .25/transit .50/thc .25/bonded .50, levy 0 — overridable per case."""
+    base = dict(
+        entry_point="parchment", coffee_type="arabica", conversion_ratio=1.25,
+        reject_pct=0.25, hulling_usd=0.25, grading_usd=0.25, packaging_usd=0.50,
+        warehousing_usd=0.50, margin=0.50, inland_usd=0.50, clearance_usd=0.25,
+        docs_usd=0.25, border_usd=0.25, transit_usd=0.50, thc_usd=0.25,
+        bonded_delivery_usd=0.50, export_levy_pct=0.0, delivery_mode=delivery_mode,
+    )
+    base.update(over)
+    return ExportParams(**base)
+
+
+def test_addons_for_each_mode() -> None:
+    """The applicability map: exw none; fob has thc not bonded; dap has bonded not thc."""
+    assert _addons_for("exw") == ()
+    assert _addons_for("fob_laem_chabang") == ("inland", "clearance", "docs", "border", "transit", "thc")
+    fob, dap = _addons_for("fob_laem_chabang"), _addons_for("dap_bonded_binh_duong")
+    assert "thc" in fob and "bonded_delivery" not in fob
+    assert "bonded_delivery" in dap and "thc" not in dap
+
+
+def test_fob_mode_delivered_back_compat() -> None:
+    """fob_laem_chabang delivered == 12.00 (== today's FOB); bonded excluded."""
+    bd = cost_breakdown(2.00, _mode_preflight("fob_laem_chabang"))
+    assert bd["exw"] == 10.00
+    assert bd["delivered"] == 12.00
+    assert bd["delivered"] == bd["fob"]                  # alias holds
+    assert bd["bonded_delivery"] == 0.0                  # not applied in FOB mode
+
+
+def test_dap_bonded_delivered_excludes_thc() -> None:
+    """dap_bonded_binh_duong (transit .75) → 12.50; thc EXCLUDED even when thc_usd set."""
+    bd = cost_breakdown(2.00, _mode_preflight("dap_bonded_binh_duong", transit_usd=0.75))
+    assert bd["exw"] == 10.00
+    assert bd["delivered"] == 12.50                      # 10 + .5+.25+.25+.25+.75+.50
+    assert bd["thc"] == 0.0                              # excluded despite thc_usd=0.25
+    assert bd["bonded_delivery"] == 0.50                 # applied
+    assert bd["delivery_mode"] == "dap_bonded_binh_duong"
+
+
+def test_exw_mode_delivered_equals_exw() -> None:
+    """exw mode → no add-ons; delivered == exw == 10.00."""
+    bd = cost_breakdown(2.00, _mode_preflight("exw"))
+    assert bd["delivered"] == 10.00 == bd["exw"]
+    assert bd["thc"] == 0.0 and bd["bonded_delivery"] == 0.0 and bd["transit"] == 0.0
+
+
+def test_default_mode_breakdown_byte_identical() -> None:
+    """The pre-#229 keys/values are unchanged for the default mode; fob/fob_cost intact."""
+    p = _preflight()  # no delivery_mode → defaults to fob_laem_chabang
+    bd = cost_breakdown(2.00, p)
+    # The #228 values are exactly as before (test_full_stack_exact pins these).
+    assert bd["exw"] == 10.00
+    assert bd["fob_before_levy"] == 12.00
+    assert bd["fob"] == 15.00
+    # The new keys alias the old ones (back-compat).
+    assert bd["fob_before_levy"] == bd["delivered_before_levy"]
+    assert bd["fob"] == bd["delivered"]
+    assert fob_cost(2.00, p) == 15.00
+    assert delivered_cost(2.00, p) == bd["fob"]
+
+
+def test_delivery_mode_validation() -> None:
+    """A bad delivery_mode and a negative bonded_delivery_usd both raise ValueError."""
+    common = dict(entry_point="green", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0)
+    with pytest.raises(ValueError):
+        ExportParams(delivery_mode="dap_bonded_da_nang", **common)
+    with pytest.raises(ValueError):
+        ExportParams(bonded_delivery_usd=-0.1, **common)
+
+
+def test_default_export_params_seeds_mode_routes() -> None:
+    """default_export_params(..., mode) seeds the BD transit + bonded defaults."""
+    fob = default_export_params("green", "arabica")  # defaulted mode
+    assert fob.delivery_mode == "fob_laem_chabang"
+    assert fob.transit_usd == DEFAULT_TRANSIT_USD
+    dap = default_export_params("green", "arabica", "dap_bonded_binh_duong")
+    assert dap.delivery_mode == "dap_bonded_binh_duong"
+    assert dap.transit_usd == DEFAULT_TRANSIT_BINH_DUONG_USD
+    assert dap.bonded_delivery_usd == DEFAULT_BONDED_DELIVERY_USD
+    assert "dap_bonded_binh_duong" in DELIVERY_MODES

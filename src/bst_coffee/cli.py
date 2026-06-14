@@ -183,6 +183,19 @@ def _add_quote_parser(sub: argparse._SubParsersAction) -> None:
         help="also write the full itemized cost_breakdown as a one-row CSV to PATH "
              "(stdout EXW/FOB output is unchanged)",
     )
+    quote.add_argument(
+        "--delivery-mode", dest="delivery_mode",
+        choices=["exw", "fob_laem_chabang", "dap_bonded_binh_duong"],
+        default="fob_laem_chabang",
+        help="delivery term/destination (#229): exw (factory gate), fob_laem_chabang "
+             "(default, Lao→Thai port), or dap_bonded_binh_duong (delivered to LDC's "
+             "bonded warehouse in Binh Duong, VN — no port THC)",
+    )
+    quote.add_argument(
+        "--bonded-delivery", dest="bonded_delivery", type=float, default=None,
+        help="bonded-warehouse delivery/in-gate handling, USD/kg green "
+             "(only applies in dap_bonded_binh_duong mode)",
+    )
 
 
 def _discover_config(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str | None:
@@ -322,6 +335,15 @@ _LEVY_WARNING = (
     "unfinished-goods VAT with Lao Customs; at ~$4/kg a 10% levy adds ~$0.40/kg."
 )
 
+# Per-mode label for the delivered line (#229). ``exw`` → the EXW base IS the
+# delivered price (no second line); the others print a labeled delivered line.
+# ``fob_laem_chabang`` stays "FOB" so the default output is byte-identical to #228.
+_MODE_LABEL = {
+    "exw": "EXW (factory gate)",
+    "fob_laem_chabang": "FOB",
+    "dap_bonded_binh_duong": "DAP bonded (LDC Binh Duong)",
+}
+
 
 def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """The export build-up quote (#228): scalar inputs → EXW + FOB to stdout."""
@@ -353,6 +375,8 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
             transit=args.transit,
             thc=args.thc,
             export_levy_pct=args.export_levy_pct,
+            delivery_mode=args.delivery_mode,
+            bonded_delivery=args.bonded_delivery,
         )
         breakdown = cost_breakdown(farm_gate_usd, params)
     except ValueError as exc:
@@ -366,8 +390,13 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
     if args.currency == "LAK":
         print(f"FX rate (USD→LAK): {rate} ({source}) → {farm_gate_usd:.4f} USD/kg purchased")
     qty_kg = _resolve_qty_kg(args)
-    for label, key in (("EXW", "exw"), ("FOB", "fob")):
-        per_kg = breakdown[key]
+    # The EXW base is always printed; then the delivered line, labeled per mode (#229).
+    # In ``exw`` mode the EXW base IS the delivered price → no second line. For
+    # ``fob_laem_chabang`` this is byte-identical to #228 ("EXW:" then "FOB:").
+    lines = [("EXW", breakdown["exw"])]
+    if args.delivery_mode != "exw":
+        lines.append((_MODE_LABEL[args.delivery_mode], breakdown["delivered"]))
+    for label, per_kg in lines:
         line = (
             f"{label}: {per_kg:.4f} USD/kg | {per_kg * 1000:.2f} USD/MT | "
             f"{per_kg * CONTAINER_KG:.2f} USD/container ({int(CONTAINER_KG)} kg)"

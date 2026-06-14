@@ -95,6 +95,49 @@ EXW
 20ft is ~$70–120. `CONTAINER_KG = 19,200` (≈ 320 × 60 kg bags) converts per-kg ↔
 per-container.
 
+## 5b. DAP bonded — LDC Binh Duong (the 3rd delivery term, #229)
+
+A specific real buyer — **LDC (Louis Dreyfus Company) Vietnam** — takes green coffee
+**delivered to its customs-bonded warehouse** at the **Binh Duong plant, 8 Thống Nhất,
+Thủ Dầu Một (Thu Dau Mot), Bình Dương** — the industrial belt just north of Ho Chi Minh
+City. The term is **NOT FOB**: "export with all documents, delivered to a bonded
+warehouse" → effectively **DAP (Delivered At Place)** into a duty-suspended bond.
+
+**Build-up — swap the port leg for the overland+bond leg (no port THC, no vessel,
+no ocean freight):**
+
+```
+EXW
++ inland trucking   (origin → Lao border)
++ clearance/broker  (Lao export clearance)
++ docs              (phyto, CoO Form D / ATIGA, ICO CoO, invoice, packing list, SGS)
++ border            (crossing)
++ transit trucking  (Lao border → Thu Dau Mot / Binh Duong)   ← longer inland haul, no port
++ bonded_delivery   (in-gate delivery / handling at LDC's bonded warehouse)
+= delivered_before_levy
++ export_levy_pct × delivered_before_levy   ← DEFAULT 0 (⚠ see §6)
+= DELIVERED (DAP bonded)
+```
+
+- **Route:** Laos → a southern VN border crossing toward HCMC → Thu Dau Mot/Binh Duong
+  (the HCMC industrial belt; the existing EWEC / Da Nang corridors in the sources cover
+  the northern routes — the Binh Duong destination is a longer southern overland haul).
+  The exact freight is an **operator/research input** (the actual Laos→Binh Duong quote).
+- **Bonded-warehouse procedure (duty-suspended):** the goods enter a Vietnamese
+  **customs-bonded warehouse** where **import duty and VAT are SUSPENDED at the bond** —
+  the seller delivers in, and **the buyer (LDC) clears the goods from bond later** when
+  they draw them. The Lao exporter's obligation is *delivery-with-all-documents into the
+  bond*, not Vietnamese import clearance.
+- **Documents ("with all document"):** **CoO Form D (ATIGA)** is the relevant origin cert
+  for Laos↔Vietnam (ASEAN preference) — alongside phytosanitary, ICO Certificate of
+  Origin, commercial invoice, packing list, and SGS weight/quality.
+- **Two configurable estimates (labeled, overridable — same "⚠ confirm" posture as the
+  levy):** `transit` (Lao border → Binh Duong, the BD-route default
+  `DEFAULT_TRANSIT_BINH_DUONG_USD`) and `bonded_delivery`
+  (`DEFAULT_BONDED_DELIVERY_USD`). Both are placeholders pending the operator's real
+  freight quote and LDC's delivery/QC terms; override with `--transit` /
+  `--bonded-delivery` or `[export].transit` / `[export].bonded_delivery`.
+
 ## 6. Two HIGH-IMPACT unknowns (configurable + warned)
 
 1. **Export-tax classification.** Green-coffee export from Laos may be **0% zero-rated**
@@ -120,6 +163,8 @@ per-container.
 | packaging | 0.11 | ~0.05–0.17 (GrainPro + jute) |
 | warehousing / financing | 0.05 | thin data |
 | inland / clearance / docs / border / transit / thc | 0.06 / 0.03 / 0.02 / 0.02 / 0.05 / 0.005 | the FOB add-on stack (landlocked ~$0.08–0.18/kg total) |
+| transit (Binh Duong route) | 0.07 | ⚠ DAP-bonded only — Lao border → Thu Dau Mot; confirm freight quote |
+| bonded_delivery (LDC Binh Duong) | 0.03 | ⚠ DAP-bonded only — in-gate delivery/handling at bond; confirm |
 | reject_pct | 0.08 | ~0.03–0.10 |
 | export margin | 0.20 | exporter's call |
 | export_levy_pct | **0.0** | ⚠ confirm (0% vs ~10%) |

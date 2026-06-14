@@ -3,6 +3,41 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.31.0] — 2026-06-15
+
+### Added
+
+- **DAP-bonded delivery mode (LDC Binh Duong) — the 3rd delivery term** ([#229], the
+  last export-product piece). A `delivery_mode` dimension on the #228 engine, mirroring
+  `_stages_for` with an `_addons_for(delivery_mode)` applicability map — the mode selects
+  which post-EXW add-ons apply, reusing every existing line item (no duplication):
+  - `exw` (factory gate, no add-ons) · `fob_laem_chabang` (**default**, the #228 stack) ·
+    `dap_bonded_binh_duong` (inland + clearance + docs + border + transit-to-Binh-Duong +
+    `bonded_delivery`, **no port THC / vessel / ocean** — delivered to LDC's customs-bonded
+    warehouse, duty/VAT suspended at bond).
+  - `ExportParams` gains `delivery_mode` + `bonded_delivery_usd` (both defaulted →
+    back-compat); `cost_breakdown` is mode-aware and adds `bonded_delivery`,
+    `delivered_before_levy`, `delivered`, `delivery_mode` keys. **`fob_before_levy` / `fob`
+    are kept as back-compat aliases** of `delivered_before_levy` / `delivered`, so #228/#240
+    readers, the `quote --out` CSV, and `fob_cost` stay green; the default-mode breakdown is
+    byte-identical to pre-change. New `delivered_cost()` is the mode-agnostic accessor;
+    `default_export_params(entry, type, delivery_mode=...)` seeds the per-route `transit`
+    (Laem Chabang vs Binh Duong) + `bonded_delivery` defaults.
+  - **CLI:** `bst-coffee quote --delivery-mode {exw,fob_laem_chabang,dap_bonded_binh_duong}`
+    (default `fob_laem_chabang`) + `--bonded-delivery`; the delivered line is labeled per
+    mode (`exw` prints no second line). The default mode reproduces the #228 `EXW:`/`FOB:`
+    output exactly; the `--out` CSV gains the new columns (additive).
+  - **Config:** `[export].delivery_mode` (validated) + `[export].bonded_delivery`;
+    `resolve_export_params` resolves `delivery_mode` **first** (flag > config > default), as
+    `coffee_type` is, since the per-route transit default depends on it.
+  - `DEFAULT_TRANSIT_BINH_DUONG_USD` / `DEFAULT_BONDED_DELIVERY_USD` are labeled estimates
+    (overridable, "⚠ confirm freight quote" posture); `docs/research/coffee-export-cost-model.md`
+    gains a "DAP bonded — LDC Binh Duong" section (route, duty-suspended-at-bond procedure,
+    Form D / ATIGA doc set). Pure-core unit-tested (per-mode add-on set, thc-excluded, exact
+    prices 12.00/12.50/10.00, validation, config precedence). MINOR — fully back-compat.
+
+[#229]: https://github.com/BizEraERP/bst-sa/issues/229
+
 ## [0.30.0] — 2026-06-15
 
 ### Added
