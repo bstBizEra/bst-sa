@@ -60,6 +60,29 @@ maw hey architect "Read issue #1 and post plan"
 
 Phase 0 is done when `maw attach` works, the 3 panes are up, and CI is active.
 
+## Install a release (private repo)
+
+Pushing a `vX.Y.Z` tag builds the wheel + sdist and publishes them to a **private
+GitHub Release** (no PyPI). Because the repo is private, the practical install path
+is an **authenticated download**, then `uvx`/`pip` from the local wheel:
+
+```bash
+# 1) Authenticated download (works for the private repo):
+gh release download vX.Y.Z -R BizEraERP/bst-sa -p '*.whl'
+uvx --from ./bst_coffee-X.Y.Z-py3-none-any.whl bst-coffee report --in prices.csv --out out.csv
+#    or: pip install ./bst_coffee-X.Y.Z-py3-none-any.whl
+```
+
+You can also install directly from the asset URL, **but a private repo requires
+auth** (a token / `gh auth login`), so the `gh release download` path above is the
+real method — the bare URL form only works unauthenticated for *public* assets:
+
+```bash
+# 2) Direct URL — needs auth for a PRIVATE repo:
+uvx --from <wheel-asset-URL> bst-coffee report --in prices.csv --out out.csv
+pip install <wheel-asset-URL>
+```
+
 ## Tech stack
 
 Python · [`uv`](https://docs.astral.sh/uv/) · `pytest`. Run tests with `uv run pytest`.

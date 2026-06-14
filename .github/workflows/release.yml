@@ -1,0 +1,65 @@
+name: Release
+
+# On a SemVer tag push (vX.Y.Z), build the wheel + sdist and publish them as a
+# PRIVATE GitHub Release (the repo is private → the Release inherits private
+# visibility, collaborators only). SAFETY: no PyPI, no external registry, no
+# third-party publish action, no `secrets.*` — only `gh release create` with the
+# built-in GITHUB_TOKEN. Merging to main does NOT release; only a vX.Y.Z tag does.
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing vX.Y.Z tag to (re)release'
+        required: true
+
+permissions:
+  contents: write          # minimal — only to create the Release; nothing else
+
+jobs:
+  release:
+    name: build + publish private release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --all-extras --dev
+
+      - name: Resolve tag
+        # push → the pushed tag ref; workflow_dispatch → the provided input.
+        run: echo "TAG=${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}" >> "$GITHUB_ENV"
+
+      - name: Test gate
+        # Tag pushes don't run ci.yml (branch/PR-scoped), so verify green here
+        # before building or publishing.
+        run: uv run pytest -q
+
+      - name: Version-consistency guard
+        # Fail fast if the tag doesn't match bst_coffee.__version__ (== pyproject
+        # version after sync). Same pure code path the unit tests cover.
+        run: uv run python -m bst_coffee.release --check-tag "$TAG"
+
+      - name: Build wheel + sdist
+        run: uv build
+
+      - name: Extract release notes
+        run: uv run python -m bst_coffee.release --notes "${TAG#v}" > notes.md
+
+      - name: Publish private GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" dist/* --notes-file notes.md
