@@ -15,8 +15,14 @@ halt-line mapping is unit-tested with no live ``gh`` / tmux.
 
 from __future__ import annotations
 
+import os
 import sys
 from typing import Callable
+
+# The tmux window the dispatcher targets, overridable for the pilot (#237). The
+# real team runs in ``ai-bst-sa:0`` (panes ``.{1,2,3}``); ``brain`` stays the
+# default so nothing changes for an unset environment.
+_DEFAULT_TMUX_WINDOW = "brain"
 
 from bst_coffee.maw.orchestrator import (
     RETRY_ATTEMPTS,
@@ -78,7 +84,9 @@ def main(
     issue = int(args[0])
 
     reader = reader if reader is not None else GitHubReader()
-    dispatcher = dispatcher if dispatcher is not None else TmuxDispatcher()
+    if dispatcher is None:
+        window = os.environ.get("BST_TMUX_WINDOW", _DEFAULT_TMUX_WINDOW)
+        dispatcher = TmuxDispatcher(window=window)
     run = drive_fn if drive_fn is not None else drive
 
     result = run(

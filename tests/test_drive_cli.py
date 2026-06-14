@@ -129,8 +129,66 @@ def test_no_operator_preflight_present() -> None:
     assert 'login == "BizEraERP"' not in source
 
 
+def _done_drive():
+    """An injected drive_fn that returns immediately (its dispatcher is never used)."""
+    return _fake_drive(DriveResult([Action("done")], "done", None))
+
+
+def test_default_dispatcher_uses_env_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The default TmuxDispatcher targets ``BST_TMUX_WINDOW`` when set (#237 enabler).
+
+    No dispatcher is injected, so ``main`` constructs the default — monkeypatched
+    here to capture its kwargs (never touches real tmux). The fake ``drive_fn``
+    ignores the dispatcher, so ``dispatch`` is never called: no live tmux/gh.
+    """
+    captured: dict = {}
+
+    def fake_tmux(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(drive_cli, "TmuxDispatcher", fake_tmux)
+    monkeypatch.setenv("BST_TMUX_WINDOW", "ai-bst-sa:0")
+    code = drive_cli.main(["237"], reader=object(), drive_fn=_done_drive())
+    assert code == 0
+    assert captured["window"] == "ai-bst-sa:0"
+
+
+def test_default_dispatcher_window_defaults_to_brain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With ``BST_TMUX_WINDOW`` unset, the default window stays ``brain`` (no change)."""
+    captured: dict = {}
+
+    def fake_tmux(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(drive_cli, "TmuxDispatcher", fake_tmux)
+    monkeypatch.delenv("BST_TMUX_WINDOW", raising=False)
+    code = drive_cli.main(["237"], reader=object(), drive_fn=_done_drive())
+    assert code == 0
+    assert captured["window"] == "brain"
+
+
+def test_injected_dispatcher_skips_window_construction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An injected dispatcher bypasses TmuxDispatcher entirely — env is irrelevant."""
+
+    def boom(**kwargs):  # pragma: no cover - must never run
+        raise AssertionError("TmuxDispatcher constructed despite injected dispatcher")
+
+    monkeypatch.setattr(drive_cli, "TmuxDispatcher", boom)
+    monkeypatch.setenv("BST_TMUX_WINDOW", "ai-bst-sa:0")
+    code = drive_cli.main(
+        ["237"], reader=object(), dispatcher=object(), drive_fn=_done_drive()
+    )
+    assert code == 0
+
+
 def test_no_unrelated_modifications() -> None:
-    """Branch diff vs main only touches the OS-2 drive-hardening surface (#234)."""
+    """Branch diff vs main only touches the OS-2 drive-hardening surface (#234/#237)."""
     repo_root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         ["git", "diff", "--name-only", "origin/main", "HEAD"],
