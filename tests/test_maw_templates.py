@@ -547,6 +547,11 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_cost_report.py",
         "src/bst_coffee/cli.py",
         "tests/test_report_cli.py",
+        # feat(coffee): #220 itemized landed-cost model (coffee_cost + tests; the
+        # default-flip updated test_rate_fetchers' --live-rate landed-cost assertions).
+        "src/bst_coffee/coffee_cost.py",
+        "tests/test_coffee_cost.py",
+        "tests/test_rate_fetchers.py",
     }
     if not files & expected:
         pytest.skip("not on the MAW templates PR branch (expected files not in diff)")

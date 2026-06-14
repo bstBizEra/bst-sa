@@ -421,6 +421,9 @@ def test_no_unrelated_modifications() -> None:
         # feat(coffee): #218 suggested retail price (--margin) in bst-coffee report.
         "src/bst_coffee/cost_report.py",
         "tests/test_cost_report.py",
+        # feat(coffee): #220 itemized landed-cost model (coffee_cost + tests).
+        "src/bst_coffee/coffee_cost.py",
+        "tests/test_coffee_cost.py",
     }
     if not files & expected:
         pytest.skip(

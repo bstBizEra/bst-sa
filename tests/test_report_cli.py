@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import csv
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from bst_coffee.cli import main
+from bst_coffee.coffee_cost import LandedRates, calculate_lak_cost, default_landed_rates
 from bst_coffee.selling_price import DEFAULT_MARGIN, suggest_retail_price
 
 
@@ -47,14 +49,20 @@ def test_bad_csv_exits_1(tmp_path: Path, capsys) -> None:
     assert not out.exists()
 
 
-def test_rate_override(tmp_path: Path) -> None:
-    """--rate 21500 reflected: lak_cost = 2.0 * 21500 * 1.15 = 49450.0."""
+def test_rate_override_flagless_is_itemized_green(tmp_path: Path) -> None:
+    """#220 default flip: flagless `report` uses the itemized GREEN default, not ×1.15.
+
+    (Was the prior flagless→×1.15 test; `--rate` only fixes the FX rate.)
+    """
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
     assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500"]) == 0
     with open(out, newline="") as fh:
         row = next(csv.DictReader(fh))
-    assert float(row["lak_cost"]) == pytest.approx(49450.0)
+    expected = calculate_lak_cost(2.0, 21500, default_landed_rates("green"))
+    assert float(row["lak_cost"]) == pytest.approx(expected)
+    # And it is NOT the legacy ×1.15 placeholder value.
+    assert float(row["lak_cost"]) != pytest.approx(2.0 * 21500 * 1.15)
 
 
 def test_help_exits_0() -> None:
@@ -66,9 +74,10 @@ def test_help_exits_0() -> None:
 
 # --- #218: --margin flag → suggested_retail_lak column --------------------
 #
-# lak_cost = 2.0 * 21500 * 1.15 = 49450.0 (fixed via --rate so the retail values
-# are deterministic, no network).
-_LAK_COST = 2.0 * 21500 * 1.15
+# lak_cost is the itemized GREEN-default landed cost (#220 flip), computed from the
+# model so the retail values are deterministic and model-robust (--rate fixes FX).
+def _green_lak(rate: float) -> float:
+    return calculate_lak_cost(2.0, rate, default_landed_rates("green"))
 
 
 def test_cli_margin_flag(tmp_path: Path) -> None:
@@ -78,19 +87,19 @@ def test_cli_margin_flag(tmp_path: Path) -> None:
     assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500", "--margin", "0.5"]) == 0
     with open(out, newline="") as fh:
         row = next(csv.DictReader(fh))
-    assert float(row["lak_cost"]) == pytest.approx(_LAK_COST)
-    assert float(row["suggested_retail_lak"]) == pytest.approx(2 * _LAK_COST)
+    assert float(row["lak_cost"]) == pytest.approx(_green_lak(21500))
+    assert float(row["suggested_retail_lak"]) == pytest.approx(2 * _green_lak(21500))
 
 
 def test_cli_default_margin(tmp_path: Path) -> None:
-    """No --margin → column computed at DEFAULT_MARGIN (0.30)."""
+    """No --margin → column computed at DEFAULT_MARGIN (0.30) over the itemized lak_cost."""
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
     assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500"]) == 0
     with open(out, newline="") as fh:
         row = next(csv.DictReader(fh))
     assert float(row["suggested_retail_lak"]) == pytest.approx(
-        suggest_retail_price(_LAK_COST, DEFAULT_MARGIN)
+        suggest_retail_price(_green_lak(21500), DEFAULT_MARGIN)
     )
 
 
@@ -110,4 +119,71 @@ def test_cli_non_float_margin_exit_2(tmp_path: Path) -> None:
     out = tmp_path / "out.csv"
     with pytest.raises(SystemExit) as exc:
         main(["report", "--in", str(src), "--out", str(out), "--margin", "abc"])
+    assert exc.value.code == 2
+
+
+# --- #220: itemized landed-cost flags (--coffee-type + rate overrides) -----
+
+
+def test_cli_coffee_type_roasted(tmp_path: Path) -> None:
+    """--coffee-type roasted uses the roasted duty default (> green landed cost)."""
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500", "--coffee-type", "roasted"]) == 0
+    with open(out, newline="") as fh:
+        row = next(csv.DictReader(fh))
+    assert float(row["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21500, default_landed_rates("roasted"))
+    )
+    assert float(row["lak_cost"]) > _green_lak(21500)  # roasted duty 0.20 > green 0.05
+
+
+def test_cli_all_rate_flags_match_model(tmp_path: Path) -> None:
+    """All explicit rate flags → output lak_cost matches the LandedRates model exactly."""
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    code = main([
+        "report", "--in", str(src), "--out", str(out), "--rate", "2",
+        "--freight", "16", "--insurance-pct", "0.25", "--duty-pct", "0.5",
+        "--vat-pct", "0.25", "--handling", "0.5",
+    ])
+    assert code == 0
+    with open(out, newline="") as fh:
+        row = next(csv.DictReader(fh))
+    rates = LandedRates(
+        freight_usd=16, insurance_pct=0.25, duty_pct=0.5, vat_pct=0.25, handling_usd=0.5
+    )
+    assert float(row["lak_cost"]) == pytest.approx(calculate_lak_cost(2.0, 2, rates))
+
+
+def test_cli_duty_pct_overrides_type(tmp_path: Path) -> None:
+    """--duty-pct overrides the --coffee-type duty default (other defaults intact)."""
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main([
+        "report", "--in", str(src), "--out", str(out), "--rate", "21500",
+        "--coffee-type", "roasted", "--duty-pct", "0.05",
+    ]) == 0
+    with open(out, newline="") as fh:
+        row = next(csv.DictReader(fh))
+    overridden = replace(default_landed_rates("roasted"), duty_pct=0.05)
+    assert float(row["lak_cost"]) == pytest.approx(calculate_lak_cost(2.0, 21500, overridden))
+
+
+def test_cli_invalid_rate_exit_1(tmp_path: Path, capsys) -> None:
+    """A rate flag outside [0,1) → LandedRates ValueError → exit 1, Error:, --out not created."""
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    code = main(["report", "--in", str(src), "--out", str(out), "--duty-pct", "1.5"])
+    assert code == 1
+    assert "Error:" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_cli_non_float_rate_exit_2(tmp_path: Path) -> None:
+    """--vat-pct abc → argparse type error, exit 2."""
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    with pytest.raises(SystemExit) as exc:
+        main(["report", "--in", str(src), "--out", str(out), "--vat-pct", "abc"])
     assert exc.value.code == 2
