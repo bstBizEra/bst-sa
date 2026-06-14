@@ -147,6 +147,9 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/release.py",
         "tests/test_release.py",
         "README.md",
+        # feat(coffee): #226 FX rate cache (fx_cache core + tests).
+        "src/bst_coffee/fx_cache.py",
+        "tests/test_fx_cache.py",
     }
     if not files & expected:
         pytest.skip("not on the banner-ext branch (expected files not in diff)")

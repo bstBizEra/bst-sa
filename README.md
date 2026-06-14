@@ -83,6 +83,27 @@ uvx --from <wheel-asset-URL> bst-coffee report --in prices.csv --out out.csv
 pip install <wheel-asset-URL>
 ```
 
+## Exchange-rate cache (`--live-rate`)
+
+`bst-coffee report` caches the last successfully-fetched USD→LAK rate at
+`$XDG_CACHE_HOME/bst-coffee/usd_lak_rate.json` (default `~/.cache/bst-coffee/…`),
+so it doesn't re-scrape BCEL every run and degrades gracefully on a failure:
+
+- `--live-rate` — **cache-aware**: serve a fresh cached rate (within the TTL, no
+  scrape); else fetch → on success update the cache, on failure fall back to the
+  last-good cached rate, then to the built-in last-known rate.
+- `--refresh-rate` — **always scrape** (ignore TTL); updates the cache.
+- `--rate X` — use `X` verbatim, bypassing the cache and fetch entirely.
+- *no flag* — the built-in last-known rate; **no network, no cache read** (unchanged).
+
+The freshness window defaults to **6 hours**; override it in the rates config
+(#222) with an `[fx]` table:
+
+```toml
+[fx]
+ttl_seconds = 21600   # USD→LAK cache freshness window (default 6h)
+```
+
 ## Tech stack
 
 Python · [`uv`](https://docs.astral.sh/uv/) · `pytest`. Run tests with `uv run pytest`.

@@ -14,16 +14,29 @@ import argparse
 import importlib.metadata
 import os
 import sys
+import time
 import tomllib
 
+from bst_coffee import fx_cache
 from bst_coffee.config import ConfigValues, parse_config, resolve_settings
 from bst_coffee.cost_report import build_cost_report
 from bst_coffee.csv_io import read_price_rows, write_price_rows
-from bst_coffee.exchange_rate import LAST_KNOWN_RATE, get_usd_lak_rate
+from bst_coffee.exchange_rate import LAST_KNOWN_RATE
 from bst_coffee.rate_fetchers import bcel_fetcher
 
 # Auto-discovered config filename (CWD-only) when --config is omitted (#222).
 _DEFAULT_CONFIG_NAME = "bst-coffee.toml"
+# Machine-local FX-rate cache path (#226), XDG-cache convention — distinct from the
+# per-project CWD config (#222), and outside any repo so it can't leak into tests.
+_FX_CACHE_RELPATH = os.path.join("bst-coffee", "usd_lak_rate.json")
+
+
+def _xdg_cache_path() -> str:
+    """The FX-cache file path under ``$XDG_CACHE_HOME`` (default ``~/.cache``)."""
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".cache"
+    )
+    return os.path.join(base, _FX_CACHE_RELPATH)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -42,10 +55,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"TOML rates config (default: ./{_DEFAULT_CONFIG_NAME} if present)",
     )
     rate_group = report.add_mutually_exclusive_group()
-    rate_group.add_argument("--rate", type=float, default=None, help="explicit USD→LAK rate")
+    rate_group.add_argument(
+        "--rate", type=float, default=None,
+        help="explicit USD→LAK rate — bypasses the cache and fetch entirely",
+    )
     rate_group.add_argument(
         "--live-rate", action="store_true",
-        help="fetch the current USD→LAK rate from BCEL (falls back to last-known on failure)",
+        help="cache-aware USD→LAK rate: serve a fresh cached rate, else fetch from BCEL "
+             "(updates the cache; on failure → last-good cache → last-known)",
+    )
+    rate_group.add_argument(
+        "--refresh-rate", action="store_true",
+        help="force a fresh BCEL fetch ignoring cache TTL (always scrape; updates the cache)",
     )
     # #222: --margin / --coffee-type default to None so the config can win when the
     # flag is unset; the resolver restores DEFAULT_MARGIN / "green" (the #220
@@ -118,9 +139,20 @@ def _load_config(path: str | None) -> ConfigValues:
     return parse_config(raw)
 
 
-def _resolve_rate(args: argparse.Namespace) -> float | None:
-    if not args.live_rate:
+def _resolve_rate(args: argparse.Namespace, cfg: ConfigValues) -> float | None:
+    """Resolve the USD→LAK exchange rate for the report (#226 cache-aware).
+
+    ``--rate X`` → ``X`` verbatim (bypass: no cache, no fetch). ``--live-rate`` /
+    ``--refresh-rate`` → :func:`bst_coffee.fx_cache.resolve_rate` over the XDG cache
+    (TTL from ``[fx].ttl_seconds`` or :data:`fx_cache.DEFAULT_TTL_SECONDS`;
+    ``force=--refresh-rate`` always scrapes). No flag → ``None`` (default unchanged:
+    no cache read, no network — ``calculate_lak_cost`` then uses ``LAST_KNOWN_RATE``).
+    """
+    if args.rate is not None:
         return args.rate
+    if not (args.live_rate or args.refresh_rate):
+        return None
+    ttl = cfg.fx_ttl_seconds or fx_cache.DEFAULT_TTL_SECONDS
 
     def warning_fetcher() -> float:
         try:
@@ -132,7 +164,14 @@ def _resolve_rate(args: argparse.Namespace) -> float | None:
             )
             raise
 
-    return get_usd_lak_rate(warning_fetcher)
+    return fx_cache.resolve_rate(
+        fetcher=warning_fetcher,
+        now=time.time(),
+        ttl_seconds=ttl,
+        cache_path=_xdg_cache_path(),
+        last_known=LAST_KNOWN_RATE,
+        force=args.refresh_rate,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -155,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         rows = read_price_rows(args.in_path)
         out_rows = build_cost_report(
-            rows, exchange_rate=_resolve_rate(args), margin=margin, rates=rates
+            rows, exchange_rate=_resolve_rate(args, cfg), margin=margin, rates=rates
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)

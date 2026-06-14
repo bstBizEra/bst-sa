@@ -40,8 +40,12 @@ def test_unknown_report_key_raises() -> None:
 
 
 def test_unknown_top_level_table_ignored() -> None:
-    """An unknown top-level table (future [fx]) is ignored — forward-compat."""
-    cfg = parse_config({"fx": {"cache_ttl": 3600}, "landed": {"duty_pct": 0.05}})
+    """An unknown top-level table (future [release]) is ignored — forward-compat.
+
+    (#226 validated this design end-to-end: the formerly-unknown [fx] is now a
+    recognized table — see the [fx] tests below.)
+    """
+    cfg = parse_config({"release": {"sign": True}, "landed": {"duty_pct": 0.05}})
     assert cfg.landed == {"duty_pct": 0.05}
     assert cfg.coffee_type is None and cfg.margin is None
 
@@ -75,6 +79,37 @@ def test_coffee_type_invalid_raises() -> None:
 def test_coffee_type_roasted_ok() -> None:
     """A valid coffee_type is accepted."""
     assert parse_config({"report": {"coffee_type": "roasted"}}).coffee_type == "roasted"
+
+
+# --- #226: [fx] table (FX-cache TTL) --------------------------------------
+
+
+def test_fx_ttl_seconds_parsed() -> None:
+    """[fx].ttl_seconds is parsed onto ConfigValues.fx_ttl_seconds (int → float)."""
+    assert parse_config({"fx": {"ttl_seconds": 3600}}).fx_ttl_seconds == 3600.0
+
+
+def test_fx_ttl_seconds_absent_is_none() -> None:
+    """No [fx] table → fx_ttl_seconds is None (CLI uses DEFAULT_TTL_SECONDS)."""
+    assert parse_config({}).fx_ttl_seconds is None
+
+
+def test_unknown_fx_key_raises() -> None:
+    """An unknown [fx] key is rejected, naming it (same discipline as [landed])."""
+    with pytest.raises(ValueError, match="provider"):
+        parse_config({"fx": {"provider": "bcel"}})
+
+
+def test_fx_ttl_non_numeric_raises() -> None:
+    """A non-numeric [fx].ttl_seconds is rejected."""
+    with pytest.raises(ValueError):
+        parse_config({"fx": {"ttl_seconds": "six hours"}})
+
+
+def test_fx_ttl_non_positive_raises() -> None:
+    """A zero/negative [fx].ttl_seconds is rejected (must be positive)."""
+    with pytest.raises(ValueError, match="positive"):
+        parse_config({"fx": {"ttl_seconds": 0}})
 
 
 # --- resolve_settings: precedence flag > config > #220 default ------------

@@ -36,6 +36,8 @@ _LANDED_FIELDS = frozenset(
 )
 # The [report] keys (higher-level selectors).
 _REPORT_FIELDS = frozenset({"coffee_type", "margin"})
+# The [fx] keys (#226 — FX-cache settings). Only the cache TTL for now.
+_FX_FIELDS = frozenset({"ttl_seconds"})
 # Valid coffee types — the same set coffee_cost keys its duty defaults on.
 _COFFEE_TYPES = frozenset(DEFAULT_DUTY_BY_TYPE)
 
@@ -53,6 +55,7 @@ class ConfigValues:
     landed: dict[str, float]
     coffee_type: str | None
     margin: float | None
+    fx_ttl_seconds: float | None = None
 
 
 def _as_float(value: object, where: str) -> float:
@@ -69,16 +72,17 @@ def _as_float(value: object, where: str) -> float:
 def parse_config(raw: dict) -> ConfigValues:
     """Normalize + validate a raw TOML dict into :class:`ConfigValues` — pure.
 
-    Rejects an unknown key in ``[landed]`` or ``[report]`` with a ``ValueError``
-    naming it (a typo'd override → a silently-wrong report, which the #220 model
-    forbids); **ignores** unknown top-level tables (forward-compat for a future
-    ``[fx]`` / ``[release]``). Coerces ``int`` → ``float`` and rejects ``bool`` /
-    ``str`` numerics; validates ``coffee_type`` ∈ ``{green, roasted}`` or ``None``.
+    Rejects an unknown key in ``[landed]``, ``[report]`` or ``[fx]`` with a
+    ``ValueError`` naming it (a typo'd override → a silently-wrong report, which the
+    #220 model forbids); **ignores** unknown top-level tables (forward-compat).
+    Coerces ``int`` → ``float`` and rejects ``bool`` / ``str`` numerics; validates
+    ``coffee_type`` ∈ ``{green, roasted}`` or ``None`` and ``[fx].ttl_seconds`` > 0.
     Does NOT apply precedence or build a ``LandedRates`` (that is
     :func:`resolve_settings`).
     """
     landed_raw = raw.get("landed") or {}
     report_raw = raw.get("report") or {}
+    fx_raw = raw.get("fx") or {}
 
     unknown_landed = set(landed_raw) - _LANDED_FIELDS
     if unknown_landed:
@@ -86,6 +90,9 @@ def parse_config(raw: dict) -> ConfigValues:
     unknown_report = set(report_raw) - _REPORT_FIELDS
     if unknown_report:
         raise ValueError(f"unknown key in [report]: {sorted(unknown_report)[0]!r}")
+    unknown_fx = set(fx_raw) - _FX_FIELDS
+    if unknown_fx:
+        raise ValueError(f"unknown key in [fx]: {sorted(unknown_fx)[0]!r}")
 
     landed = {k: _as_float(v, f"[landed].{k}") for k, v in landed_raw.items()}
 
@@ -100,7 +107,20 @@ def parse_config(raw: dict) -> ConfigValues:
     if margin is not None:
         margin = _as_float(margin, "[report].margin")
 
-    return ConfigValues(landed=landed, coffee_type=coffee_type, margin=margin)
+    fx_ttl_seconds = fx_raw.get("ttl_seconds")
+    if fx_ttl_seconds is not None:
+        fx_ttl_seconds = _as_float(fx_ttl_seconds, "[fx].ttl_seconds")
+        if fx_ttl_seconds <= 0:
+            raise ValueError(
+                f"[fx].ttl_seconds must be positive, got {fx_ttl_seconds!r}"
+            )
+
+    return ConfigValues(
+        landed=landed,
+        coffee_type=coffee_type,
+        margin=margin,
+        fx_ttl_seconds=fx_ttl_seconds,
+    )
 
 
 def resolve_settings(

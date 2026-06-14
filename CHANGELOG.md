@@ -3,6 +3,44 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.27.0] — 2026-06-14
+
+### Added
+
+- **FX rate cache with TTL + last-good fallback** ([#226], Tier-1 infra 3/3 —
+  completes Tier-1). Hardens the brittle BCEL scrape: a successful fetch is cached
+  (rate + epoch timestamp) at `$XDG_CACHE_HOME/bst-coffee/usd_lak_rate.json`
+  (machine-local, distinct from the per-project #222 config), so within the TTL the
+  cached rate is served **without re-scraping**, and on a fetch failure the
+  **last-good cached rate** is used before falling back to `LAST_KNOWN_RATE`.
+  Reuse-only: `exchange_rate.py` (read-only `LAST_KNOWN_RATE` import), `bcel_fetcher`,
+  `coffee_cost`, `selling_price`, `csv_io` are untouched.
+  - **Pure decision core** `bst_coffee.fx_cache` (clock injected, no `time.time()`):
+    `cache_status(entry, now, ttl)` → `fresh`/`stale`/`miss` (miss on `None` or
+    malformed; fresh inclusive at the boundary) and `choose_rate(status, entry,
+    fetch_result, last_known)` → `(rate, should_persist)` for the whole chain
+    (`fetch_result` `None`/`<=0` = failure). The shell adds `read_cache` (any error →
+    `None`, fail-safe), `write_cache` (atomic tmp + `os.replace`, **best-effort —
+    a broken cache never breaks a report**), and `resolve_rate` (reads, classifies,
+    short-circuits a fresh cache without fetching, else fetches + persists). TTL
+    default `DEFAULT_TTL_SECONDS = 21600` (6h).
+  - **CLI:** new `--refresh-rate` (force a scrape, ignore TTL) in the mutually-
+    exclusive rate group. **`--live-rate` is now cache-aware** — it may serve a fresh
+    cached rate instead of always scraping (the hardening); `--refresh-rate` is the
+    always-scrape escape hatch. `--rate X` still bypasses cache + fetch; **the
+    flagless default is byte-identical** (`LAST_KNOWN_RATE`, no network, no cache read).
+  - **Config:** `parse_config` now recognizes an `[fx]` table (only `ttl_seconds`, a
+    positive number; unknown `[fx]` keys rejected with the same discipline) and
+    `ConfigValues` gains `fx_ttl_seconds`; the CLI resolves
+    `cfg.fx_ttl_seconds or DEFAULT_TTL_SECONDS`. This validates #222's forward-compat
+    ("ignore unknown top-level tables" → now recognize `[fx]`).
+  - All cache-touching tests inject a tmp cache path / tmp `$XDG_CACHE_HOME` and an
+    explicit `now` (no real `~/.cache`, no real sleep); existing `--live-rate` tests
+    run with an empty tmp cache so they still fetch. README documents the cache
+    location, the 6h TTL, `[fx].ttl_seconds`, and the flag semantics. Minor bump.
+
+[#226]: https://github.com/BizEraERP/bst-sa/issues/226
+
 ## [0.26.0] — 2026-06-14
 
 ### Added
