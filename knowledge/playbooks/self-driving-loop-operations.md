@@ -92,26 +92,32 @@ host can run it before driving — the one-liner is in `worktree-freshness.md` �
 
 ## 2. The drive loop — tick one stage at a time
 
-Run `drive()` from the operator/vily seat (it holds the tmux socket the dispatcher
-targets) with `max_iterations=1`, so each invocation advances exactly one stage and
-hands control back. The orchestrator auto-dispatches plan/build/review with the
-hardened paste-buffer submit; you re-tick after each agent finishes and at each gate.
+The supervised entry is the **`bst-maw-drive <issue>`** console script (OS-2 #234)
+— the coach kicks it from the operator/vily seat (it holds the tmux socket the
+dispatcher targets); it drives the issue to its next gate, prints ONE structured
+halt line, and exits with a code you can branch on (§8). Or call `drive()` directly
+with `max_iterations=1` to advance exactly one stage per tick and inspect the trace:
 
 ```bash
 uv run --project /opt/bst-sa python - <<'PY'
 from bst_coffee.maw import drive, GitHubReader, TmuxDispatcher
 
-actions = drive(
+result = drive(                            # -> DriveResult(actions, halt, pr)
     197,                                   # the issue to drive
     reader=GitHubReader(),
     dispatcher=TmuxDispatcher(window="ai-bst-sa:0", clear_settle=0.6),
     max_iterations=1,                      # ONE stage per tick — re-run to advance
     dry_run=False,                         # live: actually signs + dispatches
 )
-print(actions[-1].kind)                    # the stage this tick reached
+print(result.halt, result.actions[-1].kind)   # the halt reason + stage reached
 PY
 ```
 
+- `drive()` now returns a **`DriveResult`** NamedTuple — `result.actions` is the
+  trace (the old return value), `result.halt` is the structured stop reason
+  (`await_approval`/`await_merge`/`done`/`network`/`stalled`/`halted`/`exhausted`),
+  and `result.pr` is the linked PR number (for the `await_merge` line). Index the
+  trace via `result.actions[-1]`, **not** `result[-1]` (that's `pr`).
 - `dry_run=False` is what makes it live — `dry_run=True` decides + prints without
   dispatching (use it to preview the next action safely).
 - The returned trace's last action tells you where the loop stopped: an agent
@@ -258,3 +264,65 @@ Compare any run against the capstone's #197 run, the known-good reference:
   `uv run` / no-pipe contract (rule §5), not that the fence is wrong.
 - **Humans touched only +1 and merge.** Any other human intervention is a seam to
   log and file as an issue — that is exactly how the 7 above were found.
+
+---
+
+## 8. OS-2 (#234) — the hardened `bst-maw-drive` entry (governance model B)
+
+OS-2 Phase A graduates the loop from "the coach hand-ticks `drive()` in a heredoc"
+to a **single resilient kick** that survives a flaky network and refuses to spin
+forever. It is deliberately **model B**: the coach is the **legitimate `BizEraERP`
+delegate**, so there is **no credential separation and no "refuse if
+login==BizEraERP" pre-flight** (those are model-A only and were dropped). The
+quality gate stays exactly where it was — the coach reviews the plan/PR and posts
+the +1 / merges **as the delegate**, then re-kicks. Only the mechanical
+seat-routing is automated.
+
+### The kick + the halt table
+
+```bash
+bst-maw-drive 234        # drives #234 to its next gate, prints one halt line, exits
+```
+
+| `result.halt` | line printed | exit | what the coach does next |
+|---------------|--------------|------|--------------------------|
+| `await_approval` | `HALTED: await_approval — founder/delegate posts the +1 on #<n>` | `0` | review the plan, post the +1 (§3), re-kick |
+| `await_merge` | `HALTED: await_merge — merge PR #<m>` | `0` | review the PR + green CI, merge (§3), re-kick |
+| `done` | `DONE: #<n>` | `0` | nothing — the issue wound down |
+| `network` | `HALTED: network — transient gh failure after N retries; safe to re-run` | **≠0** | just re-run the same kick (idempotent — no partial action was taken) |
+| `stalled` | `HALTED: stalled at <kind> on #<n> — likely operator-push needed` | **≠0** | the bots can't advance it (e.g. ENGIN can't push `.github/`); the coach pushes by hand, then re-kicks |
+
+A `0` exit is a **clean human gate or terminal**; a non-zero exit is **"a human
+must do something before the next kick"**. That split is what lets a wrapper cron
+re-kick on `0`-gates after the human acts, and surface non-zero halts for
+attention.
+
+### The three resilience hardenings (all fail-SAFE)
+
+1. **Bounded network retry** (`_with_retry`): `GitHubReader.fetch` retries on a
+   **network-shaped** `gh` failure only — `could not resolve host` / `connection
+   timed out` / `temporary failure in name resolution` — with capped exponential
+   backoff (1s, 2s, 4s). A **404 / auth / parse** failure is FATAL: no retry, it
+   propagates immediately (retrying a 404 just wastes time and hides the real
+   error). The `tmux` dispatch path gets a lighter 2-attempt retry.
+2. **Fail-safe network halt**: if `fetch` still fails after its retries, `drive()`
+   takes **no dispatch and no partial action** — it returns the `network` halt, so
+   re-running is always safe.
+3. **Bounded CI poll + stall guard**: `await_ci` sleeps an injected interval
+   (default 30s) between re-fetches and is **capped** (`max_ci_polls`) — never a
+   tight `gh`-hammering loop; if CI never resolves it halts `stalled`. Separately,
+   if the **same routing action repeats with no state advance** `stall_limit` (K=3)
+   times — the operator-push / stuck case — it halts `stalled` rather than dispatch
+   the same mission forever.
+
+> The retry/poll **sleep is dependency-injected** (and the reader/dispatcher/`drive`
+> in the CLI are injectable) precisely so all of this is unit-tested with **no live
+> `gh`, no real `tmux`, and no real wall-clock** — see `tests/test_drive_cli.py` and
+> the OS-2 cases in `tests/test_maw_orchestrator.py`.
+
+> ⚠️ **`stalled` ≠ a bug to silence.** It is the loop telling you a human step is
+> needed (most often an operator push for a path the bots lack scope on, e.g.
+> `.github/` workflows). Don't raise `stall_limit` to paper over it — do the push.
+
+This builds on, and does not replace, §2's per-tick `drive()` — `bst-maw-drive` is
+the supervised wrapper around it for the common "drive to the next gate" kick.

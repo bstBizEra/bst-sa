@@ -38,10 +38,11 @@ import os
 import re
 import secrets
 import subprocess
+import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable, NamedTuple, Protocol
 
 from bst_coffee.maw.controller import Action, MawState, next_action
 from bst_coffee.maw.mailbox import Message, format_message, parse_inbox
@@ -100,6 +101,81 @@ def _author_of(item: dict) -> str:
     """
     login = str(((item.get("author") or {}).get("login")) or "")
     return login.removesuffix("[bot]")
+
+
+# --- OS-2 (#234): network-retry resilience + drive() fail-safe halts ---------
+
+# Default bounded retry attempts for a transient gh failure (the drive CLI quotes
+# this in its "after N retries" network-halt line).
+RETRY_ATTEMPTS = 4
+_RETRY_MAX_DELAY = 4.0  # cap the exponential backoff (1, 2, 4s)
+
+
+def _is_transient_network_error(exc: BaseException) -> bool:
+    """True only for a NETWORK-shaped ``gh`` failure that is worth retrying — pure.
+
+    Retry only on the connectivity stderr the overnight outage produced ("could not
+    resolve host", "connection timed out", "temporary failure in name resolution").
+    A 404 / auth / parse error is **fatal** (the state is wrong, not the network) →
+    returns False so :func:`_with_retry` propagates immediately. Anything that is not
+    a :class:`subprocess.CalledProcessError` (e.g. a JSON ``ValueError``) is fatal.
+    """
+    if not isinstance(exc, subprocess.CalledProcessError):
+        return False
+    stderr = exc.stderr
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", "replace")
+    text = str(stderr or "").lower()
+    return any(
+        pattern in text
+        for pattern in (
+            "could not resolve host",
+            "connection timed out",
+            "temporary failure in name resolution",
+        )
+    )
+
+
+def _with_retry(
+    fn: Callable[[], object],
+    *,
+    attempts: int = RETRY_ATTEMPTS,
+    base_delay: float = 1.0,
+    sleep: Callable[[float], None] = time.sleep,
+    retry_on: Callable[[BaseException], bool] = _is_transient_network_error,
+) -> object:
+    """Call ``fn`` with bounded exponential backoff on a transient error — impure.
+
+    Retries only when ``retry_on(exc)`` is True (default: a transient network
+    ``gh`` failure); a fatal error (or the final attempt) re-raises immediately.
+    Backoff is ``base_delay * 2**attempt`` capped at 4s (so 1, 2, 4…). ``sleep`` is
+    **injected** so tests pass a no-op recorder — no real sleep, same discipline as
+    ``fx_cache.resolve_rate``.
+    """
+    for attempt in range(attempts):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001 — re-raised below unless retryable
+            if attempt == attempts - 1 or not retry_on(exc):
+                raise
+            sleep(min(base_delay * (2 ** attempt), _RETRY_MAX_DELAY))
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+class DriveResult(NamedTuple):
+    """The outcome of one :func:`drive` run — the action trace + the halt reason.
+
+    ``halt`` is the reason the loop stopped: ``await_approval`` / ``await_merge`` /
+    ``done`` (the normal terminals), ``network`` (a gh fetch failed after retries —
+    safe to re-run), ``stalled`` (no state advance / CI stuck — surfaces the
+    operator-push case), ``halted`` (the kill-switch), or ``exhausted``
+    (``max_iterations`` reached without a terminal). ``pr`` is the linked PR number
+    at halt, if any (for the ``await_merge`` line).
+    """
+
+    actions: list[Action]
+    halt: str
+    pr: int | None
 
 
 class Reader(Protocol):
@@ -358,31 +434,77 @@ def drive(
     max_iterations: int,
     dry_run: bool = True,
     halt_path: Path = HALT_PATH,
-) -> list[Action]:
-    """Run the bounded supervised loop for a single issue; return the action trace.
+    stall_limit: int = 3,
+    ci_poll_interval: float = 30.0,
+    max_ci_polls: int = 20,
+    sleep: Callable[[float], None] = time.sleep,
+) -> DriveResult:
+    """Run the bounded supervised loop for one issue; return a :class:`DriveResult`.
 
     Each iteration, **in order**: (1) if ``halt_path`` exists -> stop cleanly
     (kill-switch checked at the iteration TOP, so a HALT dropped mid-run stops
     before any further dispatch); (2) ``build_state(reader.fetch(issue))``;
-    (3) :func:`run_once`; (4) if the action is a human gate or ``done`` -> stop.
-    The loop is bounded by ``max_iterations`` (never ``while True``) and drives
-    one issue at a time (constitution).
+    (3) :func:`run_once`; (4) dispatch via the controller's decision. The loop is
+    bounded by ``max_iterations`` (never ``while True``) and drives one issue at a
+    time (constitution).
+
+    OS-2 (#234) hardening — the loop halts cleanly (never corrupts) on:
+      - a **human gate** (``await_approval``/``await_merge``) or ``done`` — the
+        existing behavior, now also surfaced as the :class:`DriveResult` halt reason;
+      - **network** — ``reader.fetch`` raised (its own ``_with_retry`` exhausted) →
+        no dispatch, no partial action, halt ``network`` (re-runnable);
+      - **stalled** — the same routing action repeats ``stall_limit`` times with no
+        state advance (the operator-push case: a build the bots can't push loops
+        ``route_build`` forever), or CI stays pending past ``max_ci_polls``;
+      - ``await_ci`` is a BOUNDED poll: ``sleep(ci_poll_interval)`` (injected) between
+        re-fetches, capped at ``max_ci_polls`` — no tight ``gh``-hammering loop.
     """
     actions: list[Action] = []
+    prev_state: MawState | None = None
+    repeats = 0
+    ci_polls = 0
+    last_pr: int | None = None
     for _ in range(max_iterations):
         if halt_path.exists():
             print(f"HALT: kill-switch present at {halt_path}; stopping cleanly.")
-            break
-        raw = reader.fetch(issue)
+            return DriveResult(actions, "halted", last_pr)
+        try:
+            raw = reader.fetch(issue)
+        except subprocess.CalledProcessError as exc:
+            # GitHubReader.fetch's own _with_retry exhausted → a (transient) gh
+            # failure. Fail SAFE: no dispatch, no partial action — halt re-runnably.
+            print(f"HALT: network — gh fetch failed after retries on #{issue}: {exc}")
+            return DriveResult(actions, "network", last_pr)
         state = build_state(raw)
         pr = _pr_number(raw)
+        last_pr = pr if pr is not None else last_pr
         action = run_once(
             state, dispatcher=dispatcher, dry_run=dry_run, issue=issue, pr=pr
         )
         actions.append(action)
-        if action.kind in HUMAN_GATES or action.kind == "done":
-            break
-    return actions
+
+        if action.kind in HUMAN_GATES:
+            return DriveResult(actions, action.kind, last_pr)
+        if action.kind == "done":
+            return DriveResult(actions, "done", last_pr)
+
+        if action.kind == "await_ci":
+            ci_polls += 1
+            if ci_polls > max_ci_polls:
+                print(f"HALT: stalled — CI still pending after {max_ci_polls} polls on #{issue}")
+                return DriveResult(actions, "stalled", last_pr)
+            sleep(ci_poll_interval)  # bounded poll — not a tight gh loop
+            continue
+
+        # A routing action: stall-guard on no state advance (identical state across
+        # consecutive routing iterations → the operator-push / stuck case).
+        repeats = repeats + 1 if (prev_state is not None and state == prev_state) else 1
+        prev_state = state
+        if repeats >= stall_limit:
+            print(f"HALT: stalled at {action.kind} on #{issue} ({stall_limit} no-advance cycles)")
+            return DriveResult(actions, "stalled", last_pr)
+
+    return DriveResult(actions, "exhausted", last_pr)
 
 
 def _pr_number(raw: dict) -> int | None:
@@ -451,13 +573,20 @@ class GitHubReader:
         """
         import json
 
-        issue_raw = subprocess.run(
-            # title,number are surfaced for the read-only status board (#169);
-            # build_state ignores them, summarize() reads them off raw["issue"].
-            ["gh", "issue", "view", str(issue), "--json", "state,comments,title,number"],
-            capture_output=True,
-            text=True,
-            check=True,
+        # OS-2 (#234): the network read is wrapped in bounded retry+backoff so a
+        # transient blip ("could not resolve host", the overnight outage) is absorbed
+        # rather than crashing drive(); a fatal 404/auth propagates (no retry) and
+        # drive() halts safely. The check=False graphql/pr reads below are already
+        # fail-soft (no exception to retry).
+        issue_raw = _with_retry(
+            lambda: subprocess.run(
+                # title,number are surfaced for the read-only status board (#169);
+                # build_state ignores them, summarize() reads them off raw["issue"].
+                ["gh", "issue", "view", str(issue), "--json", "state,comments,title,number"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
         )
         # Resolve the issue's *actually-linked* closing PR, not any body-mention
         # (#172), **version-robustly**: host gh 2.4.0 lacks the CLI
@@ -706,8 +835,20 @@ class TmuxDispatcher:
         target = f"{self.window}.{pane}"
         buffer_name = f"maw-{pane}"
 
+        # OS-2 (#234): a LIGHTER retry (2 attempts, short backoff) around each tmux
+        # call — a busy pane can transiently fail a send. tmux calls are atomic per
+        # invocation (a failed send-keys sends nothing), so a retry can't double-send.
+        # On success the call runs once, so the asserted #192 sequence is unchanged.
+        def _tmux(fn: Callable[[], object]) -> None:
+            _with_retry(
+                fn,
+                attempts=2,
+                base_delay=0.2,
+                retry_on=lambda exc: isinstance(exc, subprocess.CalledProcessError),
+            )
+
         def send(*keys: str) -> None:
-            subprocess.run(["tmux", "send-keys", "-t", target, *keys], check=True)
+            _tmux(lambda: subprocess.run(["tmux", "send-keys", "-t", target, *keys], check=True))
 
         send("Escape")  # 1. drop stray/partial input
         send("C-u")  # 2. kill the input line
@@ -718,15 +859,19 @@ class TmuxDispatcher:
         #    load the body into a per-pane tmux buffer via stdin, then paste it
         #    with -p (bracketed, so Claude Code treats it as one paste) and -d
         #    (delete the buffer afterward — no leak across dispatches).
-        subprocess.run(
-            ["tmux", "load-buffer", "-b", buffer_name, "-"],
-            input=signed_text,
-            text=True,
-            check=True,
+        _tmux(
+            lambda: subprocess.run(
+                ["tmux", "load-buffer", "-b", buffer_name, "-"],
+                input=signed_text,
+                text=True,
+                check=True,
+            )
         )
-        subprocess.run(
-            ["tmux", "paste-buffer", "-d", "-p", "-b", buffer_name, "-t", target],
-            check=True,
+        _tmux(
+            lambda: subprocess.run(
+                ["tmux", "paste-buffer", "-d", "-p", "-b", buffer_name, "-t", target],
+                check=True,
+            )
         )
         send("Enter")  # 6. submit (1st)
         self._pause()  # inter-Enter gap (NOT a send-keys)

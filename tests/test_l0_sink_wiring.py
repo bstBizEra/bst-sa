@@ -322,6 +322,15 @@ def test_no_unrelated_modifications() -> None:
         pytest.fail("git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # feat(maw): #234 OS-2 Phase A — orchestrator hardening + bst-maw-drive.
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/drive_cli.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_drive_cli.py",
+        "knowledge/playbooks/self-driving-loop-operations.md",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
         # feat/version-accessor-188 (#188): bst_coffee.__version__ accessor + metadata test + relock.
         "src/bst_coffee/__init__.py",
         "tests/test_version.py",

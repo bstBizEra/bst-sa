@@ -3,6 +3,44 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.29.0] — 2026-06-15
+
+### Added
+
+- **Self-driving orchestrator hardening + `bst-maw-drive`** ([#234], OS-2 Phase A of
+  #230 — graduates the loop from a hand-ticked `drive()` heredoc to a single resilient
+  kick that survives a flaky network and refuses to spin forever). Governance **model
+  B**: the coach is the legitimate `BizEraERP` delegate, so **no credential separation
+  and no "refuse if login==BizEraERP" pre-flight** (model-A only — deliberately dropped);
+  the +1 / merge quality gate is unchanged (`build_state` untouched).
+  - `drive()` now returns a **`DriveResult(actions, halt, pr)`** NamedTuple. The `halt`
+    reason is structured (`await_approval` / `await_merge` / `done` / `network` /
+    `stalled` / `halted` / `exhausted`); `actions` is the prior return value (the trace).
+  - **Bounded network retry** (`_with_retry`, injected `sleep`): `GitHubReader.fetch`
+    retries **only** on network-shaped `gh` failures (`could not resolve host` /
+    `connection timed out` / `temporary failure in name resolution`) with capped
+    exponential backoff (1s, 2s, 4s); **404 / auth / parse are FATAL** (no retry,
+    propagate). The `tmux` dispatch path gets a lighter 2-attempt retry.
+  - **Fail-safe network halt**: an exhausted `fetch` takes no dispatch / no partial
+    action — `drive()` returns the `network` halt, so re-running is always safe.
+  - **Bounded CI poll + stall guard**: `await_ci` sleeps an injected interval between
+    re-fetches and is capped (`max_ci_polls`) — never a tight `gh` loop; a routing
+    action that repeats with no state advance `stall_limit` (K=3) times halts `stalled`
+    (the operator-push case) instead of dispatching the same mission forever.
+  - **`bst-maw-drive <issue>`** console script (`bst_coffee.maw.drive_cli:main`, model
+    B, no operator-identity pre-flight): drives one issue to its next gate, prints ONE
+    structured halt line, and exits `0` on a clean human gate / terminal
+    (`await_approval` / `await_merge` / `done`) or non-zero when a human must act before
+    the next kick (`network` re-run; `stalled` operator-push).
+  - `tests/test_drive_cli.py` (halt-line + exit-code mapping, injected `drive_fn`) and
+    new OS-2 cases in `tests/test_maw_orchestrator.py` (`_with_retry` transient→retry→
+    succeed / persistent→raise / fatal→no-retry, `_is_transient_network_error`
+    classification, the `await_ci` bounded poll, the stall guard, the network fail-safe
+    halt) — all mock-only, no live `gh` / `tmux` / wall-clock. The
+    `self-driving-loop-operations.md` playbook gains a §8 model-B operating protocol.
+
+[#234]: https://github.com/BizEraERP/bst-sa/issues/234
+
 ## [0.28.1] — 2026-06-15
 
 ### Added

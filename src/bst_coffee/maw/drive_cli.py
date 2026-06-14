@@ -1,0 +1,95 @@
+"""``bst-maw-drive`` — the supervised-per-cycle entry to the self-driving loop (#234).
+
+OS-2 graduates the team from hand-routing every cycle (coach send-keys to each
+pane) to the orchestrator routing plan→build→CI→review from GitHub state. The
+coach (the ``BizEraERP`` delegate, governance model B) kicks ``bst-maw-drive
+<issue>``; :func:`~bst_coffee.maw.orchestrator.drive` advances the issue to the
+next gate, **HALTS**, and this CLI prints ONE structured halt line + exit code.
+The coach then reviews the plan/PR and posts the +1 / merges as the delegate, then
+re-kicks — only the mechanical seat-routing is automated, the quality gate stays.
+
+There is **no operator-identity pre-flight** (model B): the coach legitimately
+drives as the BizEraERP delegate. Reader / dispatcher / drive are injectable so the
+halt-line mapping is unit-tested with no live ``gh`` / tmux.
+"""
+
+from __future__ import annotations
+
+import sys
+from typing import Callable
+
+from bst_coffee.maw.orchestrator import (
+    RETRY_ATTEMPTS,
+    DriveResult,
+    GitHubReader,
+    TmuxDispatcher,
+    drive,
+)
+
+# Bounded total loop length per kick — the stall guard / CI-poll cap are the real
+# bounds; this is the hard ceiling (never `while True`).
+_MAX_ITERATIONS = 60
+
+
+def _report(result: DriveResult, issue: int) -> int:
+    """Map a :class:`DriveResult` to one structured halt line + an exit code."""
+    halt = result.halt
+    if halt == "await_approval":
+        print(f"HALTED: await_approval — founder/delegate posts the +1 on #{issue}")
+        return 0
+    if halt == "await_merge":
+        print(f"HALTED: await_merge — merge PR #{result.pr}")
+        return 0
+    if halt == "done":
+        print(f"DONE: #{issue}")
+        return 0
+    if halt == "network":
+        print(
+            f"HALTED: network — transient gh failure after {RETRY_ATTEMPTS} retries; "
+            "safe to re-run"
+        )
+        return 1
+    if halt == "stalled":
+        kind = result.actions[-1].kind if result.actions else "?"
+        print(f"HALTED: stalled at {kind} on #{issue} — likely operator-push needed")
+        return 1
+    # exhausted / halted (kill-switch) / any other non-terminal stop.
+    print(f"HALTED: {halt} on #{issue} — no gate reached; safe to re-run")
+    return 1
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    reader: object | None = None,
+    dispatcher: object | None = None,
+    drive_fn: Callable[..., DriveResult] | None = None,
+) -> int:
+    """Drive one issue to its next gate and print the halt line; return the exit code.
+
+    ``reader`` / ``dispatcher`` / ``drive_fn`` default to the real
+    :class:`GitHubReader` / :class:`TmuxDispatcher` / :func:`drive` and are injected
+    in tests (so the halt-line mapping runs with no live ``gh`` / tmux).
+    """
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 1 or not args[0].lstrip("+-").isdigit():
+        print("usage: bst-maw-drive <issue>", file=sys.stderr)
+        return 2
+    issue = int(args[0])
+
+    reader = reader if reader is not None else GitHubReader()
+    dispatcher = dispatcher if dispatcher is not None else TmuxDispatcher()
+    run = drive_fn if drive_fn is not None else drive
+
+    result = run(
+        issue,
+        reader=reader,
+        dispatcher=dispatcher,
+        max_iterations=_MAX_ITERATIONS,
+        dry_run=False,
+    )
+    return _report(result, issue)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
