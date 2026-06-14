@@ -1,6 +1,6 @@
 [project]
 name = "bst_coffee"
-version = "0.29.0"
+version = "0.29.1"
 description = "BST-SA multi-agent shipped tasks."
 requires-python = ">=3.12"
 dependencies = [

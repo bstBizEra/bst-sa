@@ -3,6 +3,22 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.29.1] — 2026-06-15
+
+### Changed
+
+- **Configurable tmux window in `bst-maw-drive`** ([#237], OS-2 Phase B enabler — the
+  #235 live dry-run validated read+route+stall-guard against real GitHub, but the CLI
+  hardcoded `TmuxDispatcher(window="brain")` while the real team runs in `ai-bst-sa:0`,
+  so the pilot couldn't dispatch). `drive_cli.main()` now constructs the default
+  dispatcher as `TmuxDispatcher(window=os.environ.get("BST_TMUX_WINDOW", "brain"))` —
+  `BST_TMUX_WINDOW=ai-bst-sa:0 bst-maw-drive <issue>` targets the live panes; the
+  default stays `brain` and the injected-dispatcher path is unchanged. Covered by
+  three `tests/test_drive_cli.py` cases (env set → that window; unset → `brain`;
+  injected dispatcher → `TmuxDispatcher` never constructed), all mock-only.
+
+[#237]: https://github.com/BizEraERP/bst-sa/issues/237
+
 ## [0.29.0] — 2026-06-15
 
 ### Added
