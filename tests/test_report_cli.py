@@ -13,9 +13,29 @@ from bst_coffee.coffee_cost import LandedRates, calculate_lak_cost, default_land
 from bst_coffee.selling_price import DEFAULT_MARGIN, suggest_retail_price
 
 
+@pytest.fixture(autouse=True)
+def _isolate_cwd(tmp_path: Path, monkeypatch) -> None:
+    """#222 Directive 1: run EVERY report CLI test in a tmp cwd, so a developer's
+    stray local ``./bst-coffee.toml`` (config auto-discovery) can never leak into
+    the suite. Tests that want auto-discovery write ``tmp_path / 'bst-coffee.toml'``.
+    """
+    monkeypatch.chdir(tmp_path)
+
+
 def _csv(tmp_path: Path, lines: list[str]) -> Path:
     p = tmp_path / "in.csv"
     p.write_text("\n".join(lines))
+    return p
+
+
+def _read_row(out: Path) -> dict:
+    with open(out, newline="") as fh:
+        return next(csv.DictReader(fh))
+
+
+def _toml(tmp_path: Path, body: str, name: str = "cfg.toml") -> Path:
+    p = tmp_path / name
+    p.write_text(body)
     return p
 
 
@@ -187,3 +207,86 @@ def test_cli_non_float_rate_exit_2(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["report", "--in", str(src), "--out", str(out), "--vat-pct", "abc"])
     assert exc.value.code == 2
+
+
+# --- #222: TOML rates config (--config + ./bst-coffee.toml discovery) ------
+
+
+def test_cli_config_reflected(tmp_path: Path) -> None:
+    """--config <toml>: [report].coffee_type + [landed] rates reflected in output."""
+    cfg = _toml(tmp_path, '[report]\ncoffee_type = "roasted"\n[landed]\nduty_pct = 0.07\n')
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500", "--config", str(cfg)]) == 0
+    expected = replace(default_landed_rates("roasted"), duty_pct=0.07)
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21500, expected)
+    )
+
+
+def test_cli_flag_overrides_config(tmp_path: Path) -> None:
+    """A CLI flag wins over the config value (config duty 0.05, --duty-pct 0.2 → 0.2)."""
+    cfg = _toml(tmp_path, "[landed]\nduty_pct = 0.05\n")
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main([
+        "report", "--in", str(src), "--out", str(out), "--rate", "21500",
+        "--config", str(cfg), "--duty-pct", "0.2",
+    ]) == 0
+    expected = replace(default_landed_rates("green"), duty_pct=0.2)
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21500, expected)
+    )
+
+
+def test_cli_config_missing_exit_2(tmp_path: Path) -> None:
+    """An explicit --config that doesn't exist → usage error, exit 2."""
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    with pytest.raises(SystemExit) as exc:
+        main(["report", "--in", str(src), "--out", str(out), "--config", str(tmp_path / "nope.toml")])
+    assert exc.value.code == 2
+
+
+def test_cli_malformed_toml_exit_1(tmp_path: Path, capsys) -> None:
+    """Malformed TOML → exit 1 with a clear Error:, --out not created."""
+    cfg = _toml(tmp_path, "[unclosed table\n")
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    code = main(["report", "--in", str(src), "--out", str(out), "--config", str(cfg)])
+    assert code == 1
+    assert "Error:" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_cli_no_config_uses_220_defaults(tmp_path: Path) -> None:
+    """No --config and no ./bst-coffee.toml in the tmp cwd → the #220 green defaults."""
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500"]) == 0
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21500, default_landed_rates("green"))
+    )
+
+
+def test_cli_auto_discovers_cwd_config(tmp_path: Path) -> None:
+    """A ./bst-coffee.toml in the (tmp) cwd is auto-discovered and applied."""
+    (tmp_path / "bst-coffee.toml").write_text("[landed]\nduty_pct = 0.09\n")
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500"]) == 0
+    expected = replace(default_landed_rates("green"), duty_pct=0.09)
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21500, expected)
+    )
+
+
+def test_cli_unknown_config_key_exit_1(tmp_path: Path, capsys) -> None:
+    """An unknown [landed] key via --config → exit 1 with a clear Error:."""
+    cfg = _toml(tmp_path, "[landed]\nduty_pec = 0.5\n")
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    code = main(["report", "--in", str(src), "--out", str(out), "--config", str(cfg)])
+    assert code == 1
+    assert "Error:" in capsys.readouterr().err
+    assert not out.exists()

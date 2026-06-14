@@ -17,6 +17,10 @@ venv/
 # maw worktrees / local state
 .agents/worktrees/
 
+# Local bst-coffee rates config (#222) — auto-discovered from CWD; never commit a
+# live one (the committed example lives at docs/bst-coffee.example.toml).
+bst-coffee.toml
+
 # OS / editor
 .DS_Store
 *.swp

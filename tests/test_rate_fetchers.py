@@ -14,6 +14,13 @@ from bst_coffee.cli import main
 from bst_coffee.coffee_cost import calculate_lak_cost, default_landed_rates
 from bst_coffee.rate_fetchers import bcel_fetcher
 
+
+@pytest.fixture(autouse=True)
+def _isolate_cwd(tmp_path: Path, monkeypatch) -> None:
+    """#222 Directive 1: the --live-rate report CLI tests run in a tmp cwd, so a
+    stray local ./bst-coffee.toml (config auto-discovery) can't leak into them."""
+    monkeypatch.chdir(tmp_path)
+
 # Captured from the real BCEL page 2026-06-11 (structure-faithful snippet).
 BCEL_FIXTURE = """
 <tr>

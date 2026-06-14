@@ -1,0 +1,27 @@
+# bst-coffee rates config — landed-cost rates + report settings (#222).
+#
+# Copy this file to `bst-coffee.toml` in your working directory and `bst-coffee
+# report` auto-discovers it (or pass `--config PATH` explicitly). CLI flags always
+# override these values; any key you omit falls back to the built-in #220 default.
+# This example file itself is NEVER auto-discovered (only a CWD `bst-coffee.toml`
+# is), so editing it here changes nothing until you copy it.
+#
+# Precedence per setting: CLI flag  >  this config  >  built-in default.
+# Unknown keys inside [report] or [landed] are rejected (a typo would silently
+# drop your override); unknown top-level tables are ignored (forward-compat).
+
+[report]
+coffee_type = "green"   # "green" | "roasted" — selects the default customs duty
+margin      = 0.30      # suggested-retail gross margin, fraction in [0, 1)
+
+[landed]
+# Each key maps 1:1 to the landed-cost model. All are USD/kg flats (*_usd) or
+# fractions in [0, 1) (*_pct). The pinned stack:
+#   FOB → +freight → +insurance = CIF → +duty → +VAT → +handling = landed (USD/kg)
+freight_usd   = 0.30    # flat freight, USD/kg
+freight_pct   = 0.0     # fraction of FOB (optional, default 0)
+insurance_pct = 0.01    # fraction of FOB+freight
+duty_pct      = 0.05    # fraction of CIF (overrides the coffee_type duty default)
+vat_pct       = 0.10    # fraction of duty-paid
+handling_usd  = 0.10    # flat handling/clearance, USD/kg
+handling_pct  = 0.0     # fraction of duty-paid+VAT (optional, default 0)
