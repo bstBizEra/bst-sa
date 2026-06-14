@@ -163,6 +163,15 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # feat(maw): #234 OS-2 Phase A — orchestrator hardening + bst-maw-drive.
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/drive_cli.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_drive_cli.py",
+        "knowledge/playbooks/self-driving-loop-operations.md",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
         # feat/memory-index-210 (#210): bounded-cost index + generator + sidecar + tests.
         "scripts/gen-memory-index.py",
         "scripts/gen-memory-index.meta.yaml",

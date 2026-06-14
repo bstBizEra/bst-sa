@@ -187,7 +187,7 @@ def test_kill_switch_halts(tmp_path: Path) -> None:
     halt.write_text("stop")
     disp = RecordingDispatcher()
     reader = FakeReader(EMPTY_ISSUE_RAW)
-    actions = drive(
+    result = drive(
         151,
         reader=reader,
         dispatcher=disp,
@@ -195,26 +195,240 @@ def test_kill_switch_halts(tmp_path: Path) -> None:
         dry_run=False,
         halt_path=halt,
     )
-    assert actions == []
+    assert result.actions == []
+    assert result.halt == "halted"
     assert disp.sent == []
     assert reader.calls == 0
 
 
 def test_bounded_iterations(tmp_path: Path) -> None:
-    """A never-terminating routing state never exceeds max_iterations dispatches."""
+    """A never-terminating routing state never exceeds max_iterations dispatches.
+
+    With ``stall_limit`` set above ``max_iterations`` here, the ``max_iterations``
+    ceiling is what bounds the loop (the stall guard is exercised separately in
+    :func:`test_stall_guard_halts_after_k_no_advance`); ``drive`` returns the
+    ``exhausted`` halt reason after exactly three dispatches.
+    """
     disp = RecordingDispatcher()
     reader = FakeReader(EMPTY_ISSUE_RAW)  # always -> route_plan, never a stop kind
-    actions = drive(
+    result = drive(
         151,
         reader=reader,
         dispatcher=disp,
         max_iterations=3,
         dry_run=False,
         halt_path=tmp_path / "absent",
+        stall_limit=99,
     )
-    assert len(actions) == 3
+    assert len(result.actions) == 3
+    assert result.halt == "exhausted"
     assert len(disp.sent) == 3
-    assert all(a.kind == "route_plan" for a in actions)
+    assert all(a.kind == "route_plan" for a in result.actions)
+
+
+# --- OS-2 (#234) network-retry resilience -------------------------------------
+
+
+def _called_process_error(stderr: str) -> subprocess.CalledProcessError:
+    """A ``gh``-shaped CalledProcessError carrying ``stderr`` (the retry signal)."""
+    return subprocess.CalledProcessError(1, ["gh"], output="", stderr=stderr)
+
+
+def test_is_transient_network_error_classifies_by_stderr() -> None:
+    """Only network-shaped ``gh`` stderr is transient; 404/auth/parse are FATAL."""
+    transient = [
+        "could not resolve host: github.com",
+        "Connection timed out after 30000 ms",
+        "temporary failure in name resolution",
+    ]
+    for stderr in transient:
+        assert orchestrator_mod._is_transient_network_error(
+            _called_process_error(stderr)
+        ), stderr
+
+    fatal = [
+        "HTTP 404: Not Found",
+        "gh: authentication required",
+        "could not parse JSON response",
+    ]
+    for stderr in fatal:
+        assert not orchestrator_mod._is_transient_network_error(
+            _called_process_error(stderr)
+        ), stderr
+
+    # A non-subprocess exception is never transient (fail-safe: don't retry parse
+    # bugs / KeyErrors). bytes stderr is decoded before matching.
+    assert not orchestrator_mod._is_transient_network_error(ValueError("boom"))
+    assert orchestrator_mod._is_transient_network_error(
+        subprocess.CalledProcessError(1, ["gh"], stderr=b"Could Not Resolve Host")
+    )
+
+
+def test_with_retry_returns_on_first_success() -> None:
+    """A call that succeeds immediately runs once and never sleeps."""
+    sleeps: list[float] = []
+    calls = {"n": 0}
+
+    def fn() -> str:
+        calls["n"] += 1
+        return "ok"
+
+    result = orchestrator_mod._with_retry(fn, sleep=sleeps.append)
+    assert result == "ok"
+    assert calls["n"] == 1
+    assert sleeps == []
+
+
+def test_with_retry_recovers_after_transient_failures() -> None:
+    """A transient failure is retried with capped exponential backoff, then succeeds."""
+    sleeps: list[float] = []
+    calls = {"n": 0}
+
+    def fn() -> str:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise _called_process_error("could not resolve host: github.com")
+        return "recovered"
+
+    result = orchestrator_mod._with_retry(fn, sleep=sleeps.append)
+    assert result == "recovered"
+    assert calls["n"] == 3
+    # Two backoffs before the third attempt: 1s, 2s (capped, exponential).
+    assert sleeps == [1.0, 2.0]
+
+
+def test_with_retry_exhausts_and_reraises_persistent_transient() -> None:
+    """A persistently transient failure raises after ``attempts``, with capped delays."""
+    sleeps: list[float] = []
+    calls = {"n": 0}
+
+    def fn() -> str:
+        calls["n"] += 1
+        raise _called_process_error("connection timed out")
+
+    with pytest.raises(subprocess.CalledProcessError):
+        orchestrator_mod._with_retry(fn, sleep=sleeps.append)
+    assert calls["n"] == orchestrator_mod.RETRY_ATTEMPTS
+    # attempts-1 backoffs, capped at _RETRY_MAX_DELAY (1, 2, 4 for 4 attempts).
+    assert sleeps == [1.0, 2.0, 4.0]
+    assert max(sleeps) <= orchestrator_mod._RETRY_MAX_DELAY
+
+
+def test_with_retry_does_not_retry_fatal_error() -> None:
+    """A fatal (non-transient) error propagates immediately — no retry, no sleep."""
+    sleeps: list[float] = []
+    calls = {"n": 0}
+
+    def fn() -> str:
+        calls["n"] += 1
+        raise _called_process_error("HTTP 404: Not Found")
+
+    with pytest.raises(subprocess.CalledProcessError):
+        orchestrator_mod._with_retry(fn, sleep=sleeps.append)
+    assert calls["n"] == 1
+    assert sleeps == []
+
+
+# --- OS-2 (#234) drive() fail-safe / bounded-poll / stall-guard ---------------
+
+
+class RaisingReader:
+    """A :class:`Reader` whose fetch always raises a (transient) gh failure."""
+
+    def __init__(self, exc: BaseException) -> None:
+        self.exc = exc
+        self.calls = 0
+
+    def fetch(self, issue: int) -> dict:
+        self.calls += 1
+        raise self.exc
+
+
+# Raw gh-JSON that build_state maps to the await_ci state (plan posted + operator
+# +1 + an OPEN PR with pending CI) — the bounded-poll fixture.
+AWAIT_CI_RAW = {
+    "issue": {
+        "state": "OPEN",
+        "comments": [
+            {"body": "plan <!-- agent: architect -->", "author": {"login": "bst-sa-archi"}},
+            {"body": "<!-- founder/operator approval -->", "author": {"login": "BizEraERP"}},
+        ],
+    },
+    "pr": {"number": 42, "state": "OPEN", "statusCheckRollup": [{"state": "PENDING"}]},
+}
+
+
+def test_drive_halts_network_fail_safe(tmp_path: Path) -> None:
+    """An exhausted reader.fetch HALTS cleanly: no dispatch, no partial action.
+
+    drive catches the (already retry-exhausted) CalledProcessError, returns the
+    structured ``network`` halt with no dispatch — the operator just re-runs.
+    """
+    disp = RecordingDispatcher()
+    reader = RaisingReader(_called_process_error("could not resolve host"))
+    result = drive(
+        234,
+        reader=reader,
+        dispatcher=disp,
+        max_iterations=5,
+        dry_run=False,
+        halt_path=tmp_path / "absent",
+    )
+    assert result.halt == "network"
+    assert result.actions == []
+    assert disp.sent == []
+    assert reader.calls == 1  # halts on the first failure; no busy-loop
+
+
+def test_drive_await_ci_is_a_bounded_poll(tmp_path: Path) -> None:
+    """await_ci sleeps an INJECTED interval between fetches and is capped → stalled.
+
+    CI never goes green, so the poll caps at ``max_ci_polls`` and HALTS ``stalled``
+    (no dispatch ever — await_ci is a gate kind). The injected sleep records each
+    poll interval so no real wall-clock time passes in the test.
+    """
+    disp = RecordingDispatcher()
+    reader = FakeReader(AWAIT_CI_RAW)
+    sleeps: list[float] = []
+    result = drive(
+        234,
+        reader=reader,
+        dispatcher=disp,
+        max_iterations=100,
+        dry_run=False,
+        halt_path=tmp_path / "absent",
+        ci_poll_interval=30.0,
+        max_ci_polls=4,
+        sleep=sleeps.append,
+    )
+    assert result.halt == "stalled"
+    assert result.pr == 42
+    assert disp.sent == []  # await_ci is a gate — never dispatches
+    assert sleeps == [30.0, 30.0, 30.0, 30.0]  # exactly max_ci_polls bounded sleeps
+
+
+def test_stall_guard_halts_after_k_no_advance(tmp_path: Path) -> None:
+    """A routing action that repeats with no state advance HALTS ``stalled`` after K.
+
+    EMPTY_ISSUE_RAW always routes ``route_plan`` over an identical state — the
+    operator-push / stuck case. The guard fires at ``stall_limit`` (K=3): exactly
+    three dispatches, then a clean ``stalled`` halt (no infinite loop).
+    """
+    disp = RecordingDispatcher()
+    reader = FakeReader(EMPTY_ISSUE_RAW)
+    result = drive(
+        234,
+        reader=reader,
+        dispatcher=disp,
+        max_iterations=100,  # far above K — the stall guard is what stops it
+        dry_run=False,
+        halt_path=tmp_path / "absent",
+        stall_limit=3,
+    )
+    assert result.halt == "stalled"
+    assert len(result.actions) == 3
+    assert len(disp.sent) == 3
+    assert result.actions[-1].kind == "route_plan"
 
 
 # --- TmuxDispatcher: the v1.1 autonomous send-keys sequence (#161) +
@@ -978,6 +1192,15 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # feat(maw): #234 OS-2 Phase A — orchestrator hardening + bst-maw-drive.
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/drive_cli.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_drive_cli.py",
+        "knowledge/playbooks/self-driving-loop-operations.md",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
         # feat/version-accessor-188 (#188): bst_coffee.__version__ accessor + metadata test + relock.
         "src/bst_coffee/__init__.py",
         "tests/test_version.py",

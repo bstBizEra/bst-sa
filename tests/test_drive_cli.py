@@ -1,0 +1,175 @@
+"""Tests for ``bst-maw-drive`` — the supervised-per-cycle CLI (OS-2 #234).
+
+These are mapping-only: the real :func:`drive` is injected as a fake returning a
+fixed :class:`DriveResult`, so the halt-line + exit-code table is asserted with no
+live ``gh`` / tmux and no model-A operator-identity pre-flight (model B — the
+coach drives legitimately as the BizEraERP delegate).
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from bst_coffee.maw.controller import Action
+from bst_coffee.maw.orchestrator import RETRY_ATTEMPTS, DriveResult
+from bst_coffee.maw import drive_cli
+
+
+def _fake_drive(result: DriveResult):
+    """A ``drive_fn`` stand-in that records its kwargs and returns ``result``."""
+    captured: dict = {}
+
+    def run(issue, **kwargs):
+        captured["issue"] = issue
+        captured.update(kwargs)
+        return result
+
+    run.captured = captured  # type: ignore[attr-defined]
+    return run
+
+
+def _run(result: DriveResult, issue: str = "234"):
+    """Invoke ``main`` with an injected drive_fn; return (exit_code, drive_fn)."""
+    run = _fake_drive(result)
+    code = drive_cli.main(
+        [issue], reader=object(), dispatcher=object(), drive_fn=run
+    )
+    return code, run
+
+
+def test_await_approval_halts_exit_zero(capsys: pytest.CaptureFixture[str]) -> None:
+    """await_approval → the +1 prompt + exit 0 (a clean human gate, not an error)."""
+    code, _ = _run(DriveResult([Action("await_approval")], "await_approval", None))
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "HALTED: await_approval" in out
+    assert "+1 on #234" in out
+
+
+def test_await_merge_halts_exit_zero(capsys: pytest.CaptureFixture[str]) -> None:
+    """await_merge → the merge prompt naming the PR + exit 0."""
+    code, _ = _run(DriveResult([Action("await_merge")], "await_merge", 99))
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "HALTED: await_merge — merge PR #99" in out
+
+
+def test_done_exit_zero(capsys: pytest.CaptureFixture[str]) -> None:
+    """done → the terminal DONE line + exit 0."""
+    code, _ = _run(DriveResult([Action("done")], "done", None))
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "DONE: #234" in out
+
+
+def test_network_halts_nonzero(capsys: pytest.CaptureFixture[str]) -> None:
+    """network → a re-runnable failure naming the retry count + non-zero exit."""
+    code, _ = _run(DriveResult([], "network", None))
+    out = capsys.readouterr().out
+    assert code != 0
+    assert "HALTED: network" in out
+    assert f"after {RETRY_ATTEMPTS} retries" in out
+    assert "safe to re-run" in out
+
+
+def test_stalled_halts_nonzero_naming_kind(capsys: pytest.CaptureFixture[str]) -> None:
+    """stalled → names the stuck routing kind (operator-push hint) + non-zero exit."""
+    code, _ = _run(
+        DriveResult([Action("route_build", agent=2)], "stalled", 77)
+    )
+    out = capsys.readouterr().out
+    assert code != 0
+    assert "HALTED: stalled at route_build on #234" in out
+    assert "operator-push" in out
+
+
+def test_main_drives_real_arguments() -> None:
+    """main wires the issue + injected reader/dispatcher into drive (dry_run off)."""
+    run = _fake_drive(DriveResult([Action("done")], "done", None))
+    reader, dispatcher = object(), object()
+    drive_cli.main(["234"], reader=reader, dispatcher=dispatcher, drive_fn=run)
+    captured = run.captured  # type: ignore[attr-defined]
+    assert captured["issue"] == 234
+    assert captured["reader"] is reader
+    assert captured["dispatcher"] is dispatcher
+    assert captured["dry_run"] is False
+    assert captured["max_iterations"] >= 1
+
+
+def test_usage_error_on_bad_args(capsys: pytest.CaptureFixture[str]) -> None:
+    """A missing/non-numeric issue arg → usage on stderr + exit 2 (no drive run)."""
+    ran = {"called": False}
+
+    def run(issue, **kwargs):
+        ran["called"] = True
+        return DriveResult([], "done", None)
+
+    for argv in ([], ["one", "two"], ["abc"]):
+        code = drive_cli.main(argv, reader=object(), dispatcher=object(), drive_fn=run)
+        assert code == 2, argv
+    err = capsys.readouterr().err
+    assert "usage: bst-maw-drive" in err
+    assert ran["called"] is False
+
+
+def test_no_operator_preflight_present() -> None:
+    """Model B: the CLI source carries NO 'refuse if login==BizEraERP' pre-flight.
+
+    OS-2 Phase A deliberately DROPS model-A credential separation — the coach is the
+    legitimate BizEraERP delegate. This guards against a later accidental re-add of
+    the model-A gate that would refuse the coach's own drive.
+    """
+    source = Path(drive_cli.__file__).read_text(encoding="utf-8")
+    assert "refuse" not in source.lower()
+    # No identity-equality gate on the operator login in the control flow.
+    assert "== OPERATOR_LOGIN" not in source
+    assert 'login == "BizEraERP"' not in source
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs main only touches the OS-2 drive-hardening surface (#234)."""
+    repo_root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(repo_root),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # feat/os2-drive-hardening-234 (#234): orchestrator hardening + bst-maw-drive.
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/drive_cli.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_drive_cli.py",
+        "knowledge/playbooks/self-driving-loop-operations.md",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        # One-pass scope-guard updates across the firing guards (#234 block added).
+        "tests/test_banner_extension.py",
+        "tests/test_gh_shim.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
+    }
+    if not files & expected:
+        pytest.skip("not on the os2-drive-hardening PR branch (expected files absent)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"
