@@ -3,6 +3,24 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.30.0] — 2026-06-15
+
+### Added
+
+- **`bst-coffee quote --out <path.csv>`** ([#235], #228 P2 — per-line-item export
+  transparency; also the OS-2 `drive()` pilot target). With `--out`, the quote also
+  writes the **full itemized `cost_breakdown`** as a one-row CSV: the context inputs
+  (`entry`, `coffee_type`, `farm_gate`, `currency`, `fx_rate_used`, and `qty` when a
+  `--qty-*` is given) followed by every line item in model order (`raw`, `wet`,
+  `hulling`, `grading`, `processing_total`, `pre_reject`, `reject_adjusted`,
+  `packaging`, `warehousing`, `exw_cost_base`, `exw`, `inland`, `clearance`, `docs`,
+  `border`, `transit`, `thc`, `fob_before_levy`, `export_levy`, `fob`). Presentation
+  only — it **reuses** the pure `export_cost.cost_breakdown` (#228) and
+  `csv_io.write_price_rows` (header derived from the row's key order) with no change to
+  either model. Without `--out`, the stdout EXW/FOB output is unchanged; both coexist.
+
+[#235]: https://github.com/BizEraERP/bst-sa/issues/235
+
 ## [0.29.1] — 2026-06-15
 
 ### Changed

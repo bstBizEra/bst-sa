@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,6 +11,22 @@ import pytest
 from bst_coffee.cli import main
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE
 from bst_coffee.export_cost import cost_breakdown, default_export_params
+
+# Every line item the CSV must carry, in cost_breakdown's first-seen order (#235).
+_BREAKDOWN_KEYS = [
+    "raw", "wet", "hulling", "grading", "processing_total", "pre_reject",
+    "reject_adjusted", "packaging", "warehousing", "exw_cost_base", "exw",
+    "inland", "clearance", "docs", "border", "transit", "thc",
+    "fob_before_levy", "export_levy", "fob",
+]
+
+
+def _read_one_row(path: Path) -> dict:
+    """Read a one-data-row CSV back into a dict (header → cell string)."""
+    with open(path, newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == 1, f"expected exactly one data row, got {len(rows)}"
+    return rows[0]
 
 
 @pytest.fixture(autouse=True)
@@ -113,3 +130,73 @@ def test_quote_zero_rate_exit_1(capsys) -> None:
     code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "LAK", "--rate", "0", "--farm-gate", "20000"])
     assert code == 1
     assert "Error:" in capsys.readouterr().err
+
+
+# --- P2 (#235): --out itemized-breakdown CSV ---------------------------------
+
+
+def test_quote_out_writes_full_breakdown_csv(capsys, tmp_path: Path) -> None:
+    """--out writes a one-row CSV carrying the context + every line item, exact values.
+
+    parchment/arabica, --currency USD --farm-gate 2 with the default stack: the CSV's
+    cost-breakdown columns equal cost_breakdown(2.0, default_export_params(...)) value
+    for value (floats round-trip via str()), and the stdout EXW/FOB print is unchanged.
+    """
+    out_csv = tmp_path / "quote.csv"
+    code = main([
+        "quote", "--entry", "parchment", "--type", "arabica",
+        "--currency", "USD", "--farm-gate", "2", "--out", str(out_csv),
+    ])
+    assert code == 0
+
+    expected = cost_breakdown(2.0, default_export_params("parchment", "arabica"))
+    # stdout is the SAME EXW/FOB output as without --out (coexists).
+    out = capsys.readouterr().out
+    assert f"EXW: {expected['exw']:.4f} USD/kg" in out
+    assert f"FOB: {expected['fob']:.4f} USD/kg" in out
+
+    assert out_csv.exists()
+    row = _read_one_row(out_csv)
+    # Context columns come first.
+    assert row["entry"] == "parchment"
+    assert row["coffee_type"] == "arabica"
+    assert float(row["farm_gate"]) == 2.0
+    assert row["currency"] == "USD"
+    assert row["fx_rate_used"] == ""  # USD price → no FX rate used
+    assert "qty" not in row  # no --qty given
+    # Every line item present with the exact model value.
+    for key in _BREAKDOWN_KEYS:
+        assert float(row[key]) == expected[key], key
+    # Header order: context first, then the breakdown keys verbatim.
+    assert list(row.keys()) == [
+        "entry", "coffee_type", "farm_gate", "currency", "fx_rate_used",
+    ] + _BREAKDOWN_KEYS
+
+
+def test_quote_out_lak_records_fx_rate_and_qty(tmp_path: Path) -> None:
+    """A LAK price records the resolved fx_rate_used; --qty adds the qty column."""
+    out_csv = tmp_path / "q.csv"
+    code = main([
+        "quote", "--entry", "green", "--type", "arabica", "--currency", "LAK",
+        "--rate", "10000", "--farm-gate", "20000", "--qty-kg", "19200",
+        "--out", str(out_csv),
+    ])
+    assert code == 0
+    row = _read_one_row(out_csv)
+    assert float(row["fx_rate_used"]) == 10000.0
+    assert float(row["qty"]) == 19200.0
+    expected = cost_breakdown(2.0, default_export_params("green", "arabica"))  # 20000/10000
+    assert float(row["fob"]) == expected["fob"]
+
+
+def test_quote_without_out_writes_no_file(capsys, tmp_path: Path) -> None:
+    """No --out → stdout unchanged and NOT a single file is written to the CWD."""
+    before = set(tmp_path.iterdir())
+    code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0"])
+    assert code == 0
+    out = capsys.readouterr().out
+    bd = _green_default_bd(2.0)
+    assert f"EXW: {bd['exw']:.4f} USD/kg" in out
+    assert f"FOB: {bd['fob']:.4f} USD/kg" in out
+    # The autouse fixture chdir'd into tmp_path; nothing new should appear.
+    assert set(tmp_path.iterdir()) == before

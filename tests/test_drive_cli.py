@@ -226,6 +226,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_index.py",
         "tests/test_one_pane_rule.py",
         "tests/test_pipeline_runner.py",
+        # feat(coffee): #235 quote --out CSV line-item breakdown (#228 P2).
+        "src/bst_coffee/cli.py",
+        "tests/test_quote_cli.py",
     }
     if not files & expected:
         pytest.skip("not on the os2-drive-hardening PR branch (expected files absent)")

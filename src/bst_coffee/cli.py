@@ -178,6 +178,11 @@ def _add_quote_parser(sub: argparse._SubParsersAction) -> None:
     qty = quote.add_mutually_exclusive_group()
     qty.add_argument("--qty-mt", dest="qty_mt", type=float, default=None, help="quantity in metric tonnes → total")
     qty.add_argument("--qty-kg", dest="qty_kg", type=float, default=None, help="quantity in kg green → total")
+    quote.add_argument(
+        "--out", dest="out_path", default=None,
+        help="also write the full itemized cost_breakdown as a one-row CSV to PATH "
+             "(stdout EXW/FOB output is unchanged)",
+    )
 
 
 def _discover_config(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str | None:
@@ -372,6 +377,23 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         print(line)
     if params.export_levy_pct == 0:
         print(_LEVY_WARNING, file=sys.stderr)
+
+    if args.out_path is not None:
+        # P2 (#235): also persist the FULL itemized build-up — context inputs first,
+        # then every cost_breakdown line item in its first-seen order. Reuse the pure
+        # write_price_rows (header = the row's keys in insertion order); the breakdown
+        # model is untouched (presentation-only add).
+        row: dict = {
+            "entry": args.entry,
+            "coffee_type": args.type,
+            "farm_gate": args.farm_gate,
+            "currency": args.currency,
+            "fx_rate_used": rate,  # the resolved USD→LAK rate (None for a USD price)
+        }
+        if qty_kg is not None:
+            row["qty"] = qty_kg
+        row.update(breakdown)  # the 20 line items, float values preserved
+        write_price_rows([row], args.out_path)
     return 0
 
 
