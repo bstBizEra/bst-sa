@@ -36,6 +36,11 @@ from bst_coffee.selling_price import suggest_retail_price  # #218 margin formula
 # --- valid selectors -------------------------------------------------------
 ENTRY_POINTS = frozenset({"cherry", "natural", "parchment", "green"})
 COFFEE_TYPES = frozenset({"arabica", "robusta"})
+# Delivery term / destination (#229): the mode selects WHICH FOB add-ons apply
+# (see :func:`_addons_for`). ``exw`` stops at the gate; ``fob_laem_chabang`` is the
+# #228 default (Lao green → Thai port); ``dap_bonded_binh_duong`` delivers to LDC's
+# customs-bonded warehouse in Binh Duong, VN (NO port THC/vessel/ocean).
+DELIVERY_MODES = frozenset({"exw", "fob_laem_chabang", "dap_bonded_binh_duong"})
 
 # --- documented default estimates (issue midpoints; all overridable) -------
 # Green-bean conversion: purchased kg per 1 kg green, per (entry, type). cherry is
@@ -64,6 +69,13 @@ DEFAULT_DOCS_USD: float = 0.02
 DEFAULT_BORDER_USD: float = 0.02
 DEFAULT_TRANSIT_USD: float = 0.05
 DEFAULT_THC_USD: float = 0.005
+# DAP-bonded (LDC Binh Duong) route add-ons, USD/kg green — labeled estimates,
+# overridable, "⚠ confirm with the operator's freight quote" posture (like the levy).
+# Transit Laos→Thu Dau Mot/Binh Duong is a longer inland haul into the HCMC industrial
+# belt with NO port leg; bonded_delivery is the in-gate delivery/handling at LDC's
+# customs-bonded warehouse (import duty/VAT suspended at bond — buyer clears later).
+DEFAULT_TRANSIT_BINH_DUONG_USD: float = 0.07
+DEFAULT_BONDED_DELIVERY_USD: float = 0.03
 # Headline rates.
 DEFAULT_REJECT_PCT: float = 0.08
 DEFAULT_EXPORT_MARGIN: float = 0.20
@@ -103,6 +115,11 @@ class ExportParams:
     transit_usd: float = 0.0
     thc_usd: float = 0.0
     export_levy_pct: float = 0.0
+    # Delivery term (#229) — defaulted to the #228 mode for full back-compat. The mode
+    # selects which add-ons apply (:func:`_addons_for`); ``bonded_delivery_usd`` only
+    # contributes in ``dap_bonded_binh_duong``. ``_usd`` suffix → the non-negative loop.
+    delivery_mode: str = "fob_laem_chabang"
+    bonded_delivery_usd: float = 0.0
 
     def __post_init__(self) -> None:
         if self.entry_point not in ENTRY_POINTS:
@@ -112,6 +129,10 @@ class ExportParams:
         if self.coffee_type not in COFFEE_TYPES:
             raise ValueError(
                 f"coffee_type must be one of {sorted(COFFEE_TYPES)}, got {self.coffee_type!r}"
+            )
+        if self.delivery_mode not in DELIVERY_MODES:
+            raise ValueError(
+                f"delivery_mode must be one of {sorted(DELIVERY_MODES)}, got {self.delivery_mode!r}"
             )
         if self.conversion_ratio <= 0:
             raise ValueError("conversion_ratio must be > 0")
@@ -137,6 +158,24 @@ def _stages_for(entry_point: str) -> frozenset[str]:
     return frozenset({"grading"})  # green
 
 
+def _addons_for(delivery_mode: str) -> tuple[str, ...]:
+    """The post-EXW add-ons that apply to a delivery mode — pure (#229).
+
+    Mirrors :func:`_stages_for`: the mode selects *which* add-ons the engine sums; a
+    fee set on a non-applicable add-on simply doesn't contribute (applicable-or-0).
+
+    - ``exw`` → ``()`` — stop at the factory gate, no add-ons.
+    - ``fob_laem_chabang`` → the #228 add-ons (inland/clearance/docs/border/transit/thc).
+    - ``dap_bonded_binh_duong`` → swap port ``thc`` for ``bonded_delivery``; NO thc/
+      vessel/ocean (delivered to LDC's bonded warehouse, duty suspended at bond).
+    """
+    if delivery_mode == "exw":
+        return ()
+    if delivery_mode == "fob_laem_chabang":
+        return ("inland", "clearance", "docs", "border", "transit", "thc")
+    return ("inland", "clearance", "docs", "border", "transit", "bonded_delivery")
+
+
 def cost_breakdown(farm_gate_usd_per_kg: float, p: ExportParams) -> dict:
     """Return EVERY line item of the export build-up (USD/kg green) — PURE, no IO/FX.
 
@@ -144,8 +183,12 @@ def cost_breakdown(farm_gate_usd_per_kg: float, p: ExportParams) -> dict:
     ``raw``, ``wet``, ``hulling``, ``grading``, ``processing_total``, ``pre_reject``,
     ``reject_adjusted``, ``packaging``, ``warehousing``, ``exw_cost_base``, ``exw``,
     ``inland``, ``clearance``, ``docs``, ``border``, ``transit``, ``thc``,
-    ``fob_before_levy``, ``export_levy``, ``fob``. ``exw_cost_base`` is the pure cost;
-    ``exw`` is the gate price (cost ÷ (1 − margin), via the reused #218 formula).
+    ``fob_before_levy``, ``export_levy``, ``fob``, plus the #229 delivery-mode keys
+    ``bonded_delivery``, ``delivered_before_levy``, ``delivered``, ``delivery_mode``.
+    ``exw_cost_base`` is the pure cost; ``exw`` is the gate price (cost ÷ (1 − margin),
+    via the reused #218 formula). Which add-ons contribute is selected by
+    ``p.delivery_mode`` (see :func:`_addons_for`); ``fob_before_levy``/``fob`` are
+    back-compat **aliases** of ``delivered_before_levy``/``delivered``.
     ``farm_gate_usd_per_kg`` must be ≥ 0.
     """
     if farm_gate_usd_per_kg < 0:
@@ -163,15 +206,21 @@ def cost_breakdown(farm_gate_usd_per_kg: float, p: ExportParams) -> dict:
     warehousing = p.warehousing_usd
     exw_cost_base = reject_adjusted + packaging + warehousing
     exw = suggest_retail_price(exw_cost_base, p.margin)  # cost ÷ (1 − margin), #218
-    inland = p.inland_usd
-    clearance = p.clearance_usd
-    docs = p.docs_usd
-    border = p.border_usd
-    transit = p.transit_usd
-    thc = p.thc_usd
-    fob_before_levy = exw + inland + clearance + docs + border + transit + thc
-    export_levy = p.export_levy_pct * fob_before_levy
-    fob = fob_before_levy + export_levy
+    # Mode-aware add-ons (#229): each contributes its value iff applicable to the
+    # delivery mode, else 0 — same applicable-or-0 transparency as the stages above.
+    addons = _addons_for(p.delivery_mode)
+    inland = p.inland_usd if "inland" in addons else 0.0
+    clearance = p.clearance_usd if "clearance" in addons else 0.0
+    docs = p.docs_usd if "docs" in addons else 0.0
+    border = p.border_usd if "border" in addons else 0.0
+    transit = p.transit_usd if "transit" in addons else 0.0
+    thc = p.thc_usd if "thc" in addons else 0.0
+    bonded_delivery = p.bonded_delivery_usd if "bonded_delivery" in addons else 0.0
+    delivered_before_levy = (
+        exw + inland + clearance + docs + border + transit + thc + bonded_delivery
+    )
+    export_levy = p.export_levy_pct * delivered_before_levy
+    delivered = delivered_before_levy + export_levy
     return {
         "raw": raw,
         "wet": wet,
@@ -190,9 +239,17 @@ def cost_breakdown(farm_gate_usd_per_kg: float, p: ExportParams) -> dict:
         "border": border,
         "transit": transit,
         "thc": thc,
-        "fob_before_levy": fob_before_levy,
+        # Back-compat aliases (#229): for the default fob_laem_chabang mode the values
+        # below are byte-identical to pre-change — ``fob_before_levy``/``fob`` remain as
+        # aliases of ``delivered_before_levy``/``delivered`` so #228/#240 readers + the
+        # CSV + ``fob_cost`` stay green. ``bonded_delivery`` is 0 in every non-bonded mode.
+        "fob_before_levy": delivered_before_levy,
         "export_levy": export_levy,
-        "fob": fob,
+        "fob": delivered,
+        "bonded_delivery": bonded_delivery,
+        "delivered_before_levy": delivered_before_levy,
+        "delivered": delivered,
+        "delivery_mode": p.delivery_mode,
     }
 
 
@@ -202,18 +259,43 @@ def exw_cost(farm_gate_usd_per_kg: float, p: ExportParams) -> float:
 
 
 def fob_cost(farm_gate_usd_per_kg: float, p: ExportParams) -> float:
-    """FOB (Laem Chabang) price, USD/kg green — thin wrapper over :func:`cost_breakdown`."""
+    """Delivered price, USD/kg green — thin wrapper over :func:`cost_breakdown`.
+
+    Kept as the #228 name and a **back-compat alias** of :func:`delivered_cost`:
+    returns ``cost_breakdown(...)["fob"]``, which equals ``["delivered"]`` in every
+    mode (FOB Laem Chabang for the default mode). New consumers should prefer
+    :func:`delivered_cost` + the ``delivery_mode`` key; ``fob`` stays for #228/#240.
+    """
     return cost_breakdown(farm_gate_usd_per_kg, p)["fob"]
 
 
-def default_export_params(entry_point: str, coffee_type: str) -> ExportParams:
-    """Build the documented default :class:`ExportParams` for an entry × type.
+def delivered_cost(farm_gate_usd_per_kg: float, p: ExportParams) -> float:
+    """Delivered price for the params' :attr:`delivery_mode`, USD/kg green (#229).
+
+    The canonical mode-agnostic accessor — EXW for ``exw``, FOB for
+    ``fob_laem_chabang``, DAP-to-bonded for ``dap_bonded_binh_duong``. Thin wrapper
+    over ``cost_breakdown(...)["delivered"]``.
+    """
+    return cost_breakdown(farm_gate_usd_per_kg, p)["delivered"]
+
+
+def default_export_params(
+    entry_point: str, coffee_type: str, delivery_mode: str = "fob_laem_chabang"
+) -> ExportParams:
+    """Build the documented default :class:`ExportParams` for an entry × type × mode.
 
     ``conversion_ratio`` is seeded from :data:`DEFAULT_CONVERSION`; processing / FOB
-    fees from the ``DEFAULT_*`` estimate constants; ``export_levy_pct = 0`` (⚠). Every
+    fees from the ``DEFAULT_*`` estimate constants; ``export_levy_pct = 0`` (⚠). The
+    ``delivery_mode`` (defaulted → back-compat for #228 callers) seeds the per-route
+    ``transit_usd`` (Laem Chabang vs Binh Duong) and ``bonded_delivery_usd``. Every
     value is a labeled estimate, overridable (CLI flag / config). ``farm_gate`` is
     **never defaulted** — it is a required per-run user input.
     """
+    transit_usd = (
+        DEFAULT_TRANSIT_BINH_DUONG_USD
+        if delivery_mode == "dap_bonded_binh_duong"
+        else DEFAULT_TRANSIT_USD
+    )
     return ExportParams(
         entry_point=entry_point,
         coffee_type=coffee_type,
@@ -229,7 +311,9 @@ def default_export_params(entry_point: str, coffee_type: str) -> ExportParams:
         clearance_usd=DEFAULT_CLEARANCE_USD,
         docs_usd=DEFAULT_DOCS_USD,
         border_usd=DEFAULT_BORDER_USD,
-        transit_usd=DEFAULT_TRANSIT_USD,
+        transit_usd=transit_usd,
         thc_usd=DEFAULT_THC_USD,
         export_levy_pct=DEFAULT_EXPORT_LEVY_PCT,
+        delivery_mode=delivery_mode,
+        bonded_delivery_usd=DEFAULT_BONDED_DELIVERY_USD,
     )

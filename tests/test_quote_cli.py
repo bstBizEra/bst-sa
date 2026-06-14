@@ -12,13 +12,18 @@ from bst_coffee.cli import main
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE
 from bst_coffee.export_cost import cost_breakdown, default_export_params
 
-# Every line item the CSV must carry, in cost_breakdown's first-seen order (#235).
+# Every NUMERIC line item the CSV must carry, in cost_breakdown's first-seen order
+# (#235 + #229's bonded_delivery / delivered* columns appended after fob).
 _BREAKDOWN_KEYS = [
     "raw", "wet", "hulling", "grading", "processing_total", "pre_reject",
     "reject_adjusted", "packaging", "warehousing", "exw_cost_base", "exw",
     "inland", "clearance", "docs", "border", "transit", "thc",
     "fob_before_levy", "export_levy", "fob",
+    "bonded_delivery", "delivered_before_levy", "delivered",
 ]
+# The full CSV column order = context + the numeric line items + the delivery_mode
+# string column (#229), which is last in cost_breakdown's dict.
+_BREAKDOWN_COLUMNS = _BREAKDOWN_KEYS + ["delivery_mode"]
 
 
 def _read_one_row(path: Path) -> dict:
@@ -164,13 +169,15 @@ def test_quote_out_writes_full_breakdown_csv(capsys, tmp_path: Path) -> None:
     assert row["currency"] == "USD"
     assert row["fx_rate_used"] == ""  # USD price → no FX rate used
     assert "qty" not in row  # no --qty given
-    # Every line item present with the exact model value.
+    # Every numeric line item present with the exact model value.
     for key in _BREAKDOWN_KEYS:
         assert float(row[key]) == expected[key], key
-    # Header order: context first, then the breakdown keys verbatim.
+    # The #229 delivery_mode string column rides along (default mode here).
+    assert row["delivery_mode"] == "fob_laem_chabang"
+    # Header order: context first, then the breakdown columns verbatim.
     assert list(row.keys()) == [
         "entry", "coffee_type", "farm_gate", "currency", "fx_rate_used",
-    ] + _BREAKDOWN_KEYS
+    ] + _BREAKDOWN_COLUMNS
 
 
 def test_quote_out_lak_records_fx_rate_and_qty(tmp_path: Path) -> None:
@@ -200,3 +207,49 @@ def test_quote_without_out_writes_no_file(capsys, tmp_path: Path) -> None:
     assert f"FOB: {bd['fob']:.4f} USD/kg" in out
     # The autouse fixture chdir'd into tmp_path; nothing new should appear.
     assert set(tmp_path.iterdir()) == before
+
+
+# --- #229: delivery-mode CLI output ------------------------------------------
+
+
+def test_quote_default_mode_byte_identical(capsys) -> None:
+    """No --delivery-mode → the #228 'EXW:' + 'FOB:' output, unchanged (back-compat)."""
+    code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0"])
+    assert code == 0
+    out = capsys.readouterr().out
+    bd = _green_default_bd(2.0)
+    assert f"EXW: {bd['exw']:.4f} USD/kg" in out
+    assert f"FOB: {bd['fob']:.4f} USD/kg" in out
+    assert "DAP bonded" not in out  # default mode never mentions the bonded label
+
+
+def test_quote_dap_bonded_mode_label_and_excludes_thc(capsys) -> None:
+    """--delivery-mode dap_bonded_binh_duong → DAP label, delivered EXCLUDES thc."""
+    code = main([
+        "quote", "--entry", "green", "--type", "arabica", "--currency", "USD",
+        "--farm-gate", "2.0", "--delivery-mode", "dap_bonded_binh_duong",
+    ])
+    assert code == 0
+    out = capsys.readouterr().out
+    expected = cost_breakdown(2.0, default_export_params("green", "arabica", "dap_bonded_binh_duong"))
+    assert f"EXW: {expected['exw']:.4f} USD/kg" in out
+    assert f"DAP bonded (LDC Binh Duong): {expected['delivered']:.4f} USD/kg" in out
+    assert "FOB:" not in out  # not a FOB term
+    # thc is excluded from the bonded delivered build-up.
+    assert expected["thc"] == 0.0
+    assert expected["bonded_delivery"] > 0.0
+
+
+def test_quote_exw_mode_no_delivered_line(capsys) -> None:
+    """--delivery-mode exw → only the EXW line (EXW IS the delivered price)."""
+    code = main([
+        "quote", "--entry", "green", "--type", "arabica", "--currency", "USD",
+        "--farm-gate", "2.0", "--delivery-mode", "exw",
+    ])
+    assert code == 0
+    out = capsys.readouterr().out
+    expected = cost_breakdown(2.0, default_export_params("green", "arabica", "exw"))
+    assert f"EXW: {expected['exw']:.4f} USD/kg" in out
+    assert "FOB:" not in out
+    assert "DAP bonded" not in out
+    assert expected["delivered"] == expected["exw"]  # no add-ons applied

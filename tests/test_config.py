@@ -154,6 +154,47 @@ def test_resolve_export_params_precedence() -> None:
     assert p3.margin == default_export_params("green", "arabica").margin
 
 
+# --- #229: [export].delivery_mode + bonded_delivery ----------------------
+
+
+def test_export_delivery_mode_parsed_and_validated() -> None:
+    """[export].delivery_mode is a validated string kept off the numeric export dict."""
+    cfg = parse_config({"export": {"delivery_mode": "dap_bonded_binh_duong", "bonded_delivery": 0.04}})
+    assert cfg.export_delivery_mode == "dap_bonded_binh_duong"
+    assert cfg.export == {"bonded_delivery": 0.04}  # numeric key stays; mode does not
+    assert parse_config({}).export_delivery_mode is None
+
+
+def test_export_delivery_mode_invalid_raises() -> None:
+    with pytest.raises(ValueError, match="delivery_mode"):
+        parse_config({"export": {"delivery_mode": "dap_bonded_da_nang"}})
+
+
+def test_resolve_delivery_mode_precedence() -> None:
+    """delivery_mode resolves flag > config > default, and seeds the per-route transit."""
+    from bst_coffee.config import resolve_export_params
+    from bst_coffee.export_cost import (
+        DEFAULT_TRANSIT_BINH_DUONG_USD,
+        DEFAULT_TRANSIT_USD,
+    )
+
+    # config sets the mode → resolve uses it (and its BD-route transit default).
+    cfg = parse_config({"export": {"delivery_mode": "dap_bonded_binh_duong"}})
+    p = resolve_export_params(cfg, entry_point="green", coffee_type="arabica")
+    assert p.delivery_mode == "dap_bonded_binh_duong"
+    assert p.transit_usd == DEFAULT_TRANSIT_BINH_DUONG_USD
+    # a flag overrides config.
+    p2 = resolve_export_params(cfg, entry_point="green", coffee_type="arabica", delivery_mode="exw")
+    assert p2.delivery_mode == "exw"
+    # default when neither flag nor config; --bonded-delivery flag still overrides.
+    p3 = resolve_export_params(
+        parse_config({}), entry_point="green", coffee_type="arabica", bonded_delivery=0.09,
+    )
+    assert p3.delivery_mode == "fob_laem_chabang"
+    assert p3.transit_usd == DEFAULT_TRANSIT_USD
+    assert p3.bonded_delivery_usd == 0.09
+
+
 # --- resolve_settings: precedence flag > config > #220 default ------------
 
 
