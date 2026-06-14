@@ -65,6 +65,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # chore(OS-4): tie-off hardening — gitignore app-id + privileged-push playbook.
+        ".gitignore",
+        "knowledge/playbooks/operator-privileged-push.md",
         # feat(maw): #234 OS-2 Phase A — orchestrator hardening + bst-maw-drive.
         "src/bst_coffee/maw/orchestrator.py",
         "src/bst_coffee/maw/drive_cli.py",

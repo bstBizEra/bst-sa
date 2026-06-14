@@ -36,6 +36,7 @@ bst-coffee.toml
 keys/*.pem
 keys/*.key.pem
 keys/bst-sa-agent.app-id
+keys/bst-sa-*.app-id
 keys/bst-sa-agent.private-key.pem
 keys/*.gh-token
 keys/.gh-token

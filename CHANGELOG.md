@@ -3,6 +3,23 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.31.1] — 2026-06-15
+
+### Changed
+
+- **Tie-off hardening / hygiene** (operator-directed finishing work, docs + ignore only):
+  - `.gitignore`: re-added the per-role App-ID wildcard `keys/bst-sa-*.app-id` (dropped
+    during a checkout sync). App-IDs aren't secret but should stay untracked.
+  - **New `knowledge/playbooks/operator-privileged-push.md` (OS-4)** — formalizes the #224
+    pattern: when a least-privilege role bot (e.g. `bst-sa-engin`: issues/PR/contents only)
+    must push a file it lacks permission for — notably `.github/workflows/*`, which needs
+    the App `workflows:write` permission — the **operator** pushes the bot's already-built,
+    green commit via the broker token (`bst-sa-agent`, App 4028945, which holds
+    `workflows:write` + `contents:write`). Documents the why (least-privilege bots
+    intentionally can't touch CI), the procedure (broker-token credential-helper push), and
+    the governance point: the **merge gate**, not push rights, is the control, so this does
+    not weaken the model (model B — the coach is the `BizEraERP` delegate).
+
 ## [0.31.0] — 2026-06-15
 
 ### Added
