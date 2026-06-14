@@ -1,0 +1,155 @@
+"""Tests for the pure export cost build-up engine (#228) — no IO/FX/clock.
+
+The pre-flight case (powers-of-two/quarters → exact in binary float) pins the
+whole stack order: parchment ratio 1.25, Arabica, farm_gate_usd = 2.00 →
+raw 2.50 → +hull 0.25 +grade 0.25 = 3.00 → ÷(1−0.25) = 4.00 → +pack 0.50
++wh 0.50 = 5.00 → ÷(1−0.50) = EXW 10.00 → +inland/clear/docs/border/transit/thc
+(=2.00) = fob_before 12.00 → +levy 0.25×12 = 3.00 → FOB 15.00.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from bst_coffee.export_cost import (
+    CONTAINER_KG,
+    DEFAULT_CONVERSION,
+    ExportParams,
+    cost_breakdown,
+    default_export_params,
+    exw_cost,
+    fob_cost,
+)
+
+
+def _preflight() -> ExportParams:
+    return ExportParams(
+        entry_point="parchment",
+        coffee_type="arabica",
+        conversion_ratio=1.25,
+        reject_pct=0.25,
+        wet_usd=99.0,          # parchment EXCLUDES wet → must NOT contribute
+        hulling_usd=0.25,
+        grading_usd=0.25,
+        packaging_usd=0.50,
+        warehousing_usd=0.50,
+        margin=0.50,
+        inland_usd=0.50,
+        clearance_usd=0.25,
+        docs_usd=0.25,
+        border_usd=0.25,
+        transit_usd=0.50,
+        thc_usd=0.25,
+        export_levy_pct=0.25,
+    )
+
+
+def test_full_stack_exact() -> None:
+    bd = cost_breakdown(2.00, _preflight())
+    assert bd["raw"] == 2.50
+    assert bd["wet"] == 0.0                # parchment → wet not applied (despite 99.0)
+    assert bd["processing_total"] == 0.50
+    assert bd["pre_reject"] == 3.00
+    assert bd["reject_adjusted"] == 4.00   # ÷(1−0.25)
+    assert bd["exw_cost_base"] == 5.00
+    assert bd["exw"] == 10.00              # ÷(1−0.50)
+    assert bd["fob_before_levy"] == 12.00
+    assert bd["export_levy"] == 3.00       # 0.25 × 12
+    assert bd["fob"] == 15.00
+
+
+def test_exw_fob_wrappers_match() -> None:
+    p = _preflight()
+    assert exw_cost(2.00, p) == 10.00
+    assert fob_cost(2.00, p) == 15.00
+
+
+@pytest.mark.parametrize(
+    "entry, ctype, ratio",
+    [
+        ("cherry", "arabica", 5.5),
+        ("cherry", "robusta", 5.0),
+        ("natural", "arabica", 2.0),
+        ("natural", "robusta", 2.0),
+        ("parchment", "arabica", 1.25),
+        ("green", "arabica", 1.0),
+    ],
+)
+def test_conversion_per_entry_type(entry: str, ctype: str, ratio: float) -> None:
+    p = ExportParams(entry_point=entry, coffee_type=ctype, conversion_ratio=ratio, reject_pct=0.0)
+    assert cost_breakdown(2.0, p)["raw"] == 2.0 * ratio
+    assert DEFAULT_CONVERSION[(entry, ctype)] == ratio
+
+
+def test_stage_applicability() -> None:
+    """All fees set; only the entry point's applicable stages contribute."""
+    fees = dict(wet_usd=1.0, hulling_usd=1.0, grading_usd=1.0, reject_pct=0.0)
+    mk = lambda e: ExportParams(entry_point=e, coffee_type="arabica", conversion_ratio=1.0, **fees)
+    assert cost_breakdown(0.0, mk("cherry"))["processing_total"] == 3.0   # wet+hull+grade
+    assert cost_breakdown(0.0, mk("natural"))["processing_total"] == 2.0  # hull+grade
+    assert cost_breakdown(0.0, mk("parchment"))["processing_total"] == 2.0
+    assert cost_breakdown(0.0, mk("green"))["processing_total"] == 1.0    # grade only
+    assert cost_breakdown(0.0, mk("cherry"))["wet"] == 1.0
+    assert cost_breakdown(0.0, mk("green"))["wet"] == 0.0
+
+
+def test_reject_divide() -> None:
+    base = dict(entry_point="green", coffee_type="arabica", conversion_ratio=1.0, grading_usd=0.0, margin=0.0)
+    assert cost_breakdown(1.0, ExportParams(reject_pct=0.5, **base))["reject_adjusted"] == 2.0  # 1/(1−0.5)
+    assert cost_breakdown(1.0, ExportParams(reject_pct=0.0, **base))["reject_adjusted"] == 1.0  # unchanged
+
+
+def test_levy_zero_means_fob_equals_before() -> None:
+    p0 = ExportParams(
+        entry_point="green", coffee_type="arabica", conversion_ratio=1.0,
+        reject_pct=0.0, margin=0.0, grading_usd=0.0, export_levy_pct=0.0,
+    )
+    bd0 = cost_breakdown(1.0, p0)
+    assert bd0["export_levy"] == 0.0
+    assert bd0["fob"] == bd0["fob_before_levy"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(entry_point="cherryX", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0),
+        dict(entry_point="cherry", coffee_type="liberica", conversion_ratio=1.0, reject_pct=0.0),
+        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=0.0, reject_pct=0.0),
+        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=-1.0, reject_pct=0.0),
+        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=1.0),
+        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=-0.1),
+        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0, margin=1.0),
+        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0, export_levy_pct=1.5),
+        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0, hulling_usd=-1.0),
+    ],
+)
+def test_validation_errors(kwargs: dict) -> None:
+    with pytest.raises(ValueError):
+        ExportParams(**kwargs)
+
+
+def test_negative_farm_gate_raises() -> None:
+    with pytest.raises(ValueError):
+        cost_breakdown(-1.0, default_export_params("green", "arabica"))
+
+
+def test_default_export_params_factory() -> None:
+    p = default_export_params("cherry", "robusta")
+    assert p.conversion_ratio == 5.0
+    assert p.export_levy_pct == 0.0   # ⚠ default 0 (confirm with Lao Customs)
+    assert p.margin == 0.20
+
+
+def test_presentation_per_mt_and_container() -> None:
+    bd = cost_breakdown(2.0, _preflight())
+    assert bd["fob"] * 1000 == 15000.0               # USD/MT
+    assert bd["fob"] * CONTAINER_KG == 15.0 * 19200  # per-container
+    assert CONTAINER_KG == 19200.0
+
+
+def test_replace_keeps_validation() -> None:
+    """Overriding via dataclasses.replace re-runs __post_init__."""
+    with pytest.raises(ValueError):
+        replace(default_export_params("green", "arabica"), margin=1.0)

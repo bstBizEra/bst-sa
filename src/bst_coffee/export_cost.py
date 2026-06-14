@@ -1,0 +1,235 @@
+"""Export cost build-up model (#228): farm-gate → processing → EXW → FOB (USD/kg green).
+
+The product's real direction — the operator is an **exporter** (buy from farmers →
+hire factories to process → export green), so this replaces the #220 *import*
+landed-cost direction (kept as legacy). Same engine pattern as #220: a frozen
+:class:`ExportParams` rate/params dataclass + PURE functions over (price, params),
+with **no IO / FX / clock in the core** — the FX value (LAK→USD) is applied in the
+CLI shell before the core ever sees a USD price, exactly like
+``landed_breakdown(fob_usd, rates)``.
+
+The pinned stack (all USD/kg green; see :func:`cost_breakdown`):
+
+    raw = farm_gate_usd × conversion_ratio          (purchased kg per 1 kg green)
+    + applicable processing (wet / hulling / grading, by entry point)
+    = pre_reject
+    ÷ (1 − reject_pct)                               (rejects spread over sellable kg)
+    + packaging + warehousing
+    = exw_cost_base
+    ÷ (1 − margin)                                   (exporter gate price — reuse #218)
+    = EXW
+    + inland + clearance + docs + border + transit + thc
+    = fob_before_levy
+    + export_levy_pct × fob_before_levy              (DEFAULT 0 — ⚠ confirm; see the docs)
+    = FOB
+
+All reference numbers are **labeled estimates, overridable** — see
+``docs/research/coffee-export-cost-model.md``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+
+from bst_coffee.selling_price import suggest_retail_price  # #218 margin formula, reused
+
+# --- valid selectors -------------------------------------------------------
+ENTRY_POINTS = frozenset({"cherry", "natural", "parchment", "green"})
+COFFEE_TYPES = frozenset({"arabica", "robusta"})
+
+# --- documented default estimates (issue midpoints; all overridable) -------
+# Green-bean conversion: purchased kg per 1 kg green, per (entry, type). cherry is
+# type-specific (Arabica washed ÷5.5, Robusta natural ÷5.0); the dried-parchment
+# 1.25 is the inverse of the ICO 0.80 hull-loss factor; green = 1.0 (re-grade only).
+DEFAULT_CONVERSION: dict[tuple[str, str], float] = {
+    ("cherry", "arabica"): 5.5,
+    ("cherry", "robusta"): 5.0,
+    ("natural", "arabica"): 2.0,
+    ("natural", "robusta"): 2.0,
+    ("parchment", "arabica"): 1.25,
+    ("parchment", "robusta"): 1.25,
+    ("green", "arabica"): 1.0,
+    ("green", "robusta"): 1.0,
+}
+# Processing fees, USD/kg green (issue-range midpoints).
+DEFAULT_WET_USD: float = 0.20
+DEFAULT_HULLING_USD: float = 0.12
+DEFAULT_GRADING_USD: float = 0.10
+DEFAULT_PACKAGING_USD: float = 0.11
+DEFAULT_WAREHOUSING_USD: float = 0.05
+# FOB add-ons, USD/kg green (Laos → Laem Chabang; landlocked add-on ~$0.08–0.18/kg).
+DEFAULT_INLAND_USD: float = 0.06
+DEFAULT_CLEARANCE_USD: float = 0.03
+DEFAULT_DOCS_USD: float = 0.02
+DEFAULT_BORDER_USD: float = 0.02
+DEFAULT_TRANSIT_USD: float = 0.05
+DEFAULT_THC_USD: float = 0.005
+# Headline rates.
+DEFAULT_REJECT_PCT: float = 0.08
+DEFAULT_EXPORT_MARGIN: float = 0.20
+# ⚠ Export levy DEFAULT 0 — green-coffee export may be 0% zero-rated OR ~10%
+# unfinished-goods VAT. Do NOT bake 10%; the CLI warns. (See the docs / #228.)
+DEFAULT_EXPORT_LEVY_PCT: float = 0.0
+
+# A 20ft container of green coffee ≈ 320 × 60 kg bags. Presentation only.
+CONTAINER_KG: float = 19_200.0
+
+
+@dataclass(frozen=True)
+class ExportParams:
+    """Frozen export-cost rate/params config (USD/kg green) — the rate side of the model.
+
+    ``farm_gate_usd`` is the per-run *price input* (a function arg), NOT a field —
+    mirroring the ``landed_breakdown(fob_usd, rates)`` split. Only the entry point's
+    applicable processing stages are summed (see :func:`_stages_for`); a fee set on a
+    non-applicable stage simply doesn't contribute (superset, no wrong-shape).
+    Validated once in ``__post_init__`` (delegated, like ``LandedRates``).
+    """
+
+    entry_point: str            # cherry | natural | parchment | green
+    coffee_type: str            # arabica | robusta
+    conversion_ratio: float     # purchased kg per 1 kg green (> 0)
+    reject_pct: float           # [0, 1)
+    wet_usd: float = 0.0
+    hulling_usd: float = 0.0
+    grading_usd: float = 0.0
+    packaging_usd: float = 0.0
+    warehousing_usd: float = 0.0
+    margin: float = DEFAULT_EXPORT_MARGIN
+    inland_usd: float = 0.0
+    clearance_usd: float = 0.0
+    docs_usd: float = 0.0
+    border_usd: float = 0.0
+    transit_usd: float = 0.0
+    thc_usd: float = 0.0
+    export_levy_pct: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.entry_point not in ENTRY_POINTS:
+            raise ValueError(
+                f"entry_point must be one of {sorted(ENTRY_POINTS)}, got {self.entry_point!r}"
+            )
+        if self.coffee_type not in COFFEE_TYPES:
+            raise ValueError(
+                f"coffee_type must be one of {sorted(COFFEE_TYPES)}, got {self.coffee_type!r}"
+            )
+        if self.conversion_ratio <= 0:
+            raise ValueError("conversion_ratio must be > 0")
+        for name in ("reject_pct", "margin", "export_levy_pct"):
+            value = getattr(self, name)
+            if value < 0 or value >= 1:
+                raise ValueError(f"{name} must be in [0, 1)")
+        for f in fields(self):
+            if f.name.endswith("_usd") and getattr(self, f.name) < 0:
+                raise ValueError(f"{f.name} must be non-negative")
+
+
+def _stages_for(entry_point: str) -> frozenset[str]:
+    """The processing stages that apply to an entry point — pure.
+
+    cherry → wet + hulling + grading; natural / parchment → hulling + grading;
+    green → grading (re-grade/sort) only.
+    """
+    if entry_point == "cherry":
+        return frozenset({"wet", "hulling", "grading"})
+    if entry_point in ("natural", "parchment"):
+        return frozenset({"hulling", "grading"})
+    return frozenset({"grading"})  # green
+
+
+def cost_breakdown(farm_gate_usd_per_kg: float, p: ExportParams) -> dict:
+    """Return EVERY line item of the export build-up (USD/kg green) — PURE, no IO/FX.
+
+    The single source of the stack math (like ``landed_breakdown``). Keys:
+    ``raw``, ``wet``, ``hulling``, ``grading``, ``processing_total``, ``pre_reject``,
+    ``reject_adjusted``, ``packaging``, ``warehousing``, ``exw_cost_base``, ``exw``,
+    ``inland``, ``clearance``, ``docs``, ``border``, ``transit``, ``thc``,
+    ``fob_before_levy``, ``export_levy``, ``fob``. ``exw_cost_base`` is the pure cost;
+    ``exw`` is the gate price (cost ÷ (1 − margin), via the reused #218 formula).
+    ``farm_gate_usd_per_kg`` must be ≥ 0.
+    """
+    if farm_gate_usd_per_kg < 0:
+        raise ValueError("farm_gate_usd_per_kg must be non-negative")
+
+    raw = farm_gate_usd_per_kg * p.conversion_ratio
+    stages = _stages_for(p.entry_point)
+    wet = p.wet_usd if "wet" in stages else 0.0
+    hulling = p.hulling_usd if "hulling" in stages else 0.0
+    grading = p.grading_usd if "grading" in stages else 0.0
+    processing_total = wet + hulling + grading
+    pre_reject = raw + processing_total
+    reject_adjusted = pre_reject / (1 - p.reject_pct)
+    packaging = p.packaging_usd
+    warehousing = p.warehousing_usd
+    exw_cost_base = reject_adjusted + packaging + warehousing
+    exw = suggest_retail_price(exw_cost_base, p.margin)  # cost ÷ (1 − margin), #218
+    inland = p.inland_usd
+    clearance = p.clearance_usd
+    docs = p.docs_usd
+    border = p.border_usd
+    transit = p.transit_usd
+    thc = p.thc_usd
+    fob_before_levy = exw + inland + clearance + docs + border + transit + thc
+    export_levy = p.export_levy_pct * fob_before_levy
+    fob = fob_before_levy + export_levy
+    return {
+        "raw": raw,
+        "wet": wet,
+        "hulling": hulling,
+        "grading": grading,
+        "processing_total": processing_total,
+        "pre_reject": pre_reject,
+        "reject_adjusted": reject_adjusted,
+        "packaging": packaging,
+        "warehousing": warehousing,
+        "exw_cost_base": exw_cost_base,
+        "exw": exw,
+        "inland": inland,
+        "clearance": clearance,
+        "docs": docs,
+        "border": border,
+        "transit": transit,
+        "thc": thc,
+        "fob_before_levy": fob_before_levy,
+        "export_levy": export_levy,
+        "fob": fob,
+    }
+
+
+def exw_cost(farm_gate_usd_per_kg: float, p: ExportParams) -> float:
+    """EXW (factory-gate) price, USD/kg green — thin wrapper over :func:`cost_breakdown`."""
+    return cost_breakdown(farm_gate_usd_per_kg, p)["exw"]
+
+
+def fob_cost(farm_gate_usd_per_kg: float, p: ExportParams) -> float:
+    """FOB (Laem Chabang) price, USD/kg green — thin wrapper over :func:`cost_breakdown`."""
+    return cost_breakdown(farm_gate_usd_per_kg, p)["fob"]
+
+
+def default_export_params(entry_point: str, coffee_type: str) -> ExportParams:
+    """Build the documented default :class:`ExportParams` for an entry × type.
+
+    ``conversion_ratio`` is seeded from :data:`DEFAULT_CONVERSION`; processing / FOB
+    fees from the ``DEFAULT_*`` estimate constants; ``export_levy_pct = 0`` (⚠). Every
+    value is a labeled estimate, overridable (CLI flag / config). ``farm_gate`` is
+    **never defaulted** — it is a required per-run user input.
+    """
+    return ExportParams(
+        entry_point=entry_point,
+        coffee_type=coffee_type,
+        conversion_ratio=DEFAULT_CONVERSION[(entry_point, coffee_type)],
+        reject_pct=DEFAULT_REJECT_PCT,
+        wet_usd=DEFAULT_WET_USD,
+        hulling_usd=DEFAULT_HULLING_USD,
+        grading_usd=DEFAULT_GRADING_USD,
+        packaging_usd=DEFAULT_PACKAGING_USD,
+        warehousing_usd=DEFAULT_WAREHOUSING_USD,
+        margin=DEFAULT_EXPORT_MARGIN,
+        inland_usd=DEFAULT_INLAND_USD,
+        clearance_usd=DEFAULT_CLEARANCE_USD,
+        docs_usd=DEFAULT_DOCS_USD,
+        border_usd=DEFAULT_BORDER_USD,
+        transit_usd=DEFAULT_TRANSIT_USD,
+        thc_usd=DEFAULT_THC_USD,
+        export_levy_pct=DEFAULT_EXPORT_LEVY_PCT,
+    )

@@ -3,6 +3,47 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.28.0] — 2026-06-14
+
+### Added
+
+- **Export cost build-up model + `bst-coffee quote` (EXW/FOB)** ([#228] P1 — the
+  flagship pivot to the product's real direction: the operator is an **exporter**, so
+  this models **farm-gate (LAK) → processing → EXW → FOB Laem Chabang (USD)**, replacing
+  the #220 *import* landed-cost direction). The #220 import model + `report` are **kept
+  as legacy** (zero back-compat impact; `report`'s help now flags it and points at
+  `quote`). Reuses the #226 FX cache, #222 config, #218 margin formula, `__version__`.
+  - **Pure engine** `bst_coffee.export_cost` (mirror of #220, no IO/FX/clock): a frozen
+    `ExportParams` rate/params dataclass (validated in `__post_init__`) + `cost_breakdown`
+    (the single source of stack math, returning **every** line item incl. both
+    `exw_cost_base` (pure cost) and `exw` (gate price) plus `fob_before_levy`/`fob`) +
+    thin `exw_cost`/`fob_cost`. One canonical `conversion_ratio` (purchased kg per 1 kg
+    green) with a `DEFAULT_CONVERSION[(entry, type)]` table (cherry 5.5/5.0, natural 2.0,
+    parchment 1.25 = 1/0.80 ICO factor, green 1.0) and a `_stages_for` applicability map
+    (cherry adds wet; green = grading only). The pinned stack: raw → +applicable
+    processing → ÷(1−reject) → +packaging/warehousing → ÷(1−margin) = **EXW** → +inland/
+    clearance/docs/border/transit/thc → +export_levy = **FOB** (the exact 10.00/15.00
+    pre-flight case locks the order). `default_export_params(entry, type)` factory;
+    `CONTAINER_KG = 19_200`.
+  - **CLI:** new additive `bst-coffee quote` subcommand (scalar inputs → EXW + FOB to
+    stdout in USD/kg, USD/MT, per-container, + total for `--qty-mt`/`--qty-kg`).
+    `--entry`/`--type`/`--farm-gate` required; `--currency LAK` (default) converts via
+    the FX cache and **prints the rate used**; full flag set for every rate, precedence
+    **flag > config > entry×type default**.
+  - **⚠ Export levy:** `export_levy_pct` defaults to **0** (green-coffee export may be 0%
+    zero-rated OR ~10% unfinished-goods VAT — ~$0.40/kg at $4/kg); `quote` prints a
+    prominent "confirm with Lao Customs" stderr warning whenever the levy is 0. The model
+    does **not** bake 10%. Farm-gate price is a required user input.
+  - **Config:** `[processing]` (wet/hulling/grading/packaging/warehousing) and `[export]`
+    (conversion_ratio/reject_pct/margin/export_levy_pct + FOB add-ons) tables in
+    `parse_config` (unknown keys rejected) + a pure `resolve_export_params`.
+  - **`docs/research/coffee-export-cost-model.md`** — the documented basis for every
+    default (4 entry points + conversion derivations, reject divide, EXW/FOB build-up,
+    the two high-impact unknowns, reference ranges, sources). Minor (additive module +
+    subcommand + config; import path retained).
+
+[#228]: https://github.com/BizEraERP/bst-sa/issues/228
+
 ## [0.27.0] — 2026-06-14
 
 ### Added
