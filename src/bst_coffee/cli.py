@@ -18,10 +18,16 @@ import time
 import tomllib
 
 from bst_coffee import fx_cache
-from bst_coffee.config import ConfigValues, parse_config, resolve_settings
+from bst_coffee.config import (
+    ConfigValues,
+    parse_config,
+    resolve_export_params,
+    resolve_settings,
+)
 from bst_coffee.cost_report import build_cost_report
 from bst_coffee.csv_io import read_price_rows, write_price_rows
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE
+from bst_coffee.export_cost import CONTAINER_KG, cost_breakdown
 from bst_coffee.rate_fetchers import bcel_fetcher
 
 # Auto-discovered config filename (CWD-only) when --config is omitted (#222).
@@ -47,7 +53,10 @@ def _build_parser() -> argparse.ArgumentParser:
         version=importlib.metadata.version("bst_coffee"),
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    report = sub.add_parser("report", help="CSV of ICO prices → CSV of LAK landed costs")
+    report = sub.add_parser(
+        "report",
+        help="CSV import landed cost (legacy import-direction; use `quote` for the export build-up)",
+    )
     report.add_argument("--in", dest="in_path", required=True, help="input CSV path")
     report.add_argument("--out", dest="out_path", required=True, help="output CSV path")
     report.add_argument(
@@ -103,7 +112,72 @@ def _build_parser() -> argparse.ArgumentParser:
         "--handling", type=float, default=None,
         help="flat handling/clearance, USD per kg (default 0.10, est. / config)",
     )
+
+    _add_quote_parser(sub)
     return parser
+
+
+def _add_quote_parser(sub: argparse._SubParsersAction) -> None:
+    """The export build-up subcommand (#228): farm-gate → EXW → FOB (USD/kg green)."""
+    quote = sub.add_parser(
+        "quote",
+        help="export cost build-up: farm-gate → EXW → FOB (USD), for export to Laem Chabang",
+    )
+    quote.add_argument(
+        "--entry", choices=["cherry", "natural", "parchment", "green"], required=True,
+        help="purchase basis / entry point (selects the green-bean conversion + stages)",
+    )
+    quote.add_argument(
+        "--type", choices=["arabica", "robusta"], required=True, help="coffee type",
+    )
+    quote.add_argument(
+        "--farm-gate", dest="farm_gate", type=float, required=True,
+        help="farm-gate price per PURCHASED kg (in --currency; required user input)",
+    )
+    quote.add_argument(
+        "--currency", choices=["LAK", "USD"], default="LAK",
+        help="farm-gate currency (default LAK → converted to USD via the FX rate)",
+    )
+    quote.add_argument(
+        "--config", dest="config", default=None,
+        help=f"TOML config (default: ./{_DEFAULT_CONFIG_NAME} if present)",
+    )
+    qrate = quote.add_mutually_exclusive_group()
+    qrate.add_argument(
+        "--rate", type=float, default=None,
+        help="explicit USD→LAK rate — bypasses the cache and fetch entirely",
+    )
+    qrate.add_argument(
+        "--live-rate", action="store_true",
+        help="cache-aware USD→LAK rate (fresh cache → serve; else fetch from BCEL)",
+    )
+    qrate.add_argument(
+        "--refresh-rate", action="store_true",
+        help="force a fresh BCEL fetch ignoring cache TTL",
+    )
+    # Export build-up overrides — all default None so the resolver applies
+    # flag > config ([export]/[processing]) > entry×type default.
+    quote.add_argument("--conversion-ratio", dest="conversion_ratio", type=float, default=None,
+                       help="purchased kg per 1 kg green (overrides the entry×type default)")
+    quote.add_argument("--reject-pct", dest="reject_pct", type=float, default=None,
+                       help="reject fraction at grading, [0,1) (default 0.08)")
+    quote.add_argument("--wet", type=float, default=None, help="wet-processing fee, USD/kg green")
+    quote.add_argument("--hulling", type=float, default=None, help="hulling fee, USD/kg green")
+    quote.add_argument("--grading", type=float, default=None, help="grading fee, USD/kg green")
+    quote.add_argument("--packaging", type=float, default=None, help="packaging fee, USD/kg green")
+    quote.add_argument("--warehousing", type=float, default=None, help="warehousing/financing, USD/kg green")
+    quote.add_argument("--margin", type=float, default=None, help="exporter gross margin, [0,1) (default 0.20)")
+    quote.add_argument("--inland", type=float, default=None, help="inland trucking (origin→border), USD/kg green")
+    quote.add_argument("--clearance", type=float, default=None, help="Lao export clearance/broker, USD/kg green")
+    quote.add_argument("--docs", type=float, default=None, help="docs (phyto/CoO/Form D), USD/kg green")
+    quote.add_argument("--border", type=float, default=None, help="border crossing, USD/kg green")
+    quote.add_argument("--transit", type=float, default=None, help="transit trucking (border→Laem Chabang), USD/kg green")
+    quote.add_argument("--thc", type=float, default=None, help="foreign-port terminal handling, USD/kg green")
+    quote.add_argument("--export-levy-pct", dest="export_levy_pct", type=float, default=None,
+                       help="export levy as a fraction of FOB-before-levy, [0,1) (DEFAULT 0 — ⚠ confirm)")
+    qty = quote.add_mutually_exclusive_group()
+    qty.add_argument("--qty-mt", dest="qty_mt", type=float, default=None, help="quantity in metric tonnes → total")
+    qty.add_argument("--qty-kg", dest="qty_kg", type=float, default=None, help="quantity in kg green → total")
 
 
 def _discover_config(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str | None:
@@ -139,44 +213,78 @@ def _load_config(path: str | None) -> ConfigValues:
     return parse_config(raw)
 
 
-def _resolve_rate(args: argparse.Namespace, cfg: ConfigValues) -> float | None:
-    """Resolve the USD→LAK exchange rate for the report (#226 cache-aware).
+def _bcel_warning_fetcher() -> float:
+    """Fetch the BCEL rate; on failure print a warning to stderr, then re-raise.
 
-    ``--rate X`` → ``X`` verbatim (bypass: no cache, no fetch). ``--live-rate`` /
-    ``--refresh-rate`` → :func:`bst_coffee.fx_cache.resolve_rate` over the XDG cache
-    (TTL from ``[fx].ttl_seconds`` or :data:`fx_cache.DEFAULT_TTL_SECONDS`;
-    ``force=--refresh-rate`` always scrapes). No flag → ``None`` (default unchanged:
-    no cache read, no network — ``calculate_lak_cost`` then uses ``LAST_KNOWN_RATE``).
+    The re-raise is caught by ``fx_cache.resolve_rate`` (→ treated as a failed fetch);
+    the warning still surfaces. Monkeypatch-friendly (calls the module-global
+    ``bcel_fetcher``).
+    """
+    try:
+        return bcel_fetcher()
+    except Exception:
+        print(
+            f"Warning: live rate unavailable, using last-known {LAST_KNOWN_RATE}",
+            file=sys.stderr,
+        )
+        raise
+
+
+def _resolve_rate(args: argparse.Namespace, cfg: ConfigValues) -> float | None:
+    """Resolve the USD→LAK exchange rate for ``report`` (#226 cache-aware).
+
+    ``--rate X`` → ``X`` verbatim (bypass). ``--live-rate`` / ``--refresh-rate`` →
+    :func:`bst_coffee.fx_cache.resolve_rate` over the XDG cache. No flag → ``None``
+    (default unchanged: ``calculate_lak_cost`` then uses ``LAST_KNOWN_RATE``).
     """
     if args.rate is not None:
         return args.rate
     if not (args.live_rate or args.refresh_rate):
         return None
-    ttl = cfg.fx_ttl_seconds or fx_cache.DEFAULT_TTL_SECONDS
-
-    def warning_fetcher() -> float:
-        try:
-            return bcel_fetcher()
-        except Exception:
-            print(
-                f"Warning: live rate unavailable, using last-known {LAST_KNOWN_RATE}",
-                file=sys.stderr,
-            )
-            raise
-
     return fx_cache.resolve_rate(
-        fetcher=warning_fetcher,
+        fetcher=_bcel_warning_fetcher,
         now=time.time(),
-        ttl_seconds=ttl,
+        ttl_seconds=cfg.fx_ttl_seconds or fx_cache.DEFAULT_TTL_SECONDS,
         cache_path=_xdg_cache_path(),
         last_known=LAST_KNOWN_RATE,
         force=args.refresh_rate,
     )
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = _build_parser()
-    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+def _resolve_fx_rate(args: argparse.Namespace, cfg: ConfigValues) -> tuple[float, str]:
+    """Resolve a CONCRETE USD→LAK rate (+ a source label) for ``quote`` (#228).
+
+    Unlike ``report`` (which may pass ``None`` downstream), ``quote`` needs an actual
+    number to divide a LAK farm-gate price by, and prints it. ``--rate`` → explicit;
+    ``--live-rate`` / ``--refresh-rate`` → the cache-aware fetch; no flag →
+    ``LAST_KNOWN_RATE``.
+    """
+    if args.rate is not None:
+        return args.rate, "explicit --rate"
+    if args.live_rate or args.refresh_rate:
+        rate = fx_cache.resolve_rate(
+            fetcher=_bcel_warning_fetcher,
+            now=time.time(),
+            ttl_seconds=cfg.fx_ttl_seconds or fx_cache.DEFAULT_TTL_SECONDS,
+            cache_path=_xdg_cache_path(),
+            last_known=LAST_KNOWN_RATE,
+            force=args.refresh_rate,
+        )
+        return rate, "live/cache"
+    return LAST_KNOWN_RATE, "last-known default"
+
+
+def _resolve_qty_kg(args: argparse.Namespace) -> float | None:
+    """Quantity in kg green for a total line, or ``None`` (per-kg/MT/container only)."""
+    if args.qty_kg is not None:
+        return args.qty_kg
+    if args.qty_mt is not None:
+        return args.qty_mt * 1000.0
+    return None
+
+
+def _run_report(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """The legacy import-direction landed-cost report (CSV → CSV)."""
     if not os.path.exists(args.in_path):
         parser.error(f"input file not found: {args.in_path}")  # exits 2
     config_path = _discover_config(args, parser)  # may exit 2 on a missing --config
@@ -202,6 +310,77 @@ def main(argv: list[str] | None = None) -> int:
     write_price_rows(out_rows, args.out_path)
     print(f"Wrote {len(out_rows)} rows to {args.out_path}")
     return 0
+
+
+_LEVY_WARNING = (
+    "⚠ export levy assumed 0% (zero-rated) — CONFIRM zero-rated vs ~10% "
+    "unfinished-goods VAT with Lao Customs; at ~$4/kg a 10% levy adds ~$0.40/kg."
+)
+
+
+def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """The export build-up quote (#228): scalar inputs → EXW + FOB to stdout."""
+    config_path = _discover_config(args, parser)  # may exit 2 on a missing --config
+    try:
+        cfg = _load_config(config_path)  # ValueError → exit 1
+        if args.currency == "LAK":
+            rate, source = _resolve_fx_rate(args, cfg)
+            farm_gate_usd = args.farm_gate / rate
+        else:
+            rate = source = None
+            farm_gate_usd = args.farm_gate
+        params = resolve_export_params(
+            cfg,
+            entry_point=args.entry,
+            coffee_type=args.type,
+            conversion_ratio=args.conversion_ratio,
+            reject_pct=args.reject_pct,
+            wet=args.wet,
+            hulling=args.hulling,
+            grading=args.grading,
+            packaging=args.packaging,
+            warehousing=args.warehousing,
+            margin=args.margin,
+            inland=args.inland,
+            clearance=args.clearance,
+            docs=args.docs,
+            border=args.border,
+            transit=args.transit,
+            thc=args.thc,
+            export_levy_pct=args.export_levy_pct,
+        )
+        breakdown = cost_breakdown(farm_gate_usd, params)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except ZeroDivisionError:  # --rate 0 (or a 0 cached rate) on a LAK price
+        print("Error: USD→LAK rate must be positive", file=sys.stderr)
+        return 1
+
+    print(f"{args.entry} · {args.type} · farm-gate {args.farm_gate} {args.currency}/kg")
+    if args.currency == "LAK":
+        print(f"FX rate (USD→LAK): {rate} ({source}) → {farm_gate_usd:.4f} USD/kg purchased")
+    qty_kg = _resolve_qty_kg(args)
+    for label, key in (("EXW", "exw"), ("FOB", "fob")):
+        per_kg = breakdown[key]
+        line = (
+            f"{label}: {per_kg:.4f} USD/kg | {per_kg * 1000:.2f} USD/MT | "
+            f"{per_kg * CONTAINER_KG:.2f} USD/container ({int(CONTAINER_KG)} kg)"
+        )
+        if qty_kg is not None:
+            line += f" | {per_kg * qty_kg:.2f} USD total ({qty_kg:g} kg)"
+        print(line)
+    if params.export_levy_pct == 0:
+        print(_LEVY_WARNING, file=sys.stderr)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    if args.command == "quote":
+        return _run_quote(args, parser)
+    return _run_report(args, parser)
 
 
 if __name__ == "__main__":

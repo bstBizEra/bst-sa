@@ -112,6 +112,48 @@ def test_fx_ttl_non_positive_raises() -> None:
         parse_config({"fx": {"ttl_seconds": 0}})
 
 
+# --- #228: [processing] / [export] tables + resolve_export_params ---------
+
+
+def test_processing_export_parsed() -> None:
+    """[processing]/[export] known keys are parsed (int → float)."""
+    cfg = parse_config(
+        {"processing": {"wet": 0.2, "hulling": 1}, "export": {"reject_pct": 0.08, "margin": 0.25}}
+    )
+    assert cfg.processing == {"wet": 0.2, "hulling": 1.0}
+    assert cfg.export == {"reject_pct": 0.08, "margin": 0.25}
+
+
+def test_unknown_processing_key_raises() -> None:
+    with pytest.raises(ValueError, match="polishing"):
+        parse_config({"processing": {"polishing": 0.1}})
+
+
+def test_unknown_export_key_raises() -> None:
+    with pytest.raises(ValueError, match="freight"):
+        parse_config({"export": {"freight": 0.1}})
+
+
+def test_resolve_export_params_precedence() -> None:
+    """resolve_export_params applies flag > config > entry×type default."""
+    from bst_coffee.config import resolve_export_params
+    from bst_coffee.export_cost import default_export_params
+
+    cfg = parse_config(
+        {"export": {"reject_pct": 0.1, "margin": 0.3}, "processing": {"hulling": 0.5}}
+    )
+    # config applied when no flag; an untouched field keeps the entry×type default.
+    p = resolve_export_params(cfg, entry_point="cherry", coffee_type="arabica")
+    assert (p.reject_pct, p.margin, p.hulling_usd) == (0.1, 0.3, 0.5)
+    assert p.conversion_ratio == default_export_params("cherry", "arabica").conversion_ratio
+    # a flag overrides config.
+    p2 = resolve_export_params(cfg, entry_point="cherry", coffee_type="arabica", reject_pct=0.2)
+    assert p2.reject_pct == 0.2
+    # default when neither flag nor config.
+    p3 = resolve_export_params(parse_config({}), entry_point="green", coffee_type="arabica")
+    assert p3.margin == default_export_params("green", "arabica").margin
+
+
 # --- resolve_settings: precedence flag > config > #220 default ------------
 
 

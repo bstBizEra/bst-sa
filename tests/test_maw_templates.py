@@ -565,6 +565,11 @@ def test_no_unrelated_modifications() -> None:
         # feat(coffee): #226 FX rate cache (fx_cache core + tests).
         "src/bst_coffee/fx_cache.py",
         "tests/test_fx_cache.py",
+        # feat(coffee): #228 P1 export cost model (export_cost + quote + tests + research doc).
+        "src/bst_coffee/export_cost.py",
+        "tests/test_export_cost.py",
+        "tests/test_quote_cli.py",
+        "docs/research/coffee-export-cost-model.md",
     }
     if not files & expected:
         pytest.skip("not on the MAW templates PR branch (expected files not in diff)")

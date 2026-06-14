@@ -1,0 +1,158 @@
+# Coffee export cost build-up model (Laos → Laem Chabang)
+
+> The documented basis for `bst_coffee.export_cost` and `bst-coffee quote` (#228).
+> Distilled from a 4-agent research sweep (2026-06-14) + the #228 issue scope.
+> **Every reference number below is a labeled ESTIMATE, overridable** via a CLI flag
+> or the `[export]` / `[processing]` config table. Laos-specific data is thin and
+> often stale (2020–21); confirm current figures before relying on a quote.
+
+## 1. Direction & scope
+
+The operator is an **exporter**, not an importer: buy coffee from Lao farmers → hire
+factories to process it → export green beans. So the cost flows **farm-gate (LAK) →
+processing (with conversion losses) → EXW (factory gate, USD) → FOB foreign port
+(Laem Chabang, USD)** — the opposite of the #220 *import* landed-cost model (ICO price
+→ +freight/duty/VAT → LAK), which is retained only as legacy.
+
+- **Incoterms in scope:** **EXW** (factory gate) and **FOB** (Laem Chabang). FCA / CFR
+  / CIF are out of v1.
+- **Types:** Arabica (washed) and Robusta — separate conversion ratios, fees, pricing.
+- **Route:** Laos → Thailand → Laem Chabang (the practical sea gateway; Laos is
+  landlocked).
+- **Unit:** the engine works entirely in **USD per kg green**; per-MT (×1000) and
+  per-container (×`CONTAINER_KG`) are presentation only.
+
+## 2. The four entry points & the conversion math
+
+The operator may purchase at any of four stages; each implies a different green-bean
+**conversion ratio** (purchased kg per 1 kg green) and a different set of processing
+stages still to pay for. We use one canonical field, `conversion_ratio` =
+**purchased kg per 1 kg of green** (one multiply; matches the "÷5.5 cherry" intuition).
+
+| Buy as | conversion_ratio (Arabica / Robusta) | derivation | stages still paid |
+|---|---|---|---|
+| Fresh **cherry** | 5.5 / 5.0 | ~5.5 kg washed Arabica cherry → 1 kg green (Robusta natural ~5.0) | wet + hulling + grading |
+| **Natural** (dried cherry) | 2.0 | ~2 kg dried cherry → 1 kg green | hulling + grading |
+| Dried **parchment** | 1.25 | ICO hull-loss factor green = parchment × **0.80** → ratio = 1/0.80 = **1.25** | hulling + grading |
+| Already **green** | 1.0 | no mass loss | grading (re-grade/sort) only |
+
+So `raw_cost_usd_per_green_kg = farm_gate_usd × conversion_ratio`. The conversion ratio
+(and the reject % below) swing the landed cost more than any single fee — they are the
+headline inputs.
+
+## 3. Reject % at grading
+
+A fraction of beans is rejected at grading (~3–10%). Because the rejects are paid for
+but not sold, the cost is spread over the **sellable** kg: `÷ (1 − reject_pct)`, applied
+to `raw + applicable processing` (rejection happens at grading, so packaging /
+warehousing — which apply per sellable kg — sit *after* the reject divide).
+
+## 4. EXW build-up (USD/kg green)
+
+```
+raw = farm_gate_usd × conversion_ratio
++ wet        (cherry only)
++ hulling    (cherry / natural / parchment)
++ grading    (all entry points)
+= pre_reject
+÷ (1 − reject_pct)
++ packaging  (GrainPro + jute)
++ warehousing / financing
+= exw_cost_base          ← the pure cost
+÷ (1 − margin)           ← exporter gate price (reuses the #218 margin formula)
+= EXW
+```
+
+Stage applicability (the `_stages_for` table):
+
+| Entry point | wet | hulling | grading |
+|---|:--:|:--:|:--:|
+| cherry | ✅ | ✅ | ✅ |
+| natural | — | ✅ | ✅ |
+| parchment | — | ✅ | ✅ |
+| green | — | — | ✅ |
+
+The breakdown surfaces **both** `exw_cost_base` (pure cost) and `exw` (gate price with
+margin), so the operator sees cost *and* quote.
+
+## 5. FOB build-up (Laos → Laem Chabang)
+
+```
+EXW
++ inland trucking   (origin → Lao border)
++ clearance/broker  (Lao export clearance)
++ docs              (phyto, CoO / Form D-E-EUR.1, ICO Certificate of Origin)
++ border            (crossing)
++ transit trucking  (border → Laem Chabang)
++ thc               (foreign-port terminal handling)
+= fob_before_levy
++ export_levy_pct × fob_before_levy   ← DEFAULT 0 (⚠ see §6)
+= FOB
+```
+
+**Landlocked add-on:** routing through Thailand adds roughly **$0.08–0.18/kg**
+(≈ **$1,500–3,500 per 20ft container**) over a coastal origin. Laem Chabang THC for a
+20ft is ~$70–120. `CONTAINER_KG = 19,200` (≈ 320 × 60 kg bags) converts per-kg ↔
+per-container.
+
+## 6. Two HIGH-IMPACT unknowns (configurable + warned)
+
+1. **Export-tax classification.** Green-coffee export from Laos may be **0% zero-rated**
+   *or* subject to **~10% natural-resources / unfinished-goods VAT**. At ~$4,000/MT that
+   is **~$0.40/kg** — it dwarfs every logistics line item. The model defaults
+   `export_levy_pct = 0` and **does NOT bake 10%**; `bst-coffee quote` prints a prominent
+   stderr warning whenever the levy is 0:
+   *"⚠ export levy assumed 0% (zero-rated) — CONFIRM zero-rated vs ~10% unfinished-goods
+   VAT with Lao Customs; at ~$4/kg a 10% levy adds ~$0.40/kg."* **Confirm with Lao
+   Customs.** (Levy base = FOB-before-levy; moot until the rate is confirmed.)
+2. **Current LAK farm-gate price.** A **required user input** — research figures are
+   stale (2020–21) and the kip has devalued (~9,500 → ~21,700 / USD, 2025). The CLI
+   converts LAK → USD via the FX cache (#226) and **prints the rate used**; pair every
+   LAK figure with its rate.
+
+## 7. Reference numbers (estimates — overridable)
+
+| Component | Estimate (USD/kg green) | Range / note |
+|---|---|---|
+| wet processing | 0.20 | ~0.10–0.30 (cherry only) |
+| hulling | 0.12 | ~0.05–0.20 |
+| grading | 0.10 | ~0.05–0.15 |
+| packaging | 0.11 | ~0.05–0.17 (GrainPro + jute) |
+| warehousing / financing | 0.05 | thin data |
+| inland / clearance / docs / border / transit / thc | 0.06 / 0.03 / 0.02 / 0.02 / 0.05 / 0.005 | the FOB add-on stack (landlocked ~$0.08–0.18/kg total) |
+| reject_pct | 0.08 | ~0.03–0.10 |
+| export margin | 0.20 | exporter's call |
+| export_levy_pct | **0.0** | ⚠ confirm (0% vs ~10%) |
+
+**Pricing context (not a feed in v1):** Lao blended export unit value ~$2.49/kg (2023,
+commodity); specialty washed Arabica $4–7/lb. **USD/LAK ≈ 21,700 (2025)** is an
+assumption — supply the live rate. A market-price differential model (ICE 'C' Arabica
+USc/lb / London Robusta USD/MT ± differential) is **out of v1 scope** (v1 is a cost
+build-up, not a market-price feed).
+
+## 8. Out of scope (v1)
+
+- FCA / CFR / CIF incoterms (EXW + FOB only).
+- A live market-price differential feed (ICE / London futures ± differential).
+- Multi-route / multi-port optimization.
+- A per-line-item CSV breakdown export (planned as P2, `quote --out`).
+
+## Sources
+
+Laos-specific data is thin; figures above are estimates pending operator confirmation.
+
+- Coffee production in Laos — https://en.wikipedia.org/wiki/Coffee_production_in_Laos
+- Coffee Producers Cooperative (Laos) — https://cpc-laos.org
+- Lao coffee markets & exports — https://laoscoffee.org/markets-exports
+- Lao coffee prices (Selina Wamucii) — https://www.selinawamucii.com/insights/prices/lao/coffee
+- Breaking down FOB prices (Algrano) — https://www.algrano.com/learn/breaking-down-fob-prices
+- Dry mill 7-step process (Trabocca) — https://trabocca.com
+- Cherry-to-green conversion (Green Coffee Collective glossary) — https://glossary.greencoffeecollective.com
+- ICO + Certificate-of-Origin rules — https://www.ico.org / https://www.icocoffee.org
+- Coffee C & Robusta futures (ICE) — https://www.ice.com
+- Lao export clearance (Lao Trade Portal) — https://www.laotradeportal.gov.la
+- e-Certificate of Origin (eCoLao) — https://www.ecolao.gov.la
+- Lao PDR VAT / natural-resources tax (PwC) — https://taxsummaries.pwc.com/lao-pdr
+- Laos import/export procedures (ASEAN Briefing) — https://www.aseanbriefing.com
+- Thailand–Laos freight / THC (Siam Shipping) — https://www.siam-shipping.com
+- Taste of Laos (ITC / intracen) — https://www.intracen.org
