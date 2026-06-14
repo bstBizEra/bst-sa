@@ -3,6 +3,35 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.26.0] — 2026-06-14
+
+### Added
+
+- **Private GitHub Release workflow on a version tag** ([#224], Tier-1 infra 2/3).
+  Pushing a SemVer tag `vX.Y.Z` (or `workflow_dispatch`) builds the wheel + sdist
+  (`uv build`) and publishes them to a **private** GitHub Release. **Safety: no
+  PyPI, no external registry, no third-party publish action, no `secrets.*`** — only
+  `gh release create` with the built-in `GITHUB_TOKEN` and minimal
+  `permissions: contents: write`. The repo is private → the Release inherits private
+  visibility. **Merging to `main` does not release; only a `vX.Y.Z` tag does.**
+  - New pure module `bst_coffee.release`: `tag_matches_version(tag, version)` (strips
+    at most one leading `v`, exact compare — `v0.2.0` ≠ `0.20.0`) and
+    `changelog_section(text, version)` (extracts the `## [version]` block incl. its
+    `[#NNN]:` refs, anchored on the exact bracketed token so `0.2` never matches
+    inside `0.25.0`; `ValueError` if absent — a notes-less release is a defect). A
+    thin CLI seam (`python -m bst_coffee.release --check-tag <tag>` / `--notes
+    <version>`) is the exact code path the workflow runs, so the unit tests cover it.
+  - The workflow mirrors `ci.yml` setup (`actions/checkout@v4`, `astral-sh/setup-uv@v5`,
+    Python 3.12, `uv sync`), runs the test gate, fails fast on a tag↔`__version__`
+    mismatch (reusing `bst_coffee.__version__` from #188), then builds + publishes
+    with CHANGELOG-extracted notes.
+  - README documents the private-repo install: lead with the authenticated
+    `gh release download -R BizEraERP/bst-sa` path, then the direct-URL `uvx`/`pip`
+    form with its auth caveat. Minor bump (new module + capability; no runtime
+    behavior change).
+
+[#224]: https://github.com/BizEraERP/bst-sa/issues/224
+
 ## [0.25.0] — 2026-06-14
 
 ### Added

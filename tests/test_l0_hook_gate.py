@@ -547,6 +547,11 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_config.py",
         "docs/bst-coffee.example.toml",
         ".gitignore",
+        # feat(release): #224 private GitHub Release workflow on a version tag.
+        ".github/workflows/release.yml",
+        "src/bst_coffee/release.py",
+        "tests/test_release.py",
+        "README.md",
     }
     if not files & expected:
         pytest.skip("not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)")
