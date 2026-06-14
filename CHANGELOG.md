@@ -3,6 +3,46 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.24.0] — 2026-06-14
+
+### Added
+
+- **Itemized, configurable landed-cost model** ([#220], the flagship product
+  feature — replaces the placeholder flat `LANDED_MULTIPLIER = 1.15`). The real
+  Lao-import cost stack: **FOB → +freight → +insurance = CIF → +customs duty → +VAT
+  → +handling = landed (USD/kg) → × FX → LAK**, every rate configurable with
+  documented (founder-confirmed, estimate) defaults. Reuse-only: `ico_normalizer`,
+  `exchange_rate`, `selling_price`, `csv_io` are untouched.
+  - **Pure core** in `coffee_cost`: a frozen `LandedRates` dataclass (7 fields, each
+    default `0.0`; dual-nature freight/handling carry both a flat `_usd` and a
+    fractional `_pct` that **sum** — a superset model, no mode flag) validated once
+    in `__post_init__` (every field ≥ 0, every `_pct` in `[0, 1)`); `landed_cost_usd(fob, rates)`
+    computing the pinned stack (VAT compounds on **duty-paid**, not CIF); and
+    `landed_breakdown(fob, rates) -> dict` exposing every stage (`fob`/`freight`/
+    `insurance`/`cif`/`duty`/`duty_paid`/`vat`/`handling`/`landed`) for transparency
+    (it does **not** change the CSV).
+  - **Back-compat (kept MINOR):** `calculate_lak_cost(price, rate, rates=None)`
+    reproduces the legacy `× LANDED_MULTIPLIER` **byte-identically** (ISSUE-001 +
+    `build_cost_report` unit tests unchanged); a `LandedRates` switches to the
+    itemized path. `build_cost_report` gains an optional `rates` param threaded
+    straight through.
+  - **green + roasted:** `DEFAULT_DUTY_BY_TYPE = {"green": 0.05, "roasted": 0.20}`
+    (roasted is a labeled estimate); a `default_landed_rates(coffee_type)` helper
+    builds the confirmed defaults (VAT 0.10, freight $0.30/kg, insurance 0.01,
+    handling $0.10/kg — type-independent). The pure formula stays type-agnostic.
+  - **CLI `report`** gains `--coffee-type {green,roasted}` (default green) and five
+    rate overrides `--freight` / `--insurance-pct` / `--duty-pct` / `--vat-pct` /
+    `--handling`. A bad-but-float rate → the `LandedRates` `ValueError` → the
+    existing `Error:` / exit 1 path; a non-float → argparse exit 2.
+  - **Default behavior flip:** flagless `bst-coffee report` now computes the
+    **itemized landed cost** for the chosen `--coffee-type` (green default),
+    overridable per flag (`--duty-pct` overrides the type duty) — the real model is
+    the product default, not the 1.15 placeholder. **The legacy `× LANDED_MULTIPLIER`
+    remains the *library* default for `rates=None`.** The itemized landed cost stays
+    the single `lak_cost` column (breakdown columns deferred; `csv_io` untouched).
+
+[#220]: https://github.com/BizEraERP/bst-sa/issues/220
+
 ## [0.23.0] — 2026-06-14
 
 ### Added

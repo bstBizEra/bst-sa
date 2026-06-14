@@ -11,6 +11,7 @@ import pytest
 
 import bst_coffee.rate_fetchers as rate_fetchers
 from bst_coffee.cli import main
+from bst_coffee.coffee_cost import calculate_lak_cost, default_landed_rates
 from bst_coffee.rate_fetchers import bcel_fetcher
 
 # Captured from the real BCEL page 2026-06-11 (structure-faithful snippet).
@@ -84,12 +85,18 @@ def test_live_rate_flag_fallback_warns(tmp_path: Path, monkeypatch, capsys) -> N
     code = main(["report", "--in", str(_csv_in(tmp_path)), "--out", str(out), "--live-rate"])
     assert code == 0
     assert "Warning: live rate unavailable, using last-known 21500.0" in capsys.readouterr().err
-    assert _lak_cost(out) == pytest.approx(2.0 * 21500.0 * 1.15)
+    # #220: flagless `report` now uses the itemized GREEN default (not ×1.15); this
+    # test pins the FX fallback (21500), so compute the expected lak_cost via the model.
+    assert _lak_cost(out) == pytest.approx(
+        calculate_lak_cost(2.0, 21500.0, default_landed_rates("green"))
+    )
 
 
 def test_live_rate_flag_uses_fetched(tmp_path: Path, monkeypatch) -> None:
-    """Fetcher returns 21850.0 → lak_cost = 2.0 * 21850 * 1.15 = 50255.0."""
+    """Fetcher returns 21850.0 → that FX rate drives the itemized GREEN landed cost (#220)."""
     monkeypatch.setattr("bst_coffee.cli.bcel_fetcher", lambda timeout=5.0: 21850.0)
     out = tmp_path / "out.csv"
     assert main(["report", "--in", str(_csv_in(tmp_path)), "--out", str(out), "--live-rate"]) == 0
-    assert _lak_cost(out) == pytest.approx(50255.0)
+    assert _lak_cost(out) == pytest.approx(
+        calculate_lak_cost(2.0, 21850.0, default_landed_rates("green"))
+    )

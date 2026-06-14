@@ -6,7 +6,7 @@ import copy
 
 import pytest
 
-from bst_coffee.coffee_cost import LANDED_MULTIPLIER
+from bst_coffee.coffee_cost import LANDED_MULTIPLIER, LandedRates, calculate_lak_cost
 from bst_coffee.cost_report import build_cost_report
 from bst_coffee.selling_price import DEFAULT_MARGIN, suggest_retail_price
 
@@ -99,3 +99,33 @@ def test_input_not_mutated_retail() -> None:
     assert rows == original
     assert "lak_cost" not in rows[0]
     assert "suggested_retail_lak" not in rows[0]
+
+
+# --- #220: itemized landed-cost rates threaded through --------------------
+
+
+def test_report_rates_none_is_legacy() -> None:
+    """rates=None (default) keeps the legacy × LANDED_MULTIPLIER landed cost."""
+    out = build_cost_report([{"price_usd": 100}], exchange_rate=20000)
+    assert out[0]["lak_cost"] == 100 * 20000 * LANDED_MULTIPLIER
+
+
+def test_report_with_rates_itemized() -> None:
+    """With a LandedRates, lak_cost == calculate_lak_cost(price, rate, rates)."""
+    rates = LandedRates(
+        freight_usd=16, insurance_pct=0.25, duty_pct=0.5, vat_pct=0.25, handling_usd=0.5
+    )
+    rows = [{"price_usd": 64}, {"price_usd": 128}]
+    out = build_cost_report(rows, exchange_rate=2, rates=rates)
+    for original, reported in zip(rows, out):
+        assert reported["lak_cost"] == calculate_lak_cost(original["price_usd"], 2, rates)
+
+
+def test_report_with_rates_not_mutated_and_empty() -> None:
+    """With rates: input rows unmutated and empty input → empty list."""
+    rates = LandedRates(duty_pct=0.5)
+    rows = [{"price_usd": 100, "country": "BR"}]
+    original = copy.deepcopy(rows)
+    build_cost_report(rows, exchange_rate=2, rates=rates)
+    assert rows == original
+    assert build_cost_report([], rates=rates) == []
