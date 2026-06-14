@@ -17,9 +17,15 @@ from bst_coffee.rate_fetchers import bcel_fetcher
 
 @pytest.fixture(autouse=True)
 def _isolate_cwd(tmp_path: Path, monkeypatch) -> None:
-    """#222 Directive 1: the --live-rate report CLI tests run in a tmp cwd, so a
-    stray local ./bst-coffee.toml (config auto-discovery) can't leak into them."""
+    """Isolate the --live-rate report CLI tests from ambient machine state.
+
+    #222 — tmp cwd so a stray ./bst-coffee.toml can't leak. #226 — point
+    $XDG_CACHE_HOME at a fresh EMPTY tmp dir so the FX cache starts as a **miss**
+    → --live-rate still fetches (the existing assertions hold) and the real
+    ~/.cache is never touched.
+    """
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
 
 # Captured from the real BCEL page 2026-06-11 (structure-faithful snippet).
 BCEL_FIXTURE = """

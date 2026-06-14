@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,11 +16,29 @@ from bst_coffee.selling_price import DEFAULT_MARGIN, suggest_retail_price
 
 @pytest.fixture(autouse=True)
 def _isolate_cwd(tmp_path: Path, monkeypatch) -> None:
-    """#222 Directive 1: run EVERY report CLI test in a tmp cwd, so a developer's
-    stray local ``./bst-coffee.toml`` (config auto-discovery) can never leak into
-    the suite. Tests that want auto-discovery write ``tmp_path / 'bst-coffee.toml'``.
+    """Isolate EVERY report CLI test from ambient machine state.
+
+    #222 Directive 1 — run in a tmp cwd so a stray local ``./bst-coffee.toml``
+    (config auto-discovery) can't leak. #226 — point ``$XDG_CACHE_HOME`` at a fresh
+    empty tmp dir so the FX cache starts as a **miss** (existing ``--live-rate``
+    tests still fetch) and the real ``~/.cache`` is never touched.
     """
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
+
+
+def _fx_cache_file(tmp_path: Path) -> Path:
+    """The FX cache path the CLI resolves from the tmp $XDG_CACHE_HOME above."""
+    return tmp_path / "xdg-cache" / "bst-coffee" / "usd_lak_rate.json"
+
+
+def _write_fresh_cache(tmp_path: Path, rate: float) -> None:
+    """Seed a fresh (just-now) FX cache entry the CLI will treat as within TTL."""
+    import time
+
+    p = _fx_cache_file(tmp_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"rate": rate, "fetched_at": time.time()}))
 
 
 def _csv(tmp_path: Path, lines: list[str]) -> Path:
@@ -290,3 +309,97 @@ def test_cli_unknown_config_key_exit_1(tmp_path: Path, capsys) -> None:
     assert code == 1
     assert "Error:" in capsys.readouterr().err
     assert not out.exists()
+
+
+# --- #226: FX rate cache (--rate bypass / --live-rate cache-aware / --refresh-rate) ---
+
+
+class _FetcherSpy:
+    """A counting stand-in for bcel_fetcher (called with no args by the CLI shell)."""
+
+    def __init__(self, result: float) -> None:
+        self.result = result
+        self.calls = 0
+
+    def __call__(self, *args: object, **kwargs: object) -> float:
+        self.calls += 1
+        return self.result
+
+
+def test_cli_rate_bypasses_cache_and_fetch(tmp_path: Path, monkeypatch) -> None:
+    """--rate X → use X verbatim; no fetch, no cache file written."""
+    spy = _FetcherSpy(99999.0)
+    monkeypatch.setattr("bst_coffee.cli.bcel_fetcher", spy)
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out), "--rate", "20000"]) == 0
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 20000, default_landed_rates("green"))
+    )
+    assert spy.calls == 0
+    assert not _fx_cache_file(tmp_path).exists()
+
+
+def test_cli_live_rate_serves_fresh_cache(tmp_path: Path, monkeypatch) -> None:
+    """--live-rate with a fresh cache → serves the cached rate, fetcher NOT called."""
+    _write_fresh_cache(tmp_path, 21750.0)
+    spy = _FetcherSpy(99999.0)
+    monkeypatch.setattr("bst_coffee.cli.bcel_fetcher", spy)
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out), "--live-rate"]) == 0
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21750.0, default_landed_rates("green"))
+    )
+    assert spy.calls == 0  # fresh cache → no scrape
+
+
+def test_cli_refresh_rate_fetches_despite_fresh_cache(tmp_path: Path, monkeypatch) -> None:
+    """--refresh-rate forces a fetch even with a fresh cache, and updates the cache."""
+    _write_fresh_cache(tmp_path, 21750.0)
+    spy = _FetcherSpy(21900.0)
+    monkeypatch.setattr("bst_coffee.cli.bcel_fetcher", spy)
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out), "--refresh-rate"]) == 0
+    assert spy.calls == 1
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21900.0, default_landed_rates("green"))
+    )
+    assert json.loads(_fx_cache_file(tmp_path).read_text())["rate"] == 21900.0
+
+
+def test_cli_default_uses_last_known_no_fetch(tmp_path: Path, monkeypatch) -> None:
+    """No rate flag → LAST_KNOWN_RATE, no fetch, cache IGNORED (back-compat)."""
+    from bst_coffee.exchange_rate import LAST_KNOWN_RATE
+
+    _write_fresh_cache(tmp_path, 21750.0)  # present, but the default must ignore it
+    spy = _FetcherSpy(99999.0)
+    monkeypatch.setattr("bst_coffee.cli.bcel_fetcher", spy)
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out)]) == 0
+    assert spy.calls == 0
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, LAST_KNOWN_RATE, default_landed_rates("green"))
+    )
+
+
+def test_cli_live_rate_ttl_from_config(tmp_path: Path, monkeypatch) -> None:
+    """[fx].ttl_seconds shrinks the window: a cache older than it is stale → refetch."""
+    import time
+
+    # Seed a cache ~10 min old, then set a 60-second TTL via config → it is stale.
+    p = _fx_cache_file(tmp_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"rate": 21750.0, "fetched_at": time.time() - 600}))
+    cfg = _toml(tmp_path, "[fx]\nttl_seconds = 60\n")
+    spy = _FetcherSpy(21900.0)
+    monkeypatch.setattr("bst_coffee.cli.bcel_fetcher", spy)
+    src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
+    out = tmp_path / "out.csv"
+    assert main(["report", "--in", str(src), "--out", str(out), "--live-rate", "--config", str(cfg)]) == 0
+    assert spy.calls == 1  # stale under the 60s TTL → fetched
+    assert float(_read_row(out)["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21900.0, default_landed_rates("green"))
+    )
