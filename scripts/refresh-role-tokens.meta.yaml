@@ -1,0 +1,11 @@
+name: "refresh-role-tokens.sh"
+description: "Cron-safe retained wrapper re-minting all three per-role bot tokens (keys/.gh-token-{archi,engin,rev} via role-token.sh) plus the bst-sa-agent broker token (keys/.gh-token via agent-token.sh) — ends the manual hourly re-mints (OS-1 / #232). Supersedes the #185 broker-only cron."
+author: "bst-sa-engin"
+created_at: "2026-06-15T00:00:00Z"
+used_count: 0
+last_used: "2026-06-15T00:00:00Z"
+one_time_fix: false
+utility_classification: "monitoring"
+approved_by: ["architect"]
+has_tests: true
+security_reviewed: true

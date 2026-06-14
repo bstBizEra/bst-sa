@@ -3,6 +3,36 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.28.1] — 2026-06-15
+
+### Added
+
+- **Auto-refresh per-role + broker tokens via cron** ([#232], OS-1 of #230 — ends the
+  manual hourly re-mints; the lead re-minted by hand ~10×/session and an overnight
+  expiry hung REV mid-review). Operator **shell tooling** only — no new `bst_coffee`
+  API (patch tier, #185 parity). Reuses the existing mint scripts (`keys/role-token.sh`
+  self-writes each role file; `keys/agent-token.sh` emits the broker token on stdout);
+  the working #185 `install-token-cron.sh` and the shim are untouched.
+  - `scripts/refresh-role-tokens.sh` — one cron-safe retained wrapper re-minting **all
+    three per-role bot tokens + the broker** in a single pass (so it **supersedes** the
+    #185 broker-only cron). `set -u` (not `-e`) → attempts all four, exits non-zero only
+    on a real mint failure; `set +x` and no token echo → **silent on success**, tokens
+    transit stdout→dest-file only; per-token status to a rotating `/tmp` log (NEVER a
+    token, never inside `keys/`). The role list / mint commands / keys dir / log path
+    are env-overridable (`BST_ROLES` / `BST_ROLE_TOKEN_CMD` / `BST_BROKER_MINT_CMD` /
+    `BST_KEYS_DIR` / `BST_ROLE_TOKEN_LOG`), the seam that makes it testable.
+  - `scripts/install-role-token-cron.sh` — a sibling print-only installer mirroring
+    #185 (never mutates the crontab, marker-idempotent, exits 0) for the `*/30` line,
+    noting that the operator should remove the old #185 broker crontab line.
+  - `scripts/refresh-role-tokens.meta.yaml` (Rule-13 sidecar,
+    `utility_classification: monitoring`), a 6-assertion mocked-mint subprocess test
+    (`tests/test_refresh_role_tokens.py` — role iteration / args / exit codes /
+    partial-failure resilience / no-token-in-log / no-token-on-stdout, no network), and a
+    `fenced-pane-operations.md` note. Tokens stay 640 vily:bst-agent; `.gh-token-*` is
+    already gitignored — no secrets in the diff.
+
+[#232]: https://github.com/BizEraERP/bst-sa/issues/232
+
 ## [0.28.0] — 2026-06-14
 
 ### Added

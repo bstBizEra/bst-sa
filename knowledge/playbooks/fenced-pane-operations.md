@@ -143,6 +143,19 @@ yields a `vily:vily` broker the bst-agent shim cannot read. Alternative one-time
 setup so new files inherit the group (the cron keeps the chgrp regardless):
 `chgrp bst-agent /opt/bst-sa/keys && chmod g+s /opt/bst-sa/keys`.
 
+**3b. Auto-refresh ALL tokens — `refresh-role-tokens.sh` (OS-1 / #232) supersedes 3.**
+The per-role bot tokens (`keys/.gh-token-{archi,engin,rev}`) also expire ~hourly and
+were re-minted **by hand ~10×/session** (an overnight expiry hung REV mid-review). The
+retained `scripts/refresh-role-tokens.sh` re-mints **all three role tokens + the broker**
+in one cron-safe pass (loops `keys/role-token.sh` over the roles, then mints the broker
+via `keys/agent-token.sh`) — silent on success, per-token status to a rotating
+`/tmp` log (NEVER a token), exit non-zero only on a real mint failure (attempts all
+four first). Install via `scripts/install-role-token-cron.sh` (prints, never writes the
+crontab — same posture as #185) for the **`*/30`** line:
+`*/30 * * * * umask 027; /opt/bst-sa/scripts/refresh-role-tokens.sh  # bst-sa role+broker token refresh (#232)`.
+Because it refreshes the broker too, **remove the old #185 `# bst-sa token-broker
+refresh` crontab line** (it would just double-mint). End of the manual hourly re-mint.
+
 **Fail-closed throughout (#136):** the shared `scripts/shim/broker-token` resolver
 exits 69 with nothing on stdout on a missing/empty/whitespace-only broker, so
 both the gh shim and the credential helper fail CLOSED (a clean 401-shaped stop)

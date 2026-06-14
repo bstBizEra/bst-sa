@@ -221,6 +221,12 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_export_cost.py",
         "tests/test_quote_cli.py",
         "docs/research/coffee-export-cost-model.md",
+        # feat(ops): #232 auto-refresh role+broker tokens via cron (OS-1).
+        "scripts/refresh-role-tokens.sh",
+        "scripts/refresh-role-tokens.meta.yaml",
+        "scripts/install-role-token-cron.sh",
+        "tests/test_refresh_role_tokens.py",
+        "knowledge/playbooks/fenced-pane-operations.md",
     }
     if not files & expected:
         pytest.skip("not on the memory-index PR branch (expected files not in diff)")
