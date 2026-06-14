@@ -3,6 +3,39 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.25.0] — 2026-06-14
+
+### Added
+
+- **TOML rates config for `bst-coffee report`** ([#222], Tier-1 infra 1/3 — persist
+  the #220 landed-cost rates / margin / coffee-type so they need not be re-typed
+  every run). Format is **`tomllib`** (stdlib, no new dependency; `requires-python`
+  already `>= 3.12`). Reuse-only: `coffee_cost`, `selling_price`, `csv_io`,
+  `cost_report` untouched.
+  - **Pure core** `bst_coffee.config` (no IO): `parse_config(raw) -> ConfigValues`
+    normalizes + validates a raw TOML dict — rejects an unknown key in `[landed]`
+    or `[report]` (a typo'd override → a silently-wrong report) but **ignores**
+    unknown top-level tables (forward-compat for a future `[fx]`/`[release]`);
+    coerces `int → float` and rejects `bool`/`str` numerics; validates
+    `coffee_type ∈ {green, roasted}`. `resolve_settings(cfg, *, …cli…)` applies the
+    strict **flag > config > #220-default** precedence per setting (coffee_type
+    resolved first — it selects the duty default), reusing `LandedRates` /
+    `default_landed_rates` so rate validation is delegated to `__post_init__` and
+    margin-range to `suggest_retail_price` (no duplication). CLI values are explicit
+    params, so the core is argparse-free + testable.
+  - **CLI:** new `--config PATH`; if omitted, auto-discover `./bst-coffee.toml`
+    (CWD-only) — else the built-in defaults. A missing explicit `--config` → usage
+    error (exit 2); malformed TOML or an unknown config key → `Error:` / exit 1.
+    `--margin` / `--coffee-type` now default to `None` (internal only — the resolver
+    restores `DEFAULT_MARGIN` / `"green"` when unset, so #218/#220 behavior is
+    byte-identical). The file read (`open(rb)` + `tomllib.load`) is the only IO seam.
+  - Ships a non-discovered example at `docs/bst-coffee.example.toml` (copy to
+    `./bst-coffee.toml`); a live `./bst-coffee.toml` is **git-ignored** and never
+    committed. Every `report` CLI test runs in a tmp cwd so an ambient config can't
+    leak into the suite. Minor bump (new back-compat capability).
+
+[#222]: https://github.com/BizEraERP/bst-sa/issues/222
+
 ## [0.24.0] — 2026-06-14
 
 ### Added

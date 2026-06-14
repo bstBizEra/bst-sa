@@ -1,0 +1,132 @@
+"""Tests for the pure TOML rates-config core (#222) — parse + resolve, no IO."""
+
+from __future__ import annotations
+
+import pytest
+
+from bst_coffee.coffee_cost import DEFAULT_DUTY_BY_TYPE, default_landed_rates
+from bst_coffee.config import ConfigValues, parse_config, resolve_settings
+from bst_coffee.selling_price import DEFAULT_MARGIN
+
+_EMPTY = ConfigValues(landed={}, coffee_type=None, margin=None)
+
+
+# --- parse_config ---------------------------------------------------------
+
+
+def test_parse_valid_full_config() -> None:
+    """A full valid config normalizes to the expected ConfigValues."""
+    cfg = parse_config(
+        {
+            "report": {"coffee_type": "roasted", "margin": 0.25},
+            "landed": {"freight_usd": 0.4, "duty_pct": 0.07, "vat_pct": 0.1},
+        }
+    )
+    assert cfg.coffee_type == "roasted"
+    assert cfg.margin == 0.25
+    assert cfg.landed == {"freight_usd": 0.4, "duty_pct": 0.07, "vat_pct": 0.1}
+
+
+def test_unknown_landed_key_raises() -> None:
+    """An unknown [landed] key (typo) is rejected, naming the key."""
+    with pytest.raises(ValueError, match="duty_pec"):
+        parse_config({"landed": {"duty_pec": 0.5}})
+
+
+def test_unknown_report_key_raises() -> None:
+    """An unknown [report] key is rejected, naming the key."""
+    with pytest.raises(ValueError, match="margn"):
+        parse_config({"report": {"margn": 0.3}})
+
+
+def test_unknown_top_level_table_ignored() -> None:
+    """An unknown top-level table (future [fx]) is ignored — forward-compat."""
+    cfg = parse_config({"fx": {"cache_ttl": 3600}, "landed": {"duty_pct": 0.05}})
+    assert cfg.landed == {"duty_pct": 0.05}
+    assert cfg.coffee_type is None and cfg.margin is None
+
+
+def test_int_coerced_to_float() -> None:
+    """An int rate is coerced to float."""
+    cfg = parse_config({"landed": {"freight_usd": 1}})
+    assert cfg.landed["freight_usd"] == 1.0
+    assert isinstance(cfg.landed["freight_usd"], float)
+
+
+@pytest.mark.parametrize("bad", [True, "0.3", "lots"])
+def test_bool_or_str_numeric_raises(bad: object) -> None:
+    """A bool or str for a numeric [landed] field is rejected (bool is not a rate)."""
+    with pytest.raises(ValueError):
+        parse_config({"landed": {"duty_pct": bad}})
+
+
+def test_bad_margin_type_raises() -> None:
+    """A non-numeric margin is rejected."""
+    with pytest.raises(ValueError):
+        parse_config({"report": {"margin": "high"}})
+
+
+def test_coffee_type_invalid_raises() -> None:
+    """An out-of-choice coffee_type is rejected."""
+    with pytest.raises(ValueError, match="coffee_type"):
+        parse_config({"report": {"coffee_type": "blue"}})
+
+
+def test_coffee_type_roasted_ok() -> None:
+    """A valid coffee_type is accepted."""
+    assert parse_config({"report": {"coffee_type": "roasted"}}).coffee_type == "roasted"
+
+
+# --- resolve_settings: precedence flag > config > #220 default ------------
+
+
+def test_empty_config_is_220_defaults() -> None:
+    """No config, no flags → the #220 green defaults + DEFAULT_MARGIN."""
+    rates, margin, ctype = resolve_settings(_EMPTY)
+    assert rates == default_landed_rates("green")
+    assert margin == DEFAULT_MARGIN
+    assert ctype == "green"
+
+
+def test_config_only_applied() -> None:
+    """Config values (no flags) overlay the type base; untouched fields keep defaults."""
+    cfg = ConfigValues(landed={"duty_pct": 0.07}, coffee_type="roasted", margin=0.2)
+    rates, margin, ctype = resolve_settings(cfg)
+    assert ctype == "roasted"
+    assert rates.duty_pct == 0.07  # config overlaid the roasted base
+    assert rates.vat_pct == default_landed_rates("roasted").vat_pct  # untouched default
+    assert margin == 0.2
+
+
+def test_precedence_rate_field() -> None:
+    """A rate field resolves flag > config > default."""
+    cfg = ConfigValues(landed={"duty_pct": 0.07}, coffee_type=None, margin=None)
+    assert resolve_settings(cfg, duty_pct=0.2)[0].duty_pct == 0.2  # flag wins
+    assert resolve_settings(cfg)[0].duty_pct == 0.07  # config wins over default
+    assert resolve_settings(_EMPTY)[0].duty_pct == default_landed_rates("green").duty_pct
+
+
+def test_precedence_margin() -> None:
+    """Margin resolves flag > config > DEFAULT_MARGIN."""
+    cfg = ConfigValues(landed={}, coffee_type=None, margin=0.2)
+    assert resolve_settings(cfg, margin=0.4)[1] == 0.4
+    assert resolve_settings(cfg)[1] == 0.2
+    assert resolve_settings(_EMPTY)[1] == DEFAULT_MARGIN
+
+
+def test_precedence_coffee_type_and_duty_follows_type() -> None:
+    """coffee_type resolves flag > config > 'green'; the duty default follows it."""
+    cfg = ConfigValues(landed={}, coffee_type="green", margin=None)
+    rates, _, ctype = resolve_settings(cfg, coffee_type="roasted")  # flag wins
+    assert ctype == "roasted"
+    assert rates.duty_pct == DEFAULT_DUTY_BY_TYPE["roasted"]
+    rates, _, ctype = resolve_settings(cfg)  # config when no flag
+    assert ctype == "green"
+    assert rates.duty_pct == DEFAULT_DUTY_BY_TYPE["green"]
+
+
+def test_config_out_of_range_rate_raises_via_post_init() -> None:
+    """parse accepts a valid float; resolve rejects an out-of-[0,1) rate via __post_init__."""
+    cfg = parse_config({"landed": {"duty_pct": 1.5}})  # 1.5 is a valid float → parses
+    with pytest.raises(ValueError):
+        resolve_settings(cfg)  # LandedRates.__post_init__ rejects 1.5

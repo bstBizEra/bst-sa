@@ -223,6 +223,11 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/coffee_cost.py",
         "tests/test_coffee_cost.py",
         "tests/test_rate_fetchers.py",
+        # feat(coffee): #222 TOML rates config (config core + tests + example + ignore).
+        "src/bst_coffee/config.py",
+        "tests/test_config.py",
+        "docs/bst-coffee.example.toml",
+        ".gitignore",
     }
     if not files & expected:
         pytest.skip("not on the MAW mailbox PR branch (expected files not in diff)")

@@ -2,6 +2,10 @@
 
 Wires read_price_rows → build_cost_report → write_price_rows.
 stdlib argparse only; main(argv) is importable for direct testing.
+
+Landed-cost rates / margin / coffee-type resolve with strict precedence
+**flag > config (TOML) > #220 built-in default** (#222). The file read lives here
+(the shell); the pure parse + resolve is :mod:`bst_coffee.config`.
 """
 
 from __future__ import annotations
@@ -10,14 +14,16 @@ import argparse
 import importlib.metadata
 import os
 import sys
-from dataclasses import replace
+import tomllib
 
-from bst_coffee.coffee_cost import LandedRates, default_landed_rates
+from bst_coffee.config import ConfigValues, parse_config, resolve_settings
 from bst_coffee.cost_report import build_cost_report
 from bst_coffee.csv_io import read_price_rows, write_price_rows
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE, get_usd_lak_rate
 from bst_coffee.rate_fetchers import bcel_fetcher
-from bst_coffee.selling_price import DEFAULT_MARGIN
+
+# Auto-discovered config filename (CWD-only) when --config is omitted (#222).
+_DEFAULT_CONFIG_NAME = "bst-coffee.toml"
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -31,31 +37,38 @@ def _build_parser() -> argparse.ArgumentParser:
     report = sub.add_parser("report", help="CSV of ICO prices → CSV of LAK landed costs")
     report.add_argument("--in", dest="in_path", required=True, help="input CSV path")
     report.add_argument("--out", dest="out_path", required=True, help="output CSV path")
+    report.add_argument(
+        "--config", dest="config", default=None,
+        help=f"TOML rates config (default: ./{_DEFAULT_CONFIG_NAME} if present)",
+    )
     rate_group = report.add_mutually_exclusive_group()
     rate_group.add_argument("--rate", type=float, default=None, help="explicit USD→LAK rate")
     rate_group.add_argument(
         "--live-rate", action="store_true",
         help="fetch the current USD→LAK rate from BCEL (falls back to last-known on failure)",
     )
+    # #222: --margin / --coffee-type default to None so the config can win when the
+    # flag is unset; the resolver restores DEFAULT_MARGIN / "green" (the #220
+    # behavior is unchanged when neither flag nor config sets them).
     report.add_argument(
-        "--margin", type=float, default=DEFAULT_MARGIN,
-        help="suggested-retail gross-margin fraction in [0,1) (default 0.30)",
+        "--margin", type=float, default=None,
+        help="suggested-retail gross-margin fraction in [0,1) (default 0.30 / config)",
     )
     # Itemized landed-cost flags (#220). Flagless `report` uses the founder-confirmed
-    # itemized defaults for --coffee-type (NOT the legacy ×1.15); any flag overlays
-    # them. Rate flags default to None so an unset flag keeps the type/confirmed
-    # default; --duty-pct overrides the --coffee-type duty default.
+    # itemized defaults for the resolved coffee type (NOT the legacy ×1.15); a flag
+    # overlays config which overlays the default. Rate flags default to None so an
+    # unset flag keeps the config/type default; --duty-pct overrides the type duty.
     report.add_argument(
-        "--coffee-type", choices=["green", "roasted"], default="green",
-        help="coffee type selecting the default customs duty (green 0.05 / roasted 0.20 est.; default green)",
+        "--coffee-type", choices=["green", "roasted"], default=None,
+        help="coffee type selecting the default customs duty (green 0.05 / roasted 0.20 est.; default green / config)",
     )
     report.add_argument(
         "--freight", type=float, default=None,
-        help="flat freight, USD per kg (default 0.30, est.)",
+        help="flat freight, USD per kg (default 0.30, est. / config)",
     )
     report.add_argument(
         "--insurance-pct", type=float, default=None,
-        help="insurance as a fraction of FOB+freight, e.g. 0.01 = 1%% (default 0.01, est.)",
+        help="insurance as a fraction of FOB+freight, e.g. 0.01 = 1%% (default 0.01, est. / config)",
     )
     report.add_argument(
         "--duty-pct", type=float, default=None,
@@ -63,33 +76,46 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     report.add_argument(
         "--vat-pct", type=float, default=None,
-        help="VAT as a fraction of duty-paid, e.g. 0.10 = 10%% (default 0.10)",
+        help="VAT as a fraction of duty-paid, e.g. 0.10 = 10%% (default 0.10 / config)",
     )
     report.add_argument(
         "--handling", type=float, default=None,
-        help="flat handling/clearance, USD per kg (default 0.10, est.)",
+        help="flat handling/clearance, USD per kg (default 0.10, est. / config)",
     )
     return parser
 
 
-def _build_rates(args: argparse.Namespace) -> LandedRates:
-    """Build the itemized :class:`LandedRates` for ``report`` (#220).
+def _discover_config(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str | None:
+    """Resolve which config path to read (#222), or ``None`` for built-in defaults.
 
-    Starts from the founder-confirmed defaults for ``--coffee-type`` (duty selected
-    by type), then overlays any explicitly-passed rate flag (an unset flag → ``None``
-    → keeps the default). ``--duty-pct`` overrides the type duty default. May raise
-    ``ValueError`` (via ``LandedRates.__post_init__``) on a bad rate — caught by
-    ``main``'s ``except ValueError`` (exit 1).
+    Order: an explicit ``--config PATH`` (a missing one is a usage error → exit 2,
+    mirroring the ``--in`` check) → else ``./bst-coffee.toml`` in the CWD if present
+    → else ``None``. The file is not read here (that is :func:`_load_config`).
     """
-    base = default_landed_rates(args.coffee_type)
-    return replace(
-        base,
-        freight_usd=args.freight if args.freight is not None else base.freight_usd,
-        insurance_pct=args.insurance_pct if args.insurance_pct is not None else base.insurance_pct,
-        duty_pct=args.duty_pct if args.duty_pct is not None else base.duty_pct,
-        vat_pct=args.vat_pct if args.vat_pct is not None else base.vat_pct,
-        handling_usd=args.handling if args.handling is not None else base.handling_usd,
-    )
+    if args.config is not None:
+        if not os.path.exists(args.config):
+            parser.error(f"config file not found: {args.config}")  # exits 2
+        return args.config
+    return _DEFAULT_CONFIG_NAME if os.path.exists(_DEFAULT_CONFIG_NAME) else None
+
+
+def _load_config(path: str | None) -> ConfigValues:
+    """Read + parse the TOML config at ``path`` (binary mode), or empty defaults.
+
+    The only IO seam: ``open(path, "rb")`` + ``tomllib.load`` (tomllib requires
+    bytes). A malformed file raises ``tomllib.TOMLDecodeError`` (a ``ValueError``
+    subclass), re-raised with the path so ``main``'s ``except ValueError`` prints a
+    clear message and exits 1. ``path=None`` → ``parse_config({})`` → all #220
+    defaults. Unknown-key / bad-type validation lives in the pure ``parse_config``.
+    """
+    if path is None:
+        return parse_config({})
+    try:
+        with open(path, "rb") as fh:
+            raw = tomllib.load(fh)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"malformed config file {path}: {exc}") from exc
+    return parse_config(raw)
 
 
 def _resolve_rate(args: argparse.Namespace) -> float | None:
@@ -114,13 +140,22 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     if not os.path.exists(args.in_path):
         parser.error(f"input file not found: {args.in_path}")  # exits 2
+    config_path = _discover_config(args, parser)  # may exit 2 on a missing --config
     try:
+        cfg = _load_config(config_path)  # ValueError (malformed/unknown-key) → exit 1
+        rates, margin, _coffee_type = resolve_settings(
+            cfg,
+            coffee_type=args.coffee_type,
+            margin=args.margin,
+            freight=args.freight,
+            insurance_pct=args.insurance_pct,
+            duty_pct=args.duty_pct,
+            vat_pct=args.vat_pct,
+            handling=args.handling,
+        )
         rows = read_price_rows(args.in_path)
         out_rows = build_cost_report(
-            rows,
-            exchange_rate=_resolve_rate(args),
-            margin=args.margin,
-            rates=_build_rates(args),
+            rows, exchange_rate=_resolve_rate(args), margin=margin, rates=rates
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
