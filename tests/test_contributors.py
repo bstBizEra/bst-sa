@@ -61,6 +61,12 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # docs: #249 bst-coffee USAGE guide — docs/usage guide + README pointer.
+        "CHANGELOG.md",
+        "README.md",
+        "docs/USAGE.md",
+        "pyproject.toml",
+        "uv.lock",
         # CONTRIBUTORS.md (#31) original surface.
         "CONTRIBUTORS.md",
         "tests/test_contributors.py",
