@@ -1097,3 +1097,409 @@ metadata:
 > Phase-1 tasks 3+4 of #207, closing the memory foundation. v0.22.3.
 
 Backfilled the newest 8 rrr sections (#144–#185) with ADR-0001 front-matter — **additive only**, every existing sentence byte-identical (`git diff`: inserts, zero deletions), honoring extend-only (Rule 5) as enrichment-over-unchanged-meaning. The first genuine **`supersedes` edge** is recorded (#175 supersedes #172). Task 4 added `knowledge/playbooks/memory-architecture.md` documenting the #207 decision, the 4 principles + BST-SA's strong/weak split, and **the regen discipline** — every `memory.md` append must run `uv run python scripts/gen-memory-index.py` or `test_index_is_fresh` goes red — with an add-a-new-rrr mini-recipe. **Lesson: additive enrichment is the opposite of an overwrite; the freshness test makes the regen discipline structural, not a convention to remember.**
+
+## #214 / PR #215 — native rrr-backfill #1 + #137 capstone front-matter (2026-06-14)
+---
+name: rrr-214-native-rrr-backfill
+description: "First native rrr-backfill: 7 missing recent rrr sections (#192→#212) + the #137 capstone given ADR-0001 front-matter, additively (200 inserts, 0 deletions) — the pattern #251 reuses."
+metadata:
+  node_type: memory
+  type: decision
+  title: "native rrr-backfill #1 + #137 capstone front-matter"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.22.4"
+  source_refs:
+    - "#214"
+    - "PR#215"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [memory, backfill, rrr]
+---
+
+> Closed the rrr-discipline gap surfaced during #212: seven recent milestones had shipped without rrr sections, so `memory/INDEX.md` couldn't surface them. v0.22.4.
+
+Added the 7 missing sections in merge order (#192→#188→#195→#205→#208→#210→#212) natively with ADR-0001 bare-`---` front-matter, prose distilled from the actual PR/issue threads (substantive for #192/#195/#205, brief/medium for the rest), `version` read from the CHANGELOG, `#195` typed `evidence`; and backfilled the existing #137 capstone with front-matter (additive), giving contiguous coverage #144→#212. **Lesson: backfill prose from the source threads, not from memory; keep it additive (inserts, zero deletions) so the archive only grows.** This entry is the template #251 reuses.
+
+## #216 / PR #217 — rrr-coverage advisory: advisory-surface, not a gate (2026-06-14)
+---
+name: rrr-216-rrr-coverage-advisory
+description: "Surfaced the rrr-discipline gap as a non-blocking advisory on the status board (not a CI gate); the #205 structural-not-honor-system rule is about authority and does NOT transfer to fuzzy doc hygiene."
+metadata:
+  node_type: memory
+  type: decision
+  title: "rrr-coverage advisory: advisory-surface, not a gate"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.22.5"
+  source_refs:
+    - "#216"
+    - "PR#217"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, governance, rrr]
+---
+
+> A non-blocking advisory surfacing the rrr gap #214 exposed (milestones shipped without rrr sections, invisible until the index work). The fix for an *invisibility* problem is *visibility*, not a gate. v0.22.5.
+
+Two pure functions in `bst_coffee.maw.status`: `rrr_coverage(closed_issues, memory_md)` returns the closed issues with **no `^## #NNN` header** in `memory.md` (number-boundary-safe so `#205` ≠ `#2050`, never matching prose mentions); `render_rrr_advisory` renders one line (empty → `""`, no noise); `render_board` appends it below the legend only when non-empty (a clean board stays byte-identical). The impure seam — `orchestrator.list_closed_issues` reading a **bounded** `gh issue list --limit N` window — stays in the shell. It never fails CI, never blocks a merge, makes no "deserves an rrr" judgment (triage stays human). **Lesson: the #205 "structural, not honor-system" rule is about AUTHORITY (a binary, unambiguous predicate) and does NOT transfer to fuzzy doc hygiene — surface it as an advisory, not a gate or an allowlist (which re-introduces the fuzzy judgment). The root cause was invisibility, so the fix is visibility.**
+
+## #218 / PR #219 — suggested retail price (`--margin`), the first product feature (2026-06-14)
+---
+name: rrr-218-retail-margin
+description: "First real product feature through the loop: a --margin / suggested_retail_lak column reusing selling_price.suggest_retail_price, with margin validation delegated to that contract via an up-front guard."
+metadata:
+  node_type: memory
+  type: decision
+  title: "suggested retail price (--margin), the first product feature"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.23.0"
+  source_refs:
+    - "#218"
+    - "PR#219"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [coffee, pricing]
+---
+
+> The first real product feature through the loop: the report now tells ICO price (USD) → LAK landed cost → suggested retail at a configurable gross margin. v0.23.0.
+
+`build_cost_report` gains `margin` (default `DEFAULT_MARGIN` 0.30, single-sourced) and appends a `suggested_retail_lak` column, **reusing** `selling_price.suggest_retail_price` (no re-implementation). An **up-front guard** (`suggest_retail_price(0.0, margin)`) validates the margin once via the canonical `[0,1)` contract **before** the row loop — delegating to the authoritative contract (no parallel bounds check) so rejection is deterministic regardless of row count, and a bad margin errors instead of silently writing an empty file. Bad-but-float → `ValueError` → exit 1; non-float → argparse exit 2. **Lesson: reuse the existing pure formula and delegate validation to ITS contract; an up-front guard makes rejection deterministic and avoids the silent-empty-file failure mode.**
+
+## #220 / PR #221 — itemized configurable landed-cost model (2026-06-14)
+---
+name: rrr-220-itemized-landed-cost
+description: "The flagship landed-cost model: a configurable LandedRates superset (flat+pct sum, no mode flag) replacing the flat ×1.15; green/roasted duty; back-compat rates=None reproduces ×1.15 byte-identically. Direction later superseded by the #228 export pivot (code kept as legacy)."
+metadata:
+  node_type: memory
+  type: decision
+  title: "itemized configurable landed-cost model"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.24.0"
+  source_refs:
+    - "#220"
+    - "PR#221"
+  supersedes: null
+  superseded_by: "rrr-228-export-pivot"
+  confidence: high
+  tags: [coffee, landed-cost, flagship]
+---
+
+> The flagship product feature — replaced the placeholder flat `LANDED_MULTIPLIER = 1.15` with the real Lao-import cost stack, every rate configurable. v0.24.0. *(The import direction was later superseded by #228's export pivot; the code remains as legacy.)*
+
+Pure core in `coffee_cost`: a frozen `LandedRates` (7 fields, each default `0.0`; dual-nature freight/handling carry **both** a flat `_usd` and a fractional `_pct` that **sum** — a superset model, no mode flag), validated once in `__post_init__` (each field ≥ 0, each `_pct` in `[0,1)`); `landed_cost_usd` computes FOB → +freight → +insurance = CIF → +duty → +VAT → +handling = landed (**VAT compounds on duty-paid, not CIF**); `landed_breakdown` exposes every stage. **Back-compat kept it MINOR:** `calculate_lak_cost(price, rate, rates=None)` reproduces the legacy ×1.15 **byte-identically**; a `LandedRates` switches to the itemized path. green+roasted via `DEFAULT_DUTY_BY_TYPE {green 0.05, roasted 0.20}` + `default_landed_rates`. The flagless default flipped to the itemized model (green), but `rates=None` stays the ×1.15 *library* default. **Lesson: model the real stack as a configurable SUPERSET (flat+pct sum, no mode flag) and preserve byte-identical legacy behavior behind a default arg — a flagship feature can still ship MINOR. (#228 later found the whole IMPORT direction was wrong; this code is kept as legacy — see [[rrr-228-export-pivot]].)**
+
+## #222 / PR #223 — TOML rates config (flag > config > default) (2026-06-14)
+---
+name: rrr-222-toml-config
+description: "Tier-1 infra 1/3: a bst-coffee.toml ([landed]/[report]) with strict flag > config > default precedence, reject-unknown-in-owned-tables but ignore-unknown-tables; the ambient-config test-isolation hazard."
+metadata:
+  node_type: memory
+  type: decision
+  title: "TOML rates config (flag > config > default)"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.25.0"
+  source_refs:
+    - "#222"
+    - "PR#223"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [coffee, config]
+---
+
+> Tier-1 infra 1/3: persist the #220 landed-cost rates / margin / coffee-type in a `bst-coffee.toml` so they need not be re-typed every run. v0.25.0.
+
+Pure core `bst_coffee.config` (no IO, stdlib `tomllib` — no new dep): `parse_config` normalizes + validates a raw dict — **rejects an unknown key in an OWNED table** (`[landed]`/`[report]`) (a typo'd override → a silently-wrong report) but **ignores unknown top-level tables** (forward-compat for a future `[fx]`/`[export]`); `resolve_settings` applies strict **flag > config > #220-default** per setting (coffee_type first — it selects the duty default), reusing `LandedRates`/`default_landed_rates` so validation stays delegated. CLI: `--config PATH`, else auto-discover `./bst-coffee.toml` (CWD-only); a live one is git-ignored; ships a non-discovered `docs/bst-coffee.example.toml`. **Lesson: strict flag>config>default + reject-unknown-in-owned-tables (but ignore unknown tables) is the safe config contract — and every report CLI test MUST run in a tmp cwd so an ambient `./bst-coffee.toml` can't leak into the suite (a real test-isolation hazard).**
+
+## #224 / PR #225 — private GitHub Release on a version tag (2026-06-14)
+---
+name: rrr-224-private-release
+description: "Tier-1 infra 2/3: a vX.Y.Z tag builds the wheel+sdist and publishes to a PRIVATE GitHub Release — no PyPI/no third-party publish/no secrets; pure tag↔__version__ + changelog-extract helpers. Seeded the OS-4 operator-push pattern."
+metadata:
+  node_type: memory
+  type: decision
+  title: "private GitHub Release on a version tag"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.26.0"
+  source_refs:
+    - "#224"
+    - "PR#225"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [release, ci, security]
+---
+
+> Tier-1 infra 2/3: a `vX.Y.Z` tag (or `workflow_dispatch`) builds the wheel+sdist and publishes to a **private** GitHub Release. v0.26.0. Seeds the OS-4 operator-privileged-push pattern.
+
+**Safety: no PyPI, no external registry, no third-party publish action, no `secrets.*`** — only `gh release create` with the built-in `GITHUB_TOKEN` and minimal `contents: write`; the private repo makes the Release private. **Merging to `main` does not release; only a tag does.** New pure module `bst_coffee.release`: `tag_matches_version` (strips one leading `v`, exact compare — `v0.2.0` ≠ `0.20.0`) and `changelog_section` (extracts the `## [version]` block anchored on the **exact bracketed token** so `0.2` never matches inside `0.25.0`; `ValueError` if absent — a notes-less release is a defect), behind a thin CLI seam the workflow runs (so unit tests cover the real path). **Lesson: ship a private product via a PRIVATE GitHub Release with the built-in token only (no third-party action, no secrets); anchor every version/changelog match on EXACT bracketed tokens to avoid substring false-matches. This `.github/workflows` file is exactly what `bst-sa-engin` can't push (`workflows:write`) — it seeded the OS-4 operator-privileged-push pattern, since exercised 4×.**
+
+## #226 / PR #227 — FX rate cache: TTL + last-good fallback, clock-injected (2026-06-14)
+---
+name: rrr-226-fx-cache
+description: "Tier-1 infra 3/3: cache the BCEL FX scrape (TTL serve-without-refetch + last-good fallback before the constant); pure clock-injected core (cache_status/choose_rate); best-effort atomic write that never breaks a report."
+metadata:
+  node_type: memory
+  type: decision
+  title: "FX rate cache: TTL + last-good fallback, clock-injected"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.27.0"
+  source_refs:
+    - "#226"
+    - "PR#227"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [coffee, fx, cache]
+---
+
+> Tier-1 infra 3/3: hardens the brittle BCEL scrape — cache a successful fetch (rate + epoch) and within the TTL serve it without re-scraping; on a fetch failure use the **last-good cached rate** before `LAST_KNOWN_RATE`. v0.27.0.
+
+Pure decision core `bst_coffee.fx_cache` with the **clock injected** (no `time.time()`): `cache_status(entry, now, ttl)` → fresh/stale/miss and `choose_rate(status, entry, fetch_result, last_known)` → `(rate, should_persist)` for the whole chain (`fetch_result` `None`/`<=0` = failure). The shell adds `read_cache` (any error → `None`, fail-safe), `write_cache` (atomic tmp + `os.replace`, **best-effort — a broken cache never breaks a report**), `resolve_rate` (short-circuits a fresh cache without fetching). `--refresh-rate` forces a scrape; `--live-rate` is now cache-aware; the flagless default stays byte-identical (no network). **Lesson: a last-good fallback beats falling straight to the constant; inject the clock so the decision core is pure + testable with no real sleep; make the cache write best-effort so a broken cache degrades gracefully rather than breaking the report.**
+
+## #228 / PR #231 — the export-model pivot (the real product direction) (2026-06-14)
+---
+name: rrr-228-export-pivot
+description: "The biggest product decision of the arc: the #220 IMPORT landed-cost direction was WRONG — the operator is an EXPORTER. New pure cost_breakdown engine models farm-gate (LAK) → processing (conversion losses) → EXW → FOB. #220 kept as legacy."
+metadata:
+  node_type: memory
+  type: decision
+  title: "the export-model pivot (the real product direction)"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-14"
+  version: "0.28.0"
+  source_refs:
+    - "#228"
+    - "PR#231"
+  supersedes: "rrr-220-itemized-landed-cost"
+  superseded_by: null
+  confidence: high
+  tags: [coffee, export, flagship, pivot]
+---
+
+> The biggest product decision of the arc: validating against the operator revealed the #220 **import** landed-cost direction was inverted — he is an **exporter**. Models farm-gate (LAK) → processing (conversion losses) → EXW → FOB Laem Chabang (USD). v0.28.0.
+
+New pure engine `bst_coffee.export_cost` (mirror of #220, no IO/FX/clock): a frozen `ExportParams` + `cost_breakdown` (the single source of stack math, returning every line item incl. `exw_cost_base` (pure cost) and `exw` (gate price) + `fob_before_levy`/`fob`). One canonical `conversion_ratio` with `DEFAULT_CONVERSION[(entry,type)]` (cherry 5.5/5.0, parchment 1.25 = 1/0.80 ICO factor, green 1.0) and a `_stages_for` applicability map (cherry adds wet; green = grading only). Stack: raw → +applicable processing → ÷(1−reject) → +pack/wh → ÷(1−margin) = **EXW** → +inland/clearance/docs/border/transit/thc → +levy = **FOB** (the exact 10.00/15.00 pre-flight locks the order). The #220 import model + `report` are **kept as legacy** (zero back-compat impact; report's help points at `quote`). ⚠ `export_levy_pct` defaults to 0 (green export may be 0% OR ~10% — `quote` warns, never bakes 10%). **Lesson: validate the product's DIRECTION with the domain expert before building the engine — a flawless import model is worthless if the user is an exporter. Keep the wrong-direction code as legacy (don't delete) and supersede the rrr, not the file. Supersedes [[rrr-220-itemized-landed-cost]]; see also [[rrr-meta-validation-driven-development]].**
+
+## #232 / PR #233 — OS-1 auto-refresh role + broker tokens via cron (2026-06-15)
+---
+name: rrr-232-os1-auto-token-cron
+description: "OS-1: one cron re-mints all three per-role bot tokens + the broker in a single pass, ending the manual hourly re-mints; env-overridable mint commands make the bash wrapper testable. Supersedes the #185 broker-only cron."
+metadata:
+  node_type: memory
+  type: decision
+  title: "OS-1 auto-refresh role + broker tokens via cron"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-15"
+  version: "0.28.1"
+  source_refs:
+    - "#232"
+    - "PR#233"
+  supersedes: "rrr-185-p3-token-shim"
+  superseded_by: null
+  confidence: high
+  tags: [ops, tokens, cron, os]
+---
+
+> OS-1: one cron re-mints all three per-role bot tokens + the broker in a single pass, **ending the manual hourly re-mints** (the lead re-minted ~10×/session; an overnight expiry hung REV mid-review). v0.28.1.
+
+Operator **shell tooling only** (no `bst_coffee` API). `scripts/refresh-role-tokens.sh` reuses the existing mints (`role-token.sh` self-writes each role file; `agent-token.sh` emits the broker on stdout); `set -u` (not `-e`) attempts all four and exits non-zero only on a real failure; `set +x` + no token echo → **silent on success** (clean cron mail); tokens transit stdout→dest-file only, per-token status to a rotating `/tmp` log (never a token). The role list / mint commands / keys dir / log path are **env-overridable** — the seam that makes a bash wrapper testable (a 6-assertion mocked-mint subprocess test, no network). **Lesson: end the toil (manual re-mints) with one cron; dependency-inject the mint commands so even a bash script gets a real mocked test; never echo a token to stdout or a log. Supersedes [[rrr-185-p3-token-shim]] (one-way; the #185 shim itself is untouched).**
+
+## #234 / PR #236 — OS-2 self-driving orchestrator hardening + model-B governance (2026-06-15)
+---
+name: rrr-234-os2-self-driving-hardening
+description: "OS-2 Phase A: drive() made fail-safe (transient-only _with_retry, network-halt, bounded await_ci poll, K=3 stall-guard, DriveResult) + the bst-maw-drive kick; the +1-identity finding → model B (coach IS the BizEraERP delegate). Phase-B pilot deferred (#239)."
+metadata:
+  node_type: memory
+  type: decision
+  title: "OS-2 self-driving orchestrator hardening + model-B governance"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-15"
+  version: "0.29.0"
+  source_refs:
+    - "#234"
+    - "PR#236"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw, self-driving, governance, os]
+---
+
+> OS-2 Phase A: harden `drive()` to survive a flaky network and refuse to spin forever, plus the `bst-maw-drive` supervised kick. The +1-identity finding made the coach the legitimate `BizEraERP` delegate (model B). v0.29.0. Phase-B live pilot deferred (#239).
+
+`drive()` now returns `DriveResult(actions, halt, pr)` with a structured halt reason. `_with_retry` (injected `sleep`, capped 1/2/4s backoff) retries **only** network-shaped `gh` failures (could-not-resolve-host / timed-out / temporary-failure); **404/auth/parse are FATAL** (no retry — a retried 404 hides the real bug). Fail-safe: an exhausted fetch takes **no dispatch, no partial action** → `network` halt (re-runnable). `await_ci` is a **bounded** poll (injected interval, capped `max_ci_polls`); a **stall-guard** halts after K=3 no-advance routing repeats (the operator-push case). New `bst-maw-drive` console script: one structured halt line + exit code (0 on a clean gate/terminal, non-zero on network/stalled). **Governance finding:** the coach's `gh` identity *is* `BizEraERP`, so the human +1 gate can't be a separate-credential check — **model B** keeps the coach as the legitimate `BizEraERP` delegate (`build_state`'s +1 gate unchanged); model-A credential-separation/pre-flight were dropped. **Lesson: make a loop fail-SAFE (halt cleanly, never partial-act), retry ONLY transient/network errors, bound every poll, guard against stalls — and inject the sleep so it's all unit-tested with no real clock. The control is the merge/+1 by the delegate, not a credential check; the coach legitimately acts as BizEraERP (model B). Phase-B live pilot deferred to #239.**
+
+## #229 / PR #241 — DAP-bonded delivery mode (LDC Binh Duong), the 3rd delivery term (2026-06-15)
+---
+name: rrr-229-delivery-modes
+description: "A delivery_mode dimension via an _addons_for map (mode picks the add-ons, reusing every line item); DAP-bonded swaps THC→bonded_delivery; fob_before_levy/fob KEPT as back-compat aliases of delivered* so every existing reader stays green."
+metadata:
+  node_type: memory
+  type: decision
+  title: "DAP-bonded delivery mode (LDC Binh Duong), the 3rd delivery term"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-15"
+  version: "0.31.0"
+  source_refs:
+    - "#229"
+    - "PR#241"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [coffee, export, delivery-mode]
+---
+
+> Adds a `delivery_mode` dimension to the export engine — EXW / FOB Laem Chabang / DAP-bonded (delivered to LDC's customs-bonded warehouse in Binh Duong, VN). v0.31.0.
+
+An `_addons_for(delivery_mode)` applicability map (mirroring `_stages_for`) selects **which** post-EXW add-ons apply — reusing every existing line item, no duplication: `exw` `()` ; `fob_laem_chabang` (inland/clearance/docs/border/transit/thc) ; `dap_bonded_binh_duong` (…/transit/**bonded_delivery**, **no thc**). `cost_breakdown` adds `bonded_delivery`/`delivered_before_levy`/`delivered`/`delivery_mode` keys; **`fob_before_levy`/`fob` are kept as back-compat ALIASES** of `delivered*` so #228/#240 readers + the CSV + `fob_cost` stay green and the default-mode breakdown is byte-identical. `resolve_export_params` resolves `delivery_mode` **first** (the per-route transit default depends on it, like `coffee_type`). **Lesson: add a dimension via an applicability map that reuses the existing line items (don't fork the engine); keep the old keys as ALIASES of the new general ones so every existing reader stays green and the default output is byte-identical.**
+
+## #244 / PR #245 — ICO-benchmark pricing (the price is ICO-anchored, not cost-plus) (2026-06-15)
+---
+name: rrr-244-ico-benchmark-pricing
+description: "A validation finding: the realized export price is ANCHORED to the ICO benchmark (ICO × (1+differential), default −0.30 → ×0.70), not cost-plus. Adds COST-vs-PRICE-vs-MARGIN; margin compares against the PURE cost (margin=0) and is negative-honest."
+metadata:
+  node_type: memory
+  type: decision
+  title: "ICO-benchmark pricing (the price is ICO-anchored, not cost-plus)"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-15"
+  version: "0.32.0"
+  source_refs:
+    - "#244"
+    - "PR#245"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [coffee, pricing, ico, validation]
+---
+
+> A validation finding: the operator's realized export price is **anchored to the ICO benchmark** (ICO × 0.70 at the −30% Lao-origin differential), **not cost-plus**. Adds the COST-vs-PRICE-vs-MARGIN view. v0.32.0.
+
+The cost-plus EXW/FOB (`cost ÷ (1−margin)`) is the wrong **pricing** basis for export sales — the market sets the price. New pure `ico_pricing`: `ico_to_usd_per_kg(value, unit)` (reuses `ico_normalizer` for Arabica USc/lb; ÷1000 for Robusta USD/MT), `realized_price = ico × (1 + differential)` (default −0.30), `margin_of(price, cost)` → `(per_kg, pct)` returning a **negative margin honestly** when cost > price (a "selling below cost" signal, never clamped). The COST for the margin is the **pure** build-up — `delivered_cost_pure = cost_breakdown(replace(p, margin=0))["delivered"]` — independent of the cost-plus markup, respecting `delivery_mode`. ICO is an **input** (`--ico-price`); a live feed is deferred. **Lesson: don't assume cost-plus — VALIDATE the actual pricing mechanism with the operator/real data. The export price is benchmark-anchored (ICO × (1+differential)); the margin must compare against the PURE cost (margin=0) and surface a negative margin honestly, never clamped. (Strong evidence character — this came from real data, not code; see [[rrr-meta-validation-driven-development]].)**
+
+## #246 / PR #247 + #248 — CI static-analysis gate (ruff + mypy), assessed and phased (2026-06-15)
+---
+name: rrr-246-ci-quality-gate
+description: "A CI quality job (ruff lint+format + mypy on the typed pure cores, parallel to pytest) making the py.typed claim real (mypy was already 0 — a cheap gate); assess-first then phased (lint+mypy, then the format reflow); E501 stays ignored under ruff format."
+metadata:
+  node_type: memory
+  type: decision
+  title: "CI static-analysis gate (ruff + mypy), assessed and phased"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-15"
+  version: "0.32.1"
+  source_refs:
+    - "#246"
+    - "PR#247"
+    - "PR#248"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [ci, quality, ruff, mypy, os]
+---
+
+> A CI `quality` job — ruff lint (E,F,I,UP,B) + ruff format + mypy on the typed pure cores, parallel to pytest — making the `py.typed` (#158) claim **real**. v0.32.1 (Phase 1) + v0.32.2 (Phase 2).
+
+**Assess-first:** running the tools showed the real debt was small — the 408 ruff hits were dominated by the **intentional** scope-guard dup-sets (`B033`, per-file-ignored) + line-length (`E501`), leaving ~71 real (59 auto-fix + 12 manual); **mypy was already 0** on the cores, so the type gate was essentially free. **Phased** to keep each PR bounded: Phase 1 = lint + mypy + the CI job; Phase 2 = the mechanical 58-file `ruff format` reflow + `format --check`. A reality the plan missed: `ruff format` does **not** reflow strings/docstrings/comments, so dropping the `E501` ignore surfaced ~156 un-formatter-fixable lines — so **E501 stays ignored** and `ruff format --check` is the real code-width gate (the idiomatic formatter-managed config). Both PRs touched `.github/workflows/ci.yml` → operator-pushed per OS-4. **Lesson: ASSESS with the real tool output before scoping a quality gate (the debt is usually noise + a tiny real core); PHASE a cross-cutting change so each PR is reviewable; `ruff format` owns CODE width (not strings) so keep `E501` ignored and gate on `format --check` — flag the deviation rather than hand-wrap 156 docstrings.**
+
+## rrr — small increments: quote `--out` CSV (#235), `BST_TMUX_WINDOW` (#237), USAGE guide (#249) (2026-06-15)
+---
+name: rrr-235-237-249-small-increments
+description: "Three small mechanical/docs increments grouped: quote --out itemized CSV (#235, v0.30.0, reuses write_price_rows), the configurable bst-maw-drive tmux window (#237, v0.29.1, env-injected), and docs/USAGE.md verified against the real CLI (#249, v0.32.3)."
+metadata:
+  node_type: memory
+  type: decision
+  title: "small increments: quote --out CSV, BST_TMUX_WINDOW, USAGE guide"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-15"
+  version: "0.29.1-0.32.3"
+  source_refs:
+    - "#235"
+    - "PR#240"
+    - "#237"
+    - "PR#238"
+    - "#249"
+    - "PR#250"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [coffee, maw, docs, grouped]
+---
+
+> Three small mechanical/docs increments grouped (no standalone lesson each): the `quote --out` itemized CSV (#235, v0.30.0), the configurable `bst-maw-drive` tmux window (#237, v0.29.1), and the `docs/USAGE.md` end-user guide (#249, v0.32.3).
+
+**#235** added `quote --out PATH` — writes the full `cost_breakdown` as a one-row CSV (context columns + every line item) **reusing** `csv_io.write_price_rows`; stdout unchanged without `--out`. **#237** made the hardcoded `TmuxDispatcher` window configurable via `BST_TMUX_WINDOW` (default `brain`) so the live `drive()` pilot can target the real `ai-bst-sa:0` panes — env-injected, the injected-dispatcher path unchanged. **#249** wrote `docs/USAGE.md`, an 8-section end-user guide with **every command/number verified by running the real CLI** (install, flag reference, delivery modes, config, a worked margin example). **Lesson: small mechanical/docs increments don't each need a standalone rrr — group them; the through-line is reuse (`write_price_rows`), dependency-injection (the tmux-window / dispatcher seam), and verifying docs against the real CLI rather than guessing.**
+
+## rrr (meta) — over-engineering discipline: build behind triggers, not speculation (2026-06-16)
+---
+name: rrr-meta-over-engineering-discipline
+description: "Cross-cutting through-line of the v0.23→v0.32 arc: anti-gold-plating held — advisory-not-gate (#216), the cheap regenerable index over a physical split (#210), OS-5/6/7 + memory Phase-2/v3 deferred behind triggers (#230/#243), flagships shipped MINOR via byte-identical legacy."
+metadata:
+  node_type: memory
+  type: decision
+  title: "meta — over-engineering discipline: build behind triggers, not speculation"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-16"
+  version: "0.32.4"
+  source_refs:
+    - "#230"
+    - "#216"
+    - "#243"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [meta, discipline, anti-over-engineering]
+---
+
+> Cross-cutting through-line of the v0.23→v0.32 arc: anti-gold-plating held consistently — build behind triggers, defer speculation. Session-close, 2026-06-16.
+
+The arc repeatedly chose the smaller, trigger-gated option: #230's roadmap explicitly "stop at diminishing returns"; #216 shipped rrr-coverage as an **advisory** surface, not a gate (the fix for invisibility is visibility — see [[rrr-216-rrr-coverage-advisory]]); OS-5/6/7 and the memory Phase-2/v3 (#243) were **deferred behind triggers** rather than built speculatively; #210 chose the cheap regenerable index (Option B) over a physical split (Option A) until a trigger demands it; #220/#229 shipped flagship features MINOR by preserving byte-identical legacy behavior. **Lesson: build behind triggers, not speculation — defer the bigger design (physical split, an ENFORCE gate, Phase-2/v3) until a concrete signal demands it; the smaller, reversible, regenerable option is usually right. Anti-over-engineering is a sustained discipline, not a one-off.**
+
+## rrr (meta) — validation-driven development: validate with the domain expert before building (2026-06-16)
+---
+name: rrr-meta-validation-driven-development
+description: "Evidence: the two biggest product corrections of the arc — the #228 export pivot (wrong direction) and the #244 ICO-anchored price (wrong pricing mechanism) — came from validating assumptions with the operator/real data, not from code. A perfect solution to the wrong problem is still wrong."
+metadata:
+  node_type: memory
+  type: evidence
+  title: "meta — validation-driven development: validate before building"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-16"
+  version: "0.32.4"
+  source_refs:
+    - "#228"
+    - "#244"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [meta, validation, product]
+---
+
+> The two biggest product corrections of the arc came from **validating assumptions with the operator / real data**, not from code. Session-close, 2026-06-16.
+
+**#228** (the export pivot) reversed the entire product direction — the #220 import landed-cost model was building the wrong thing; validating with the operator revealed he is an **exporter** (see [[rrr-228-export-pivot]]). **#244** (ICO-benchmark pricing) corrected the pricing basis — the cost-plus EXW/FOB was the wrong mechanism; the realized export price is **ICO-anchored** (ICO × 0.70), discovered by checking the model against real market data (~$2.49/kg realized vs ~$3.67/kg robusta benchmark) (see [[rrr-244-ico-benchmark-pricing]]). Both were invisible from inside the code — the engine was internally consistent and well-tested in both cases. **Lesson (evidence): the highest-leverage corrections come from validating ASSUMPTIONS with the domain expert / real data before and while building — direction (#228) and pricing mechanism (#244) are domain facts, not code properties. A perfectly-engineered solution to the wrong problem is still wrong: validate early, validate with the operator.**

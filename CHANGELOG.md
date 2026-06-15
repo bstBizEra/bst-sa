@@ -3,6 +3,23 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.32.4] — 2026-06-16
+
+### Changed
+
+- **rrr-backfill #2 — captured the v0.23→v0.32 arc in `memory.md`** ([#251], docs +
+  index regen only; no code/behavior change, PATCH; mirrors #214). Appended ~16 rrr
+  sections below #212 (5 substantive / 7 medium / 1 brief / 1 grouped / 2 cross-cutting
+  meta), each with an ADR-0001 front-matter block; prose distilled from the actual
+  PR/issue threads, every `version` verified against the CHANGELOG. The two genuine
+  `supersedes` edges are recorded (rrr-228-export-pivot ↔ rrr-220-itemized-landed-cost
+  bidirectional; rrr-232-os1-auto-token-cron → rrr-185-p3-token-shim one-way, #185
+  untouched). **Additive only** (`memory.md` diff: 406 inserts, 0 deletions);
+  `memory/INDEX.md` regenerated (the new rows carry real `type`/`description`;
+  `test_index_is_fresh` green). The #217 advisory's "missing" list is materially cleared.
+
+[#251]: https://github.com/BizEraERP/bst-sa/issues/251
+
 ## [0.32.3] — 2026-06-15
 
 ### Added
