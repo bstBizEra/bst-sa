@@ -114,10 +114,11 @@ anti-gold-plating boundary as #207's memory phases and #230's roadmap):
 
 | Deferred phase | What it is | Trigger to build |
 |---|---|---|
-| `bst-lean-review` skill | A review lens that flags over-engineering against this ladder. | The **1st real over-engineering caught** in a review. |
-| `bst-decision-debt` ledger | A collected register of shipped `bst-lean:` shortcuts + their triggers. | The **1st `bst-lean:` shortcut shipped**. |
-| `bst-lean-audit` | A phase-end scan for accumulated bloat. | A **phase ends** / bloat is suspected. |
+| `bst-lean-review` skill | A review lens that flags over-engineering against this ladder. | The **1st real over-engineering caught** in a review. *(Audit 2026-06-16 found no over-engineering, and `AGENTS.md` already gives REV the ladder — trigger NOT fired.)* |
+| `bst-decision-debt` ledger | A collected register of shipped `bst-lean:` shortcuts + their triggers. | The **1st `bst-lean:` shortcut shipped**. *(0 `bst-lean:` markers as of 2026-06-16 → carried by the `grep -rn "bst-lean:"` convention; **no empty ledger file** until the first marker ships.)* |
+| `bst-lean-audit` | A phase-end scan for accumulated bloat. | ✅ **DONE** — procedure + first run (2026-06-16, clean) → [`lean-audit-procedure.md`](lean-audit-procedure.md). |
 | Lean-decision **receipt schema + CI deltas** | A machine-checkable record of each lean decision, gated in CI. | Lean decisions **need machine-checking** (the comment convention no longer suffices). |
 
 Until a trigger fires, the policy is carried by **this document + the `AGENTS.md`
-section + the grep-able `bst-lean:` comments** — the minimum that reaches every agent.
+section + the grep-able `bst-lean:` comments + the [`lean-audit-procedure.md`](lean-audit-procedure.md)
+phase-end scan** — the minimum that reaches every agent.
