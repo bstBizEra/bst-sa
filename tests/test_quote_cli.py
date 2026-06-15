@@ -10,7 +10,12 @@ import pytest
 
 from bst_coffee.cli import main
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE
-from bst_coffee.export_cost import cost_breakdown, default_export_params
+from bst_coffee.export_cost import (
+    cost_breakdown,
+    default_export_params,
+    delivered_cost_pure,
+)
+from bst_coffee.ico_pricing import ico_to_usd_per_kg, realized_price
 
 # Every NUMERIC line item the CSV must carry, in cost_breakdown's first-seen order
 # (#235 + #229's bonded_delivery / delivered* columns appended after fob).
@@ -253,3 +258,112 @@ def test_quote_exw_mode_no_delivered_line(capsys) -> None:
     assert "FOB:" not in out
     assert "DAP bonded" not in out
     assert expected["delivered"] == expected["exw"]  # no add-ons applied
+
+
+# --- #244: ICO-benchmark pricing block ---------------------------------------
+
+
+def _quote_args(*extra: str) -> list[str]:
+    return ["quote", "--entry", "green", "--type", "arabica", "--currency", "USD",
+            "--farm-gate", "2.0", *extra]
+
+
+def test_quote_ico_arabica_auto_usc_lb(capsys) -> None:
+    """--ico-price 200 --type arabica → auto usc_lb; block with COST/ICO/PRICE/MARGIN."""
+    code = main(_quote_args("--ico-price", "200"))
+    assert code == 0
+    out = capsys.readouterr().out
+    ico_usd = ico_to_usd_per_kg(200.0, "usc_lb")
+    price = realized_price(ico_usd, -0.30)           # default differential
+    cost = delivered_cost_pure(2.0, default_export_params("green", "arabica", "fob_laem_chabang"))
+    assert "ICO pricing (delivery: FOB):" in out
+    assert f"delivered COST:    {cost:.4f} USD/kg" in out
+    assert f"ICO reference:     {ico_usd:.4f} USD/kg   (200 usc_lb)" in out
+    assert f"PRICE (ICO+diff):  {price:.4f} USD/kg" in out
+    assert f"MARGIN:            {price - cost:.4f} USD/kg" in out
+
+
+def test_quote_ico_robusta_auto_usd_mt(capsys) -> None:
+    """--type robusta --ico-price 4000 → auto usd_mt; ico_usd 4.0."""
+    code = main(["quote", "--entry", "green", "--type", "robusta", "--currency", "USD",
+                 "--farm-gate", "2.0", "--ico-price", "4000"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "ICO reference:     4.0000 USD/kg   (4000 usd_mt)" in out
+
+
+def test_quote_ico_unit_override(capsys) -> None:
+    """--ico-unit usd_mt overrides the type auto-inference (arabica → usd_mt)."""
+    code = main(_quote_args("--ico-price", "4000", "--ico-unit", "usd_mt"))
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "ICO reference:     4.0000 USD/kg   (4000 usd_mt)" in out
+
+
+def test_quote_ico_differential_override(capsys) -> None:
+    """--ico-differential -0.5 → price = ico × 0.5."""
+    code = main(_quote_args("--ico-price", "4000", "--ico-unit", "usd_mt", "--ico-differential", "-0.5"))
+    assert code == 0
+    out = capsys.readouterr().out
+    price = realized_price(4.0, -0.5)  # 2.0
+    assert f"PRICE (ICO+diff):  {price:.4f} USD/kg   (differential -0.5)" in out
+
+
+def test_quote_without_ico_unchanged(capsys) -> None:
+    """No --ico-price → no pricing block; the #228 output is unchanged (back-compat)."""
+    code = main(_quote_args())
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "ICO pricing" not in out
+    bd = _green_default_bd(2.0)
+    assert f"FOB: {bd['fob']:.4f} USD/kg" in out
+
+
+def test_quote_ico_cost_follows_delivery_mode(capsys) -> None:
+    """The block's COST is the PURE cost for the chosen mode — DAP-bonded ≠ FOB."""
+    code = main(_quote_args("--ico-price", "200", "--delivery-mode", "dap_bonded_binh_duong"))
+    assert code == 0
+    out = capsys.readouterr().out
+    dap_cost = delivered_cost_pure(2.0, default_export_params("green", "arabica", "dap_bonded_binh_duong"))
+    fob_cost = delivered_cost_pure(2.0, default_export_params("green", "arabica", "fob_laem_chabang"))
+    assert "ICO pricing (delivery: DAP bonded (LDC Binh Duong)):" in out
+    assert f"delivered COST:    {dap_cost:.4f} USD/kg" in out
+    assert dap_cost != fob_cost
+
+
+def test_quote_ico_warning_and_bad_price(capsys) -> None:
+    """The differential warning prints on stderr; a negative --ico-price → exit 1."""
+    code = main(_quote_args("--ico-price", "200"))
+    assert code == 0
+    assert "Lao-origin differential assumed -30%" in capsys.readouterr().err
+    # A negative ICO value exits 1 cleanly (before any cost stdout).
+    code2 = main(_quote_args("--ico-price", "-5"))
+    assert code2 == 1
+    assert "Error:" in capsys.readouterr().err
+
+
+def test_quote_ico_csv_columns(tmp_path: Path) -> None:
+    """--out + --ico-price adds the ICO pricing columns to the CSV row (#244)."""
+    out_csv = tmp_path / "ico.csv"
+    code = main(_quote_args("--ico-price", "200", "--out", str(out_csv)))
+    assert code == 0
+    row = _read_one_row(out_csv)
+    ico_usd = ico_to_usd_per_kg(200.0, "usc_lb")
+    assert float(row["ico_price"]) == 200.0
+    assert row["ico_unit"] == "usc_lb"
+    assert float(row["ico_usd_per_kg"]) == ico_usd
+    assert float(row["ico_differential"]) == -0.30
+    assert float(row["realized_price"]) == realized_price(ico_usd, -0.30)
+    cost = delivered_cost_pure(2.0, default_export_params("green", "arabica", "fob_laem_chabang"))
+    assert float(row["delivered_cost_pure"]) == cost
+    assert float(row["margin_usd"]) == realized_price(ico_usd, -0.30) - cost
+
+
+def test_quote_out_no_ico_columns_without_flag(tmp_path: Path) -> None:
+    """--out WITHOUT --ico-price → no ICO columns (the #240 header stays unchanged)."""
+    out_csv = tmp_path / "plain.csv"
+    code = main(_quote_args("--out", str(out_csv)))
+    assert code == 0
+    row = _read_one_row(out_csv)
+    assert "ico_price" not in row
+    assert "realized_price" not in row

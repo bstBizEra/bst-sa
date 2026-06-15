@@ -195,6 +195,32 @@ def test_resolve_delivery_mode_precedence() -> None:
     assert p3.bonded_delivery_usd == 0.09
 
 
+# --- #244: [export].ico_differential -------------------------------------
+
+
+def test_export_ico_differential_parsed() -> None:
+    """[export].ico_differential is a numeric [export] key (int/float coerced)."""
+    cfg = parse_config({"export": {"ico_differential": -0.25}})
+    assert cfg.export == {"ico_differential": -0.25}
+
+
+def test_resolve_ico_differential_precedence() -> None:
+    """ico_differential resolves flag > config > default (-0.30)."""
+    from bst_coffee.config import resolve_export_params
+    from bst_coffee.export_cost import DEFAULT_ICO_DIFFERENTIAL
+
+    cfg = parse_config({"export": {"ico_differential": -0.25}})
+    # config applied when no flag.
+    p = resolve_export_params(cfg, entry_point="green", coffee_type="arabica")
+    assert p.ico_differential == -0.25
+    # a flag overrides config.
+    p2 = resolve_export_params(cfg, entry_point="green", coffee_type="arabica", ico_differential=-0.4)
+    assert p2.ico_differential == -0.4
+    # default when neither flag nor config.
+    p3 = resolve_export_params(parse_config({}), entry_point="green", coffee_type="arabica")
+    assert p3.ico_differential == DEFAULT_ICO_DIFFERENTIAL == -0.30
+
+
 # --- resolve_settings: precedence flag > config > #220 default ------------
 
 

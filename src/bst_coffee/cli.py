@@ -27,7 +27,8 @@ from bst_coffee.config import (
 from bst_coffee.cost_report import build_cost_report
 from bst_coffee.csv_io import read_price_rows, write_price_rows
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE
-from bst_coffee.export_cost import CONTAINER_KG, cost_breakdown
+from bst_coffee.export_cost import CONTAINER_KG, cost_breakdown, delivered_cost_pure
+from bst_coffee.ico_pricing import ico_to_usd_per_kg, margin_of, realized_price
 from bst_coffee.rate_fetchers import bcel_fetcher
 
 # Auto-discovered config filename (CWD-only) when --config is omitted (#222).
@@ -196,6 +197,21 @@ def _add_quote_parser(sub: argparse._SubParsersAction) -> None:
         help="bonded-warehouse delivery/in-gate handling, USD/kg green "
              "(only applies in dap_bonded_binh_duong mode)",
     )
+    quote.add_argument(
+        "--ico-price", dest="ico_price", type=float, default=None,
+        help="ICO benchmark value in its native unit (#244): a per-run market input "
+             "that adds a COST-vs-PRICE-vs-MARGIN block (price = ICO × (1+differential))",
+    )
+    quote.add_argument(
+        "--ico-unit", dest="ico_unit", choices=["auto", "usc_lb", "usd_mt"], default="auto",
+        help="ICO benchmark unit: auto infers from --type (arabica→usc_lb ICE 'C', "
+             "robusta→usd_mt London); override to quote cross-unit",
+    )
+    quote.add_argument(
+        "--ico-differential", dest="ico_differential", type=float, default=None,
+        help="Lao-origin price differential vs the ICO benchmark, [(-1, ∞)] "
+             "(default -0.30 → ICO × 0.70); flag > [export].ico_differential > -0.30",
+    )
 
 
 def _discover_config(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str | None:
@@ -344,6 +360,12 @@ _MODE_LABEL = {
     "dap_bonded_binh_duong": "DAP bonded (LDC Binh Duong)",
 }
 
+# Shown (stderr) whenever the ICO pricing block is used (#244) — the −30% Lao-origin
+# differential is a labeled estimate, like the levy.
+_ICO_DIFF_WARNING = (
+    "⚠ Lao-origin differential assumed -30% — confirm your buyer's actual differential."
+)
+
 
 def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """The export build-up quote (#228): scalar inputs → EXW + FOB to stdout."""
@@ -377,8 +399,26 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
             export_levy_pct=args.export_levy_pct,
             delivery_mode=args.delivery_mode,
             bonded_delivery=args.bonded_delivery,
+            ico_differential=args.ico_differential,
         )
         breakdown = cost_breakdown(farm_gate_usd, params)
+        # ICO-benchmark pricing block (#244) — computed up-front so a bad --ico-price
+        # exits 1 BEFORE any stdout; printed below after the existing cost lines.
+        ico = None
+        if args.ico_price is not None:
+            unit = args.ico_unit if args.ico_unit != "auto" else (
+                "usc_lb" if args.type == "arabica" else "usd_mt"
+            )
+            ico_usd = ico_to_usd_per_kg(args.ico_price, unit)  # ValueError → exit 1
+            differential = params.ico_differential
+            price = realized_price(ico_usd, differential)
+            cost = delivered_cost_pure(farm_gate_usd, params)  # pure cost for the mode
+            margin_usd, margin_pct = margin_of(price, cost)
+            ico = {
+                "unit": unit, "ico_usd": ico_usd, "differential": differential,
+                "price": price, "cost": cost,
+                "margin_usd": margin_usd, "margin_pct": margin_pct,
+            }
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -407,6 +447,17 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
     if params.export_levy_pct == 0:
         print(_LEVY_WARNING, file=sys.stderr)
 
+    if ico is not None:
+        # Additive COST-vs-PRICE-vs-MARGIN block (#244) — the ICO-anchored export view,
+        # for the chosen delivery mode. COST is the PURE build-up (margin=0), distinct
+        # from the cost-plus delivered line above.
+        print(f"ICO pricing (delivery: {_MODE_LABEL[args.delivery_mode]}):")
+        print(f"  delivered COST:    {ico['cost']:.4f} USD/kg   (pure build-up, no markup)")
+        print(f"  ICO reference:     {ico['ico_usd']:.4f} USD/kg   ({args.ico_price:g} {ico['unit']})")
+        print(f"  PRICE (ICO+diff):  {ico['price']:.4f} USD/kg   (differential {ico['differential']:g})")
+        print(f"  MARGIN:            {ico['margin_usd']:.4f} USD/kg   ({ico['margin_pct'] * 100:.1f}%)")
+        print(_ICO_DIFF_WARNING, file=sys.stderr)
+
     if args.out_path is not None:
         # P2 (#235): also persist the FULL itemized build-up — context inputs first,
         # then every cost_breakdown line item in its first-seen order. Reuse the pure
@@ -422,6 +473,17 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         if qty_kg is not None:
             row["qty"] = qty_kg
         row.update(breakdown)  # the 20 line items, float values preserved
+        if ico is not None:  # #244 ICO pricing columns — only when --ico-price set
+            row.update({
+                "ico_price": args.ico_price,
+                "ico_unit": ico["unit"],
+                "ico_usd_per_kg": ico["ico_usd"],
+                "ico_differential": ico["differential"],
+                "realized_price": ico["price"],
+                "delivered_cost_pure": ico["cost"],
+                "margin_usd": ico["margin_usd"],
+                "margin_pct": ico["margin_pct"],
+            })
         write_price_rows([row], args.out_path)
     return 0
 

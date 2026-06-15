@@ -169,18 +169,44 @@ EXW
 | export margin | 0.20 | exporter's call |
 | export_levy_pct | **0.0** | ⚠ confirm (0% vs ~10%) |
 
-**Pricing context (not a feed in v1):** Lao blended export unit value ~$2.49/kg (2023,
-commodity); specialty washed Arabica $4–7/lb. **USD/LAK ≈ 21,700 (2025)** is an
-assumption — supply the live rate. A market-price differential model (ICE 'C' Arabica
-USc/lb / London Robusta USD/MT ± differential) is **out of v1 scope** (v1 is a cost
-build-up, not a market-price feed).
+**Pricing context:** Lao blended export unit value ~$2.49/kg (2023, commodity);
+specialty washed Arabica $4–7/lb. **USD/LAK ≈ 21,700 (2025)** is an assumption — supply
+the live rate.
+
+## 7b. ICO-benchmark pricing — the realized export price (#244)
+
+The export selling price is **ICO-benchmark-anchored, not cost-plus.** The cost-plus
+`EXW`/`FOB` lines (`cost ÷ (1−margin)`) are an EXW-to-local-buyer view; the **export**
+headline is **price vs cost vs margin**, where the price is the benchmark minus a
+Lao-origin differential:
+
+```
+realized price (USD/kg) = ICO_reference_usd_per_kg × (1 + differential)
+```
+
+- **`differential` default −0.30** (Lao origin ≈ 30% below benchmark — matches the
+  ~$2.49/kg realized vs ~$3.67/kg robusta benchmark observation). A labeled, overridable
+  estimate (`--ico-differential` / `[export].ico_differential`) with the same "⚠ confirm
+  your buyer's actual differential" posture as `export_levy_pct`.
+- **The ICO reference is an INPUT, per type** — Arabica = **ICE 'C' in USc/lb** (converted
+  via the reused `ico_normalizer.cents_per_lb_to_usd_per_kg`); Robusta = **London in
+  USD/MT** (÷1000). A **live ICO feed is deferred** — input the benchmark for now (same
+  posture the FX rate could later take).
+- **COST** for the margin is the **pure delivered build-up** (`delivered_cost_pure` —
+  `cost_breakdown` at `margin = 0`, for the chosen `delivery_mode`, `export_levy` kept as
+  a real tax). **MARGIN** = `price − cost` (USD/kg) and `(price − cost) / price` (gross
+  margin on revenue, as #218). The margin is reported **negative honestly** when
+  ICO−30% < cost — a real "selling below cost" signal.
+- `bst-coffee quote … --ico-price <value>` prints the additive **COST / ICO ref / PRICE /
+  MARGIN** block (and adds the columns to `--out`); without `--ico-price` the output is
+  unchanged.
 
 ## 8. Out of scope (v1)
 
-- FCA / CFR / CIF incoterms (EXW + FOB only).
-- A live market-price differential feed (ICE / London futures ± differential).
+- FCA / CFR / CIF incoterms (EXW + FOB + DAP-bonded only).
+- A **live** ICO / ICE / London futures feed (the differential *math* is in #244; only
+  the live price fetch is deferred — input the benchmark via `--ico-price`).
 - Multi-route / multi-port optimization.
-- A per-line-item CSV breakdown export (planned as P2, `quote --out`).
 
 ## Sources
 

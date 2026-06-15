@@ -25,6 +25,7 @@ from bst_coffee.export_cost import (
     cost_breakdown,
     default_export_params,
     delivered_cost,
+    delivered_cost_pure,
     exw_cost,
     fob_cost,
 )
@@ -235,6 +236,30 @@ def test_delivery_mode_validation() -> None:
         ExportParams(delivery_mode="dap_bonded_da_nang", **common)
     with pytest.raises(ValueError):
         ExportParams(bonded_delivery_usd=-0.1, **common)
+
+
+def test_delivered_cost_pure_is_margin_zero_delivered() -> None:
+    """delivered_cost_pure == cost_breakdown(replace(margin=0))['delivered'] (#244)."""
+    p = replace(default_export_params("green", "arabica"), margin=0.5)
+    expected = cost_breakdown(2.00, replace(p, margin=0.0))["delivered"]
+    assert delivered_cost_pure(2.00, p) == expected
+
+
+def test_delivered_cost_pure_independent_of_margin() -> None:
+    """The pure cost is the same whatever the cost-plus margin is set to."""
+    base = default_export_params("green", "arabica")
+    assert delivered_cost_pure(2.00, replace(base, margin=0.5)) == delivered_cost_pure(
+        2.00, replace(base, margin=0.2)
+    )
+    # ...and strictly below the cost-plus delivered (which marks the cost up).
+    assert delivered_cost_pure(2.00, base) < delivered_cost(2.00, base)
+
+
+def test_delivered_cost_pure_respects_delivery_mode() -> None:
+    """The pure cost follows delivery_mode — DAP-bonded ≠ FOB (different add-ons)."""
+    fob = default_export_params("green", "arabica", "fob_laem_chabang")
+    dap = default_export_params("green", "arabica", "dap_bonded_binh_duong")
+    assert delivered_cost_pure(2.00, fob) != delivered_cost_pure(2.00, dap)
 
 
 def test_default_export_params_seeds_mode_routes() -> None:
