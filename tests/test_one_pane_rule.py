@@ -63,6 +63,12 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # docs(memory): #251 rrr-backfill #2 — captured v0.23→v0.32 arc.
+        "CHANGELOG.md",
+        "memory.md",
+        "memory/INDEX.md",
+        "pyproject.toml",
+        "uv.lock",
         # docs: #249 bst-coffee USAGE guide — docs/usage guide + README pointer.
         "CHANGELOG.md",
         "README.md",
