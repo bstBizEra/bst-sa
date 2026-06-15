@@ -25,7 +25,9 @@ TWO_ROWS = [
 def test_custom_emit_receives_all_events(tmp_path: Path) -> None:
     """2-row CSV + list collector → 4 events (start + 2 row_stored + complete)."""
     events: list[dict] = []
-    pipeline_run(_csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"), emit=events.append)
+    pipeline_run(
+        _csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"), emit=events.append
+    )
     assert len(events) == 4
     assert [e["event"] for e in events[1:3]] == ["pipeline.row_stored"] * 2
 
@@ -33,7 +35,9 @@ def test_custom_emit_receives_all_events(tmp_path: Path) -> None:
 def test_emit_event_names(tmp_path: Path) -> None:
     """First event is pipeline.start, last is pipeline.complete."""
     events: list[dict] = []
-    pipeline_run(_csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"), emit=events.append)
+    pipeline_run(
+        _csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"), emit=events.append
+    )
     assert events[0]["event"] == "pipeline.start"
     assert events[-1]["event"] == "pipeline.complete"
 
@@ -41,7 +45,9 @@ def test_emit_event_names(tmp_path: Path) -> None:
 def test_emit_complete_rows_processed(tmp_path: Path) -> None:
     """pipeline.complete carries rows_processed == 2."""
     events: list[dict] = []
-    pipeline_run(_csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"), emit=events.append)
+    pipeline_run(
+        _csv(tmp_path, TWO_ROWS), store=MemoryStore(":memory:"), emit=events.append
+    )
     assert events[-1]["rows_processed"] == 2
 
 
@@ -65,6 +71,8 @@ def test_none_emit_uses_default(tmp_path: Path) -> None:
 def test_empty_csv_emits_start_and_complete(tmp_path: Path) -> None:
     """Header-only CSV → exactly 2 events: start + complete (rows_processed=0)."""
     events: list[dict] = []
-    pipeline_run(_csv(tmp_path, ["price_usd"]), store=MemoryStore(":memory:"), emit=events.append)
+    pipeline_run(
+        _csv(tmp_path, ["price_usd"]), store=MemoryStore(":memory:"), emit=events.append
+    )
     assert [e["event"] for e in events] == ["pipeline.start", "pipeline.complete"]
     assert events[-1]["rows_processed"] == 0

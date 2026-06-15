@@ -118,7 +118,10 @@ def test_fx_ttl_non_positive_raises() -> None:
 def test_processing_export_parsed() -> None:
     """[processing]/[export] known keys are parsed (int → float)."""
     cfg = parse_config(
-        {"processing": {"wet": 0.2, "hulling": 1}, "export": {"reject_pct": 0.08, "margin": 0.25}}
+        {
+            "processing": {"wet": 0.2, "hulling": 1},
+            "export": {"reject_pct": 0.08, "margin": 0.25},
+        }
     )
     assert cfg.processing == {"wet": 0.2, "hulling": 1.0}
     assert cfg.export == {"reject_pct": 0.08, "margin": 0.25}
@@ -145,12 +148,19 @@ def test_resolve_export_params_precedence() -> None:
     # config applied when no flag; an untouched field keeps the entry×type default.
     p = resolve_export_params(cfg, entry_point="cherry", coffee_type="arabica")
     assert (p.reject_pct, p.margin, p.hulling_usd) == (0.1, 0.3, 0.5)
-    assert p.conversion_ratio == default_export_params("cherry", "arabica").conversion_ratio
+    assert (
+        p.conversion_ratio
+        == default_export_params("cherry", "arabica").conversion_ratio
+    )
     # a flag overrides config.
-    p2 = resolve_export_params(cfg, entry_point="cherry", coffee_type="arabica", reject_pct=0.2)
+    p2 = resolve_export_params(
+        cfg, entry_point="cherry", coffee_type="arabica", reject_pct=0.2
+    )
     assert p2.reject_pct == 0.2
     # default when neither flag nor config.
-    p3 = resolve_export_params(parse_config({}), entry_point="green", coffee_type="arabica")
+    p3 = resolve_export_params(
+        parse_config({}), entry_point="green", coffee_type="arabica"
+    )
     assert p3.margin == default_export_params("green", "arabica").margin
 
 
@@ -159,7 +169,9 @@ def test_resolve_export_params_precedence() -> None:
 
 def test_export_delivery_mode_parsed_and_validated() -> None:
     """[export].delivery_mode is a validated string kept off the numeric export dict."""
-    cfg = parse_config({"export": {"delivery_mode": "dap_bonded_binh_duong", "bonded_delivery": 0.04}})
+    cfg = parse_config(
+        {"export": {"delivery_mode": "dap_bonded_binh_duong", "bonded_delivery": 0.04}}
+    )
     assert cfg.export_delivery_mode == "dap_bonded_binh_duong"
     assert cfg.export == {"bonded_delivery": 0.04}  # numeric key stays; mode does not
     assert parse_config({}).export_delivery_mode is None
@@ -184,11 +196,16 @@ def test_resolve_delivery_mode_precedence() -> None:
     assert p.delivery_mode == "dap_bonded_binh_duong"
     assert p.transit_usd == DEFAULT_TRANSIT_BINH_DUONG_USD
     # a flag overrides config.
-    p2 = resolve_export_params(cfg, entry_point="green", coffee_type="arabica", delivery_mode="exw")
+    p2 = resolve_export_params(
+        cfg, entry_point="green", coffee_type="arabica", delivery_mode="exw"
+    )
     assert p2.delivery_mode == "exw"
     # default when neither flag nor config; --bonded-delivery flag still overrides.
     p3 = resolve_export_params(
-        parse_config({}), entry_point="green", coffee_type="arabica", bonded_delivery=0.09,
+        parse_config({}),
+        entry_point="green",
+        coffee_type="arabica",
+        bonded_delivery=0.09,
     )
     assert p3.delivery_mode == "fob_laem_chabang"
     assert p3.transit_usd == DEFAULT_TRANSIT_USD
@@ -214,10 +231,14 @@ def test_resolve_ico_differential_precedence() -> None:
     p = resolve_export_params(cfg, entry_point="green", coffee_type="arabica")
     assert p.ico_differential == -0.25
     # a flag overrides config.
-    p2 = resolve_export_params(cfg, entry_point="green", coffee_type="arabica", ico_differential=-0.4)
+    p2 = resolve_export_params(
+        cfg, entry_point="green", coffee_type="arabica", ico_differential=-0.4
+    )
     assert p2.ico_differential == -0.4
     # default when neither flag nor config.
-    p3 = resolve_export_params(parse_config({}), entry_point="green", coffee_type="arabica")
+    p3 = resolve_export_params(
+        parse_config({}), entry_point="green", coffee_type="arabica"
+    )
     assert p3.ico_differential == DEFAULT_ICO_DIFFERENTIAL == -0.30
 
 
@@ -247,7 +268,9 @@ def test_precedence_rate_field() -> None:
     cfg = ConfigValues(landed={"duty_pct": 0.07}, coffee_type=None, margin=None)
     assert resolve_settings(cfg, duty_pct=0.2)[0].duty_pct == 0.2  # flag wins
     assert resolve_settings(cfg)[0].duty_pct == 0.07  # config wins over default
-    assert resolve_settings(_EMPTY)[0].duty_pct == default_landed_rates("green").duty_pct
+    assert (
+        resolve_settings(_EMPTY)[0].duty_pct == default_landed_rates("green").duty_pct
+    )
 
 
 def test_precedence_margin() -> None:

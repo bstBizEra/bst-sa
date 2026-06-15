@@ -56,7 +56,13 @@ class MemoryStore:
         ).fetchone()
         if row is None:
             return None
-        return MemoryRecord(id=row[0], topic=row[1], content=row[2], source_task=row[3], created_at=row[4])
+        return MemoryRecord(
+            id=row[0],
+            topic=row[1],
+            content=row[2],
+            source_task=row[3],
+            created_at=row[4],
+        )
 
     def search(self, query: str) -> list[MemoryRecord]:
         like = f"%{query}%"
@@ -66,7 +72,9 @@ class MemoryStore:
             (like, like),
         ).fetchall()
         return [
-            MemoryRecord(id=r[0], topic=r[1], content=r[2], source_task=r[3], created_at=r[4])
+            MemoryRecord(
+                id=r[0], topic=r[1], content=r[2], source_task=r[3], created_at=r[4]
+            )
             for r in rows
         ]
 
@@ -75,6 +83,8 @@ class MemoryStore:
             "SELECT id, topic, content, source, created FROM memories ORDER BY id"
         ).fetchall()
         return [
-            MemoryRecord(id=r[0], topic=r[1], content=r[2], source_task=r[3], created_at=r[4])
+            MemoryRecord(
+                id=r[0], topic=r[1], content=r[2], source_task=r[3], created_at=r[4]
+            )
             for r in rows
         ]

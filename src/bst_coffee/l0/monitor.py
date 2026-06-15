@@ -47,7 +47,7 @@ _WATCHDOG_SECS: float = 10.0
 _LEASE_REAP_SECS: float = 5.0
 
 # Chain-head signing triggers (responsibility 7)
-_CHAIN_SIGN_EVENTS: int = 100       # sign every N halt events
+_CHAIN_SIGN_EVENTS: int = 100  # sign every N halt events
 _CHAIN_SIGN_INTERVAL: float = 3600.0  # or every 1 h, whichever first
 
 
@@ -111,9 +111,7 @@ class RuntimeMonitor:
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._run, daemon=True, name="bst-l0-rm"
-        )
+        self._thread = threading.Thread(target=self._run, daemon=True, name="bst-l0-rm")
         self._thread.start()
 
     def stop(self) -> None:
@@ -189,12 +187,14 @@ class RuntimeMonitor:
             self._shim.force_halt_soft("sink_unreachable")
             if self._sink is not None:
                 try:
-                    self._sink.record_event({
-                        "event_type": "halt_soft",
-                        "reason": "sink_unreachable",
-                        "trigger_clause": "G6.B",
-                        "ts": now,
-                    })
+                    self._sink.record_event(
+                        {
+                            "event_type": "halt_soft",
+                            "reason": "sink_unreachable",
+                            "trigger_clause": "G6.B",
+                            "ts": now,
+                        }
+                    )
                 except Exception:
                     pass
 
@@ -248,10 +248,12 @@ class RuntimeMonitor:
 
         if self._sink is not None:
             try:
-                self._sink.record_event({
-                    "event_type": "chain_head_signed",
-                    "chain_head": chain_head,
-                    "ts": now,
-                })
+                self._sink.record_event(
+                    {
+                        "event_type": "chain_head_signed",
+                        "chain_head": chain_head,
+                        "ts": now,
+                    }
+                )
             except Exception:
                 pass

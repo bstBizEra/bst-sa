@@ -60,10 +60,12 @@ def pipeline_run(
         results=results,
         errors=errors,
     )
-    emit_fn(event(
-        "pipeline.complete",
-        rows_processed=run_result.rows_processed,
-        rows_failed=run_result.rows_failed,
-        elapsed_ms=run_result.elapsed_ms,
-    ))
+    emit_fn(
+        event(
+            "pipeline.complete",
+            rows_processed=run_result.rows_processed,
+            rows_failed=run_result.rows_failed,
+            elapsed_ms=run_result.elapsed_ms,
+        )
+    )
     return run_result

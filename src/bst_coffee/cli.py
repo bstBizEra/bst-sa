@@ -61,28 +61,36 @@ def _build_parser() -> argparse.ArgumentParser:
     report.add_argument("--in", dest="in_path", required=True, help="input CSV path")
     report.add_argument("--out", dest="out_path", required=True, help="output CSV path")
     report.add_argument(
-        "--config", dest="config", default=None,
+        "--config",
+        dest="config",
+        default=None,
         help=f"TOML rates config (default: ./{_DEFAULT_CONFIG_NAME} if present)",
     )
     rate_group = report.add_mutually_exclusive_group()
     rate_group.add_argument(
-        "--rate", type=float, default=None,
+        "--rate",
+        type=float,
+        default=None,
         help="explicit USD→LAK rate — bypasses the cache and fetch entirely",
     )
     rate_group.add_argument(
-        "--live-rate", action="store_true",
+        "--live-rate",
+        action="store_true",
         help="cache-aware USD→LAK rate: serve a fresh cached rate, else fetch from BCEL "
-             "(updates the cache; on failure → last-good cache → last-known)",
+        "(updates the cache; on failure → last-good cache → last-known)",
     )
     rate_group.add_argument(
-        "--refresh-rate", action="store_true",
+        "--refresh-rate",
+        action="store_true",
         help="force a fresh BCEL fetch ignoring cache TTL (always scrape; updates the cache)",
     )
     # #222: --margin / --coffee-type default to None so the config can win when the
     # flag is unset; the resolver restores DEFAULT_MARGIN / "green" (the #220
     # behavior is unchanged when neither flag nor config sets them).
     report.add_argument(
-        "--margin", type=float, default=None,
+        "--margin",
+        type=float,
+        default=None,
         help="suggested-retail gross-margin fraction in [0,1) (default 0.30 / config)",
     )
     # Itemized landed-cost flags (#220). Flagless `report` uses the founder-confirmed
@@ -90,27 +98,39 @@ def _build_parser() -> argparse.ArgumentParser:
     # overlays config which overlays the default. Rate flags default to None so an
     # unset flag keeps the config/type default; --duty-pct overrides the type duty.
     report.add_argument(
-        "--coffee-type", choices=["green", "roasted"], default=None,
+        "--coffee-type",
+        choices=["green", "roasted"],
+        default=None,
         help="coffee type selecting the default customs duty (green 0.05 / roasted 0.20 est.; default green / config)",
     )
     report.add_argument(
-        "--freight", type=float, default=None,
+        "--freight",
+        type=float,
+        default=None,
         help="flat freight, USD per kg (default 0.30, est. / config)",
     )
     report.add_argument(
-        "--insurance-pct", type=float, default=None,
+        "--insurance-pct",
+        type=float,
+        default=None,
         help="insurance as a fraction of FOB+freight, e.g. 0.01 = 1%% (default 0.01, est. / config)",
     )
     report.add_argument(
-        "--duty-pct", type=float, default=None,
+        "--duty-pct",
+        type=float,
+        default=None,
         help="customs duty as a fraction of CIF, e.g. 0.05 = 5%%; overrides --coffee-type default",
     )
     report.add_argument(
-        "--vat-pct", type=float, default=None,
+        "--vat-pct",
+        type=float,
+        default=None,
         help="VAT as a fraction of duty-paid, e.g. 0.10 = 10%% (default 0.10 / config)",
     )
     report.add_argument(
-        "--handling", type=float, default=None,
+        "--handling",
+        type=float,
+        default=None,
         help="flat handling/clearance, USD per kg (default 0.10, est. / config)",
     )
 
@@ -125,96 +145,198 @@ def _add_quote_parser(sub: argparse._SubParsersAction) -> None:
         help="export cost build-up: farm-gate → EXW → FOB (USD), for export to Laem Chabang",
     )
     quote.add_argument(
-        "--entry", choices=["cherry", "natural", "parchment", "green"], required=True,
+        "--entry",
+        choices=["cherry", "natural", "parchment", "green"],
+        required=True,
         help="purchase basis / entry point (selects the green-bean conversion + stages)",
     )
     quote.add_argument(
-        "--type", choices=["arabica", "robusta"], required=True, help="coffee type",
+        "--type",
+        choices=["arabica", "robusta"],
+        required=True,
+        help="coffee type",
     )
     quote.add_argument(
-        "--farm-gate", dest="farm_gate", type=float, required=True,
+        "--farm-gate",
+        dest="farm_gate",
+        type=float,
+        required=True,
         help="farm-gate price per PURCHASED kg (in --currency; required user input)",
     )
     quote.add_argument(
-        "--currency", choices=["LAK", "USD"], default="LAK",
+        "--currency",
+        choices=["LAK", "USD"],
+        default="LAK",
         help="farm-gate currency (default LAK → converted to USD via the FX rate)",
     )
     quote.add_argument(
-        "--config", dest="config", default=None,
+        "--config",
+        dest="config",
+        default=None,
         help=f"TOML config (default: ./{_DEFAULT_CONFIG_NAME} if present)",
     )
     qrate = quote.add_mutually_exclusive_group()
     qrate.add_argument(
-        "--rate", type=float, default=None,
+        "--rate",
+        type=float,
+        default=None,
         help="explicit USD→LAK rate — bypasses the cache and fetch entirely",
     )
     qrate.add_argument(
-        "--live-rate", action="store_true",
+        "--live-rate",
+        action="store_true",
         help="cache-aware USD→LAK rate (fresh cache → serve; else fetch from BCEL)",
     )
     qrate.add_argument(
-        "--refresh-rate", action="store_true",
+        "--refresh-rate",
+        action="store_true",
         help="force a fresh BCEL fetch ignoring cache TTL",
     )
     # Export build-up overrides — all default None so the resolver applies
     # flag > config ([export]/[processing]) > entry×type default.
-    quote.add_argument("--conversion-ratio", dest="conversion_ratio", type=float, default=None,
-                       help="purchased kg per 1 kg green (overrides the entry×type default)")
-    quote.add_argument("--reject-pct", dest="reject_pct", type=float, default=None,
-                       help="reject fraction at grading, [0,1) (default 0.08)")
-    quote.add_argument("--wet", type=float, default=None, help="wet-processing fee, USD/kg green")
-    quote.add_argument("--hulling", type=float, default=None, help="hulling fee, USD/kg green")
-    quote.add_argument("--grading", type=float, default=None, help="grading fee, USD/kg green")
-    quote.add_argument("--packaging", type=float, default=None, help="packaging fee, USD/kg green")
-    quote.add_argument("--warehousing", type=float, default=None, help="warehousing/financing, USD/kg green")
-    quote.add_argument("--margin", type=float, default=None, help="exporter gross margin, [0,1) (default 0.20)")
-    quote.add_argument("--inland", type=float, default=None, help="inland trucking (origin→border), USD/kg green")
-    quote.add_argument("--clearance", type=float, default=None, help="Lao export clearance/broker, USD/kg green")
-    quote.add_argument("--docs", type=float, default=None, help="docs (phyto/CoO/Form D), USD/kg green")
-    quote.add_argument("--border", type=float, default=None, help="border crossing, USD/kg green")
-    quote.add_argument("--transit", type=float, default=None, help="transit trucking (border→Laem Chabang), USD/kg green")
-    quote.add_argument("--thc", type=float, default=None, help="foreign-port terminal handling, USD/kg green")
-    quote.add_argument("--export-levy-pct", dest="export_levy_pct", type=float, default=None,
-                       help="export levy as a fraction of FOB-before-levy, [0,1) (DEFAULT 0 — ⚠ confirm)")
-    qty = quote.add_mutually_exclusive_group()
-    qty.add_argument("--qty-mt", dest="qty_mt", type=float, default=None, help="quantity in metric tonnes → total")
-    qty.add_argument("--qty-kg", dest="qty_kg", type=float, default=None, help="quantity in kg green → total")
     quote.add_argument(
-        "--out", dest="out_path", default=None,
-        help="also write the full itemized cost_breakdown as a one-row CSV to PATH "
-             "(stdout EXW/FOB output is unchanged)",
+        "--conversion-ratio",
+        dest="conversion_ratio",
+        type=float,
+        default=None,
+        help="purchased kg per 1 kg green (overrides the entry×type default)",
     )
     quote.add_argument(
-        "--delivery-mode", dest="delivery_mode",
+        "--reject-pct",
+        dest="reject_pct",
+        type=float,
+        default=None,
+        help="reject fraction at grading, [0,1) (default 0.08)",
+    )
+    quote.add_argument(
+        "--wet", type=float, default=None, help="wet-processing fee, USD/kg green"
+    )
+    quote.add_argument(
+        "--hulling", type=float, default=None, help="hulling fee, USD/kg green"
+    )
+    quote.add_argument(
+        "--grading", type=float, default=None, help="grading fee, USD/kg green"
+    )
+    quote.add_argument(
+        "--packaging", type=float, default=None, help="packaging fee, USD/kg green"
+    )
+    quote.add_argument(
+        "--warehousing",
+        type=float,
+        default=None,
+        help="warehousing/financing, USD/kg green",
+    )
+    quote.add_argument(
+        "--margin",
+        type=float,
+        default=None,
+        help="exporter gross margin, [0,1) (default 0.20)",
+    )
+    quote.add_argument(
+        "--inland",
+        type=float,
+        default=None,
+        help="inland trucking (origin→border), USD/kg green",
+    )
+    quote.add_argument(
+        "--clearance",
+        type=float,
+        default=None,
+        help="Lao export clearance/broker, USD/kg green",
+    )
+    quote.add_argument(
+        "--docs", type=float, default=None, help="docs (phyto/CoO/Form D), USD/kg green"
+    )
+    quote.add_argument(
+        "--border", type=float, default=None, help="border crossing, USD/kg green"
+    )
+    quote.add_argument(
+        "--transit",
+        type=float,
+        default=None,
+        help="transit trucking (border→Laem Chabang), USD/kg green",
+    )
+    quote.add_argument(
+        "--thc",
+        type=float,
+        default=None,
+        help="foreign-port terminal handling, USD/kg green",
+    )
+    quote.add_argument(
+        "--export-levy-pct",
+        dest="export_levy_pct",
+        type=float,
+        default=None,
+        help="export levy as a fraction of FOB-before-levy, [0,1) (DEFAULT 0 — ⚠ confirm)",
+    )
+    qty = quote.add_mutually_exclusive_group()
+    qty.add_argument(
+        "--qty-mt",
+        dest="qty_mt",
+        type=float,
+        default=None,
+        help="quantity in metric tonnes → total",
+    )
+    qty.add_argument(
+        "--qty-kg",
+        dest="qty_kg",
+        type=float,
+        default=None,
+        help="quantity in kg green → total",
+    )
+    quote.add_argument(
+        "--out",
+        dest="out_path",
+        default=None,
+        help="also write the full itemized cost_breakdown as a one-row CSV to PATH "
+        "(stdout EXW/FOB output is unchanged)",
+    )
+    quote.add_argument(
+        "--delivery-mode",
+        dest="delivery_mode",
         choices=["exw", "fob_laem_chabang", "dap_bonded_binh_duong"],
         default="fob_laem_chabang",
         help="delivery term/destination (#229): exw (factory gate), fob_laem_chabang "
-             "(default, Lao→Thai port), or dap_bonded_binh_duong (delivered to LDC's "
-             "bonded warehouse in Binh Duong, VN — no port THC)",
+        "(default, Lao→Thai port), or dap_bonded_binh_duong (delivered to LDC's "
+        "bonded warehouse in Binh Duong, VN — no port THC)",
     )
     quote.add_argument(
-        "--bonded-delivery", dest="bonded_delivery", type=float, default=None,
+        "--bonded-delivery",
+        dest="bonded_delivery",
+        type=float,
+        default=None,
         help="bonded-warehouse delivery/in-gate handling, USD/kg green "
-             "(only applies in dap_bonded_binh_duong mode)",
+        "(only applies in dap_bonded_binh_duong mode)",
     )
     quote.add_argument(
-        "--ico-price", dest="ico_price", type=float, default=None,
+        "--ico-price",
+        dest="ico_price",
+        type=float,
+        default=None,
         help="ICO benchmark value in its native unit (#244): a per-run market input "
-             "that adds a COST-vs-PRICE-vs-MARGIN block (price = ICO × (1+differential))",
+        "that adds a COST-vs-PRICE-vs-MARGIN block (price = ICO × (1+differential))",
     )
     quote.add_argument(
-        "--ico-unit", dest="ico_unit", choices=["auto", "usc_lb", "usd_mt"], default="auto",
+        "--ico-unit",
+        dest="ico_unit",
+        choices=["auto", "usc_lb", "usd_mt"],
+        default="auto",
         help="ICO benchmark unit: auto infers from --type (arabica→usc_lb ICE 'C', "
-             "robusta→usd_mt London); override to quote cross-unit",
+        "robusta→usd_mt London); override to quote cross-unit",
     )
     quote.add_argument(
-        "--ico-differential", dest="ico_differential", type=float, default=None,
+        "--ico-differential",
+        dest="ico_differential",
+        type=float,
+        default=None,
         help="Lao-origin price differential vs the ICO benchmark, [(-1, ∞)] "
-             "(default -0.30 → ICO × 0.70); flag > [export].ico_differential > -0.30",
+        "(default -0.30 → ICO × 0.70); flag > [export].ico_differential > -0.30",
     )
 
 
-def _discover_config(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str | None:
+def _discover_config(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> str | None:
     """Resolve which config path to read (#222), or ``None`` for built-in defaults.
 
     Order: an explicit ``--config PATH`` (a missing one is a usage error → exit 2,
@@ -406,8 +528,10 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         # exits 1 BEFORE any stdout; printed below after the existing cost lines.
         ico = None
         if args.ico_price is not None:
-            unit = args.ico_unit if args.ico_unit != "auto" else (
-                "usc_lb" if args.type == "arabica" else "usd_mt"
+            unit = (
+                args.ico_unit
+                if args.ico_unit != "auto"
+                else ("usc_lb" if args.type == "arabica" else "usd_mt")
             )
             ico_usd = ico_to_usd_per_kg(args.ico_price, unit)  # ValueError → exit 1
             differential = params.ico_differential
@@ -415,9 +539,13 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
             cost = delivered_cost_pure(farm_gate_usd, params)  # pure cost for the mode
             margin_usd, margin_pct = margin_of(price, cost)
             ico = {
-                "unit": unit, "ico_usd": ico_usd, "differential": differential,
-                "price": price, "cost": cost,
-                "margin_usd": margin_usd, "margin_pct": margin_pct,
+                "unit": unit,
+                "ico_usd": ico_usd,
+                "differential": differential,
+                "price": price,
+                "cost": cost,
+                "margin_usd": margin_usd,
+                "margin_pct": margin_pct,
             }
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -428,7 +556,9 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
 
     print(f"{args.entry} · {args.type} · farm-gate {args.farm_gate} {args.currency}/kg")
     if args.currency == "LAK":
-        print(f"FX rate (USD→LAK): {rate} ({source}) → {farm_gate_usd:.4f} USD/kg purchased")
+        print(
+            f"FX rate (USD→LAK): {rate} ({source}) → {farm_gate_usd:.4f} USD/kg purchased"
+        )
     qty_kg = _resolve_qty_kg(args)
     # The EXW base is always printed; then the delivered line, labeled per mode (#229).
     # In ``exw`` mode the EXW base IS the delivered price → no second line. For
@@ -452,10 +582,18 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         # for the chosen delivery mode. COST is the PURE build-up (margin=0), distinct
         # from the cost-plus delivered line above.
         print(f"ICO pricing (delivery: {_MODE_LABEL[args.delivery_mode]}):")
-        print(f"  delivered COST:    {ico['cost']:.4f} USD/kg   (pure build-up, no markup)")
-        print(f"  ICO reference:     {ico['ico_usd']:.4f} USD/kg   ({args.ico_price:g} {ico['unit']})")
-        print(f"  PRICE (ICO+diff):  {ico['price']:.4f} USD/kg   (differential {ico['differential']:g})")
-        print(f"  MARGIN:            {ico['margin_usd']:.4f} USD/kg   ({ico['margin_pct'] * 100:.1f}%)")
+        print(
+            f"  delivered COST:    {ico['cost']:.4f} USD/kg   (pure build-up, no markup)"
+        )
+        print(
+            f"  ICO reference:     {ico['ico_usd']:.4f} USD/kg   ({args.ico_price:g} {ico['unit']})"
+        )
+        print(
+            f"  PRICE (ICO+diff):  {ico['price']:.4f} USD/kg   (differential {ico['differential']:g})"
+        )
+        print(
+            f"  MARGIN:            {ico['margin_usd']:.4f} USD/kg   ({ico['margin_pct'] * 100:.1f}%)"
+        )
         print(_ICO_DIFF_WARNING, file=sys.stderr)
 
     if args.out_path is not None:
@@ -474,16 +612,18 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
             row["qty"] = qty_kg
         row.update(breakdown)  # the 20 line items, float values preserved
         if ico is not None:  # #244 ICO pricing columns — only when --ico-price set
-            row.update({
-                "ico_price": args.ico_price,
-                "ico_unit": ico["unit"],
-                "ico_usd_per_kg": ico["ico_usd"],
-                "ico_differential": ico["differential"],
-                "realized_price": ico["price"],
-                "delivered_cost_pure": ico["cost"],
-                "margin_usd": ico["margin_usd"],
-                "margin_pct": ico["margin_pct"],
-            })
+            row.update(
+                {
+                    "ico_price": args.ico_price,
+                    "ico_unit": ico["unit"],
+                    "ico_usd_per_kg": ico["ico_usd"],
+                    "ico_differential": ico["differential"],
+                    "realized_price": ico["price"],
+                    "delivered_cost_pure": ico["cost"],
+                    "margin_usd": ico["margin_usd"],
+                    "margin_pct": ico["margin_pct"],
+                }
+            )
         write_price_rows([row], args.out_path)
     return 0
 

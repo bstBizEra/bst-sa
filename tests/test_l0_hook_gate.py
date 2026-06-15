@@ -72,12 +72,15 @@ def _run_hook(
     """Spawn hook_gate as a subprocess with given env; return the result."""
     import os
     import shutil
+
     uv = shutil.which("uv") or "uv"
-    payload = json.dumps({
-        "hook_event_name": "PreToolUse",
-        "tool_name": tool_name,
-        "tool_input": tool_input,
-    })
+    payload = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+        }
+    )
     full_env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", ""),
@@ -422,9 +425,74 @@ def test_no_unrelated_modifications() -> None:
         check=False,
     )
     if result.returncode != 0:
-        pytest.fail("git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout")
+        pytest.fail(
+            "git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout"
+        )
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # ci: #246 Phase 2 — ruff format reflow + format-check gate — repo-wide format churn.
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "scripts/gen-memory-index.py",
+        "scripts/mint-manifest.py",
+        "src/bst_coffee/__init__.py",
+        "src/bst_coffee/cli.py",
+        "src/bst_coffee/coffee_cost.py",
+        "src/bst_coffee/config.py",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/cost_report.py",
+        "src/bst_coffee/export_cost.py",
+        "src/bst_coffee/l0/hook_gate.py",
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/maw/mailbox.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/status.py",
+        "src/bst_coffee/maw/templates.py",
+        "src/bst_coffee/memory/store.py",
+        "src/bst_coffee/pipeline_runner.py",
+        "src/bst_coffee/release.py",
+        "tests/test_banner_extension.py",
+        "tests/test_cli.py",
+        "tests/test_coffee_cost.py",
+        "tests/test_config.py",
+        "tests/test_consolidate.py",
+        "tests/test_contributors.py",
+        "tests/test_cost_report.py",
+        "tests/test_csv_io.py",
+        "tests/test_drive_cli.py",
+        "tests/test_export_cost.py",
+        "tests/test_fx_cache.py",
+        "tests/test_gh_shim.py",
+        "tests/test_ico_pricing.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_hook_wrapper.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_log_emit.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline.py",
+        "tests/test_pipeline_runner.py",
+        "tests/test_quote_cli.py",
+        "tests/test_rate_fetchers.py",
+        "tests/test_refresh_role_tokens.py",
+        "tests/test_release.py",
+        "tests/test_report_cli.py",
+        "uv.lock",
         # ci: #246 static-analysis gate (ruff lint + mypy) — repo-wide lint/mypy churn.
         ".github/workflows/ci.yml",
         "CHANGELOG.md",
@@ -628,6 +696,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_refresh_role_tokens.py",
     }
     if not files & expected:
-        pytest.skip("not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)")
+        pytest.skip(
+            "not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)"
+        )
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"

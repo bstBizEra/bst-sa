@@ -40,17 +40,19 @@ from pathlib import Path
 from bst_coffee.l0.shim import SpentNonceLog, ToolShim, Verdict
 
 # Tools whose calls are read-only — always pass through.
-_PASSTHROUGH_TOOLS = frozenset({
-    "Read",
-    "Glob",
-    "Grep",
-    "LS",
-    "WebSearch",
-    "WebFetch",
-    "TodoRead",
-    "NotebookRead",
-    "TodoWrite",  # metadata only, no file mutation
-})
+_PASSTHROUGH_TOOLS = frozenset(
+    {
+        "Read",
+        "Glob",
+        "Grep",
+        "LS",
+        "WebSearch",
+        "WebFetch",
+        "TodoRead",
+        "NotebookRead",
+        "TodoWrite",  # metadata only, no file mutation
+    }
+)
 
 
 def _extract(tool_name: str, tool_input: dict) -> tuple[str, str]:
@@ -74,9 +76,8 @@ def _should_enforce() -> bool:
     audit-only mode even if the flag is set — prevents bricking sessions that
     haven't had manifest infrastructure provisioned yet.
     """
-    return (
-        os.environ.get("BST_L0_ENFORCE") == "1"
-        and bool(os.environ.get("BST_MANIFEST_PATH"))
+    return os.environ.get("BST_L0_ENFORCE") == "1" and bool(
+        os.environ.get("BST_MANIFEST_PATH")
     )
 
 
@@ -136,7 +137,9 @@ def main() -> int:
     nonce_log = _load_nonce_log()
 
     shim = ToolShim.from_env(nonce_log=nonce_log)
-    _save_nonce_log(nonce_log)  # nonce recorded at session init; persist before first call
+    _save_nonce_log(
+        nonce_log
+    )  # nonce recorded at session init; persist before first call
     result = shim.check_call(tool=capability, target=target)
 
     if result.verdict is Verdict.ALLOW:
@@ -147,7 +150,9 @@ def main() -> int:
         f"bst-hook: {result.verdict.name} — {capability} on {target!r} [{reason}]",
         file=sys.stderr,
     )
-    return 2 if _should_enforce() else 1  # exit 2 blocks in Claude Code; exit 1 is audit-only
+    return (
+        2 if _should_enforce() else 1
+    )  # exit 2 blocks in Claude Code; exit 1 is audit-only
 
 
 if __name__ == "__main__":

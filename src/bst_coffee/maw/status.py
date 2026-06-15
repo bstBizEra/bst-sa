@@ -227,13 +227,17 @@ def main(argv: list[str] | None = None) -> int:
         issue_args.append(args[i])
         i += 1
     if not issue_args:
-        print("usage: python -m bst_coffee.maw.status [--limit N] <issue> [<issue> ...]")
+        print(
+            "usage: python -m bst_coffee.maw.status [--limit N] <issue> [<issue> ...]"
+        )
         return 2
 
     reader = GitHubReader()
     statuses = [summarize(reader.fetch(int(a))) for a in issue_args]
 
-    memory_md = (Path(__file__).resolve().parents[3] / "memory.md").read_text(encoding="utf-8")
+    memory_md = (Path(__file__).resolve().parents[3] / "memory.md").read_text(
+        encoding="utf-8"
+    )
     advisory = render_rrr_advisory(rrr_coverage(list_closed_issues(limit), memory_md))
 
     print(render_board(statuses, rrr_advisory=advisory), end="")

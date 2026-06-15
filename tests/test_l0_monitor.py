@@ -106,7 +106,8 @@ def test_monitor_sink_unreachable_halts_soft() -> None:
     assert "sink_unreachable" in shim.soft_calls
 
     halt_events = [
-        e for e in sink.events
+        e
+        for e in sink.events
         if e.get("event_type") == "halt_soft" and e.get("reason") == "sink_unreachable"
     ]
     assert len(halt_events) >= 1

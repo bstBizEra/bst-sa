@@ -74,7 +74,15 @@ def test_golden_path(tmp_path: Path, capsys) -> None:
 def test_missing_input_exits_2(tmp_path: Path) -> None:
     """Nonexistent --in → argparse usage error, exit 2."""
     with pytest.raises(SystemExit) as exc:
-        main(["report", "--in", str(tmp_path / "nope.csv"), "--out", str(tmp_path / "o.csv")])
+        main(
+            [
+                "report",
+                "--in",
+                str(tmp_path / "nope.csv"),
+                "--out",
+                str(tmp_path / "o.csv"),
+            ]
+        )
     assert exc.value.code == 2
 
 
@@ -123,7 +131,22 @@ def test_cli_margin_flag(tmp_path: Path) -> None:
     """--margin 0.5 → output CSV has suggested_retail_lak == 2 * lak_cost, exit 0."""
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
-    assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500", "--margin", "0.5"]) == 0
+    assert (
+        main(
+            [
+                "report",
+                "--in",
+                str(src),
+                "--out",
+                str(out),
+                "--rate",
+                "21500",
+                "--margin",
+                "0.5",
+            ]
+        )
+        == 0
+    )
     with open(out, newline="") as fh:
         row = next(csv.DictReader(fh))
     assert float(row["lak_cost"]) == pytest.approx(_green_lak(21500))
@@ -168,7 +191,22 @@ def test_cli_coffee_type_roasted(tmp_path: Path) -> None:
     """--coffee-type roasted uses the roasted duty default (> green landed cost)."""
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
-    assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500", "--coffee-type", "roasted"]) == 0
+    assert (
+        main(
+            [
+                "report",
+                "--in",
+                str(src),
+                "--out",
+                str(out),
+                "--rate",
+                "21500",
+                "--coffee-type",
+                "roasted",
+            ]
+        )
+        == 0
+    )
     with open(out, newline="") as fh:
         row = next(csv.DictReader(fh))
     assert float(row["lak_cost"]) == pytest.approx(
@@ -181,11 +219,27 @@ def test_cli_all_rate_flags_match_model(tmp_path: Path) -> None:
     """All explicit rate flags → output lak_cost matches the LandedRates model exactly."""
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
-    code = main([
-        "report", "--in", str(src), "--out", str(out), "--rate", "2",
-        "--freight", "16", "--insurance-pct", "0.25", "--duty-pct", "0.5",
-        "--vat-pct", "0.25", "--handling", "0.5",
-    ])
+    code = main(
+        [
+            "report",
+            "--in",
+            str(src),
+            "--out",
+            str(out),
+            "--rate",
+            "2",
+            "--freight",
+            "16",
+            "--insurance-pct",
+            "0.25",
+            "--duty-pct",
+            "0.5",
+            "--vat-pct",
+            "0.25",
+            "--handling",
+            "0.5",
+        ]
+    )
     assert code == 0
     with open(out, newline="") as fh:
         row = next(csv.DictReader(fh))
@@ -199,14 +253,30 @@ def test_cli_duty_pct_overrides_type(tmp_path: Path) -> None:
     """--duty-pct overrides the --coffee-type duty default (other defaults intact)."""
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
-    assert main([
-        "report", "--in", str(src), "--out", str(out), "--rate", "21500",
-        "--coffee-type", "roasted", "--duty-pct", "0.05",
-    ]) == 0
+    assert (
+        main(
+            [
+                "report",
+                "--in",
+                str(src),
+                "--out",
+                str(out),
+                "--rate",
+                "21500",
+                "--coffee-type",
+                "roasted",
+                "--duty-pct",
+                "0.05",
+            ]
+        )
+        == 0
+    )
     with open(out, newline="") as fh:
         row = next(csv.DictReader(fh))
     overridden = replace(default_landed_rates("roasted"), duty_pct=0.05)
-    assert float(row["lak_cost"]) == pytest.approx(calculate_lak_cost(2.0, 21500, overridden))
+    assert float(row["lak_cost"]) == pytest.approx(
+        calculate_lak_cost(2.0, 21500, overridden)
+    )
 
 
 def test_cli_invalid_rate_exit_1(tmp_path: Path, capsys) -> None:
@@ -233,10 +303,27 @@ def test_cli_non_float_rate_exit_2(tmp_path: Path) -> None:
 
 def test_cli_config_reflected(tmp_path: Path) -> None:
     """--config <toml>: [report].coffee_type + [landed] rates reflected in output."""
-    cfg = _toml(tmp_path, '[report]\ncoffee_type = "roasted"\n[landed]\nduty_pct = 0.07\n')
+    cfg = _toml(
+        tmp_path, '[report]\ncoffee_type = "roasted"\n[landed]\nduty_pct = 0.07\n'
+    )
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
-    assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500", "--config", str(cfg)]) == 0
+    assert (
+        main(
+            [
+                "report",
+                "--in",
+                str(src),
+                "--out",
+                str(out),
+                "--rate",
+                "21500",
+                "--config",
+                str(cfg),
+            ]
+        )
+        == 0
+    )
     expected = replace(default_landed_rates("roasted"), duty_pct=0.07)
     assert float(_read_row(out)["lak_cost"]) == pytest.approx(
         calculate_lak_cost(2.0, 21500, expected)
@@ -248,10 +335,24 @@ def test_cli_flag_overrides_config(tmp_path: Path) -> None:
     cfg = _toml(tmp_path, "[landed]\nduty_pct = 0.05\n")
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
-    assert main([
-        "report", "--in", str(src), "--out", str(out), "--rate", "21500",
-        "--config", str(cfg), "--duty-pct", "0.2",
-    ]) == 0
+    assert (
+        main(
+            [
+                "report",
+                "--in",
+                str(src),
+                "--out",
+                str(out),
+                "--rate",
+                "21500",
+                "--config",
+                str(cfg),
+                "--duty-pct",
+                "0.2",
+            ]
+        )
+        == 0
+    )
     expected = replace(default_landed_rates("green"), duty_pct=0.2)
     assert float(_read_row(out)["lak_cost"]) == pytest.approx(
         calculate_lak_cost(2.0, 21500, expected)
@@ -263,7 +364,17 @@ def test_cli_config_missing_exit_2(tmp_path: Path) -> None:
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
     with pytest.raises(SystemExit) as exc:
-        main(["report", "--in", str(src), "--out", str(out), "--config", str(tmp_path / "nope.toml")])
+        main(
+            [
+                "report",
+                "--in",
+                str(src),
+                "--out",
+                str(out),
+                "--config",
+                str(tmp_path / "nope.toml"),
+            ]
+        )
     assert exc.value.code == 2
 
 
@@ -354,7 +465,9 @@ def test_cli_live_rate_serves_fresh_cache(tmp_path: Path, monkeypatch) -> None:
     assert spy.calls == 0  # fresh cache → no scrape
 
 
-def test_cli_refresh_rate_fetches_despite_fresh_cache(tmp_path: Path, monkeypatch) -> None:
+def test_cli_refresh_rate_fetches_despite_fresh_cache(
+    tmp_path: Path, monkeypatch
+) -> None:
     """--refresh-rate forces a fetch even with a fresh cache, and updates the cache."""
     _write_fresh_cache(tmp_path, 21750.0)
     spy = _FetcherSpy(21900.0)
@@ -398,7 +511,21 @@ def test_cli_live_rate_ttl_from_config(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("bst_coffee.cli.bcel_fetcher", spy)
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
-    assert main(["report", "--in", str(src), "--out", str(out), "--live-rate", "--config", str(cfg)]) == 0
+    assert (
+        main(
+            [
+                "report",
+                "--in",
+                str(src),
+                "--out",
+                str(out),
+                "--live-rate",
+                "--config",
+                str(cfg),
+            ]
+        )
+        == 0
+    )
     assert spy.calls == 1  # stale under the 60s TTL → fetched
     assert float(_read_row(out)["lak_cost"]) == pytest.approx(
         calculate_lak_cost(2.0, 21900.0, default_landed_rates("green"))

@@ -43,7 +43,13 @@ def _mock(tmp_path: Path, name: str, body: str) -> Path:
     return p
 
 
-def _run(tmp_path: Path, *, roles: str | None = None, fail_role: str | None = None, fail_broker: bool = False):
+def _run(
+    tmp_path: Path,
+    *,
+    roles: str | None = None,
+    fail_role: str | None = None,
+    fail_broker: bool = False,
+):
     keys = tmp_path / "keys"
     keys.mkdir()
     argv = tmp_path / "argv.txt"
@@ -62,7 +68,9 @@ def _run(tmp_path: Path, *, roles: str | None = None, fail_role: str | None = No
         env.pop("BST_ROLES", None)  # exercise the real default
     else:
         env["BST_ROLES"] = roles
-    result = subprocess.run(["bash", str(SCRIPT)], capture_output=True, text=True, env=env)
+    result = subprocess.run(
+        ["bash", str(SCRIPT)], capture_output=True, text=True, env=env
+    )
     argv_lines = argv.read_text().splitlines() if argv.exists() else []
     log_text = log.read_text() if log.exists() else ""
     return result, argv_lines, log_text, keys / ".gh-token"
@@ -84,7 +92,9 @@ def test_one_role_failure_others_attempted_and_nonzero(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "role:archi" in argv and "role:engin" in argv and "role:rev" in argv
     assert "broker" in argv  # broker still attempted after a role failure
-    assert "engin FAIL" in log_text and "archi OK" in log_text and "broker OK" in log_text
+    assert (
+        "engin FAIL" in log_text and "archi OK" in log_text and "broker OK" in log_text
+    )
 
 
 def test_broker_failure_nonzero_nothing_persisted(tmp_path: Path) -> None:

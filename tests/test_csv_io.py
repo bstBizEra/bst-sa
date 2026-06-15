@@ -42,7 +42,9 @@ def test_non_numeric_price(tmp_path: Path) -> None:
 
 
 def test_extras_preserved(tmp_path: Path) -> None:
-    f = _csv(tmp_path, "extras.csv", "item,price_usd,origin,stock\ncoffee,3.00,Brazil,50\n")
+    f = _csv(
+        tmp_path, "extras.csv", "item,price_usd,origin,stock\ncoffee,3.00,Brazil,50\n"
+    )
     rows = read_price_rows(f)
     assert rows[0]["origin"] == "Brazil"
     assert rows[0]["stock"] == "50"

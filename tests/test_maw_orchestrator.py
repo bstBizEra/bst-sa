@@ -103,9 +103,7 @@ EMPTY_ISSUE_RAW = {"issue": {"state": "OPEN", "comments": []}, "pr": None}
 def test_routes_plan_when_empty() -> None:
     """Empty issue -> one dispatch to pane 1 (ARCHI); text carries the banner."""
     disp = RecordingDispatcher()
-    action = run_once(
-        make_state(), dispatcher=disp, dry_run=False, issue=151, pr=None
-    )
+    action = run_once(make_state(), dispatcher=disp, dry_run=False, issue=151, pr=None)
     assert action == Action("route_plan", agent=1)
     assert len(disp.sent) == 1
     pane, text = disp.sent[0]
@@ -350,8 +348,14 @@ AWAIT_CI_RAW = {
     "issue": {
         "state": "OPEN",
         "comments": [
-            {"body": "plan <!-- agent: architect -->", "author": {"login": "bst-sa-archi"}},
-            {"body": "<!-- founder/operator approval -->", "author": {"login": "BizEraERP"}},
+            {
+                "body": "plan <!-- agent: architect -->",
+                "author": {"login": "bst-sa-archi"},
+            },
+            {
+                "body": "<!-- founder/operator approval -->",
+                "author": {"login": "BizEraERP"},
+            },
         ],
     },
     "pr": {"number": 42, "state": "OPEN", "statusCheckRollup": [{"state": "PENDING"}]},
@@ -729,7 +733,10 @@ def test_github_reader_resolves_pr_via_graphql(
         {"number": 194, "state": "OPEN", "statusCheckRollup": [], "reviews": []}
     )
     routes = [
-        (lambda a: a[:3] == ["git", "remote", "get-url"], "git@github.com:BizEraERP/bst-sa.git\n"),
+        (
+            lambda a: a[:3] == ["git", "remote", "get-url"],
+            "git@github.com:BizEraERP/bst-sa.git\n",
+        ),
         (lambda a: a[:3] == ["gh", "api", "graphql"], graphql_json),
         (lambda a: a[:3] == ["gh", "issue", "view"], issue_json),
         (lambda a: a[:3] == ["gh", "pr", "view"], pr_json),
@@ -772,7 +779,10 @@ def test_github_reader_pr_none_when_no_nodes(
         }
     )
     routes = [
-        (lambda a: a[:3] == ["git", "remote", "get-url"], "https://github.com/BizEraERP/bst-sa.git"),
+        (
+            lambda a: a[:3] == ["git", "remote", "get-url"],
+            "https://github.com/BizEraERP/bst-sa.git",
+        ),
         (lambda a: a[:3] == ["gh", "api", "graphql"], graphql_json),
         (lambda a: a[:3] == ["gh", "issue", "view"], issue_json),
     ]
@@ -798,7 +808,10 @@ def test_github_reader_pr_none_on_malformed_json(
     calls: list[list[str]] = []
     issue_json = json.dumps({"state": "OPEN", "comments": []})
     routes = [
-        (lambda a: a[:3] == ["git", "remote", "get-url"], "git@github.com:BizEraERP/bst-sa.git"),
+        (
+            lambda a: a[:3] == ["git", "remote", "get-url"],
+            "git@github.com:BizEraERP/bst-sa.git",
+        ),
         (lambda a: a[:3] == ["gh", "api", "graphql"], "not-json <<< broken"),
         (lambda a: a[:3] == ["gh", "issue", "view"], issue_json),
     ]
@@ -943,19 +956,33 @@ def _commented(body: str, *, author: str = "bst-sa-rev") -> dict:
 
 def test_verdict_commented_marker_lgtm_approved() -> None:
     """AC1: COMMENTED + marker + leading LGTM (markdown-emphasised) → approved."""
-    pr = {"reviews": [_commented(f"**LGTM** — ran the suite, all green.\n\n{_REV_MARKER}")]}
+    pr = {
+        "reviews": [
+            _commented(f"**LGTM** — ran the suite, all green.\n\n{_REV_MARKER}")
+        ]
+    }
     assert orchestrator_mod._verdict_of(pr) == "approved"
 
 
 def test_verdict_commented_marker_request_changes() -> None:
     """AC2: COMMENTED + marker + leading REQUEST-CHANGES → changes."""
-    pr = {"reviews": [_commented(f"REQUEST-CHANGES: the helper needs a docstring.\n\n{_REV_MARKER}")]}
+    pr = {
+        "reviews": [
+            _commented(
+                f"REQUEST-CHANGES: the helper needs a docstring.\n\n{_REV_MARKER}"
+            )
+        ]
+    }
     assert orchestrator_mod._verdict_of(pr) == "changes"
 
 
 def test_verdict_approved_state_unchanged() -> None:
     """AC3: an explicit APPROVED state (no body) → approved (no regression)."""
-    pr = {"reviews": [{"state": "APPROVED", "body": "", "author": {"login": "bst-sa-rev"}}]}
+    pr = {
+        "reviews": [
+            {"state": "APPROVED", "body": "", "author": {"login": "bst-sa-rev"}}
+        ]
+    }
     assert orchestrator_mod._verdict_of(pr) == "approved"
 
 
@@ -963,7 +990,11 @@ def test_verdict_changes_state_unchanged() -> None:
     """AC4: an explicit CHANGES_REQUESTED state → changes (no regression)."""
     pr = {
         "reviews": [
-            {"state": "CHANGES_REQUESTED", "body": "", "author": {"login": "bst-sa-rev"}}
+            {
+                "state": "CHANGES_REQUESTED",
+                "body": "",
+                "author": {"login": "bst-sa-rev"},
+            }
         ]
     }
     assert orchestrator_mod._verdict_of(pr) == "changes"
@@ -981,7 +1012,13 @@ def test_verdict_marker_soft_mention_none() -> None:
     The leading-token anchor means a mid-sentence "an LGTM" never matches — the
     load-bearing fail-safe default the operator emphasised.
     """
-    pr = {"reviews": [_commented(f"This isn't an LGTM yet — please address the nit.\n\n{_REV_MARKER}")]}
+    pr = {
+        "reviews": [
+            _commented(
+                f"This isn't an LGTM yet — please address the nit.\n\n{_REV_MARKER}"
+            )
+        ]
+    }
     assert orchestrator_mod._verdict_of(pr) == "none"
 
 
@@ -1042,7 +1079,9 @@ def test_build_state_commented_lgtm_reaches_await_merge() -> None:
             "number": 42,
             "state": "OPEN",
             "statusCheckRollup": [{"conclusion": "SUCCESS"}],
-            "reviews": [_commented(f"LGTM — verified ok True, suite green.\n\n{_REV_MARKER}")],
+            "reviews": [
+                _commented(f"LGTM — verified ok True, suite green.\n\n{_REV_MARKER}")
+            ],
         },
     }
     state = build_state(raw)
@@ -1077,8 +1116,14 @@ def _issue_with_comments(*comments: dict) -> dict:
 
 def test_author_of_normalizes_bot_suffix() -> None:
     """``_author_of`` strips a trailing ``[bot]`` and fails safe on a missing author."""
-    assert orchestrator_mod._author_of({"author": {"login": "bst-sa-archi"}}) == "bst-sa-archi"
-    assert orchestrator_mod._author_of({"author": {"login": "bst-sa-archi[bot]"}}) == "bst-sa-archi"
+    assert (
+        orchestrator_mod._author_of({"author": {"login": "bst-sa-archi"}})
+        == "bst-sa-archi"
+    )
+    assert (
+        orchestrator_mod._author_of({"author": {"login": "bst-sa-archi[bot]"}})
+        == "bst-sa-archi"
+    )
     assert orchestrator_mod._author_of({}) == ""
     assert orchestrator_mod._author_of({"author": None}) == ""
     assert orchestrator_mod._author_of({"author": {}}) == ""
@@ -1094,7 +1139,9 @@ def test_archi_plan_counts_from_archi_bot_both_forms() -> None:
 def test_archi_plan_ignored_from_wrong_or_missing_author() -> None:
     """A forged plan marker from the wrong/unknown/missing author does NOT count (fail-safe)."""
     for login in ("bst-sa-engin", "bst-sa-engin[bot]", "randomuser"):
-        raw = _issue_with_comments(_comment(f"forged plan\n{_ARCHI_MARKER}", author=login))
+        raw = _issue_with_comments(
+            _comment(f"forged plan\n{_ARCHI_MARKER}", author=login)
+        )
         assert build_state(raw).archi_plan_posted is False, login
     # Missing author key entirely → also fails safe.
     raw = _issue_with_comments(_comment(f"forged plan\n{_ARCHI_MARKER}", author=None))
@@ -1109,18 +1156,30 @@ def test_human_approved_counts_from_operator() -> None:
 
 def test_human_approved_ignored_from_bot() -> None:
     """A bot posting the +1 marker does NOT count — the #158 forged-+1 surface, closed."""
-    for login in ("bst-sa-archi", "bst-sa-archi[bot]", "bst-sa-engin", "randomuser", None):
-        raw = _issue_with_comments(_comment(f"forged +1\n{_APPROVAL_MARKER}", author=login))
+    for login in (
+        "bst-sa-archi",
+        "bst-sa-archi[bot]",
+        "bst-sa-engin",
+        "randomuser",
+        None,
+    ):
+        raw = _issue_with_comments(
+            _comment(f"forged +1\n{_APPROVAL_MARKER}", author=login)
+        )
         assert build_state(raw).human_approved is False, login
 
 
 def test_rev_verdict_counts_from_rev_bot_both_forms() -> None:
     """An APPROVED/CHANGES_REQUESTED review counts from the REV bot in both login forms."""
     for login in ("bst-sa-rev", "bst-sa-rev[bot]"):
-        approved = {"reviews": [{"state": "APPROVED", "body": "", "author": {"login": login}}]}
+        approved = {
+            "reviews": [{"state": "APPROVED", "body": "", "author": {"login": login}}]
+        }
         assert orchestrator_mod._verdict_of(approved) == "approved", login
         changes = {
-            "reviews": [{"state": "CHANGES_REQUESTED", "body": "", "author": {"login": login}}]
+            "reviews": [
+                {"state": "CHANGES_REQUESTED", "body": "", "author": {"login": login}}
+            ]
         }
         assert orchestrator_mod._verdict_of(changes) == "changes", login
 
@@ -1128,10 +1187,15 @@ def test_rev_verdict_counts_from_rev_bot_both_forms() -> None:
 def test_rev_verdict_ignored_from_non_rev_author() -> None:
     """A non-REV APPROVED review (e.g. an ENGIN self-approval) is ignored → ``none``."""
     for login in ("bst-sa-engin", "bst-sa-engin[bot]", "randomuser"):
-        pr = {"reviews": [{"state": "APPROVED", "body": "", "author": {"login": login}}]}
+        pr = {
+            "reviews": [{"state": "APPROVED", "body": "", "author": {"login": login}}]
+        }
         assert orchestrator_mod._verdict_of(pr) == "none", login
     # A review with no author at all also fails safe.
-    assert orchestrator_mod._verdict_of({"reviews": [{"state": "APPROVED", "body": ""}]}) == "none"
+    assert (
+        orchestrator_mod._verdict_of({"reviews": [{"state": "APPROVED", "body": ""}]})
+        == "none"
+    )
 
 
 def test_build_state_rev_verdict_gated_end_to_end() -> None:
@@ -1142,7 +1206,9 @@ def test_build_state_rev_verdict_gated_end_to_end() -> None:
             "number": 7,
             "state": "OPEN",
             "statusCheckRollup": [{"conclusion": "SUCCESS"}],
-            "reviews": [{"state": "APPROVED", "body": "", "author": {"login": "bst-sa-engin"}}],
+            "reviews": [
+                {"state": "APPROVED", "body": "", "author": {"login": "bst-sa-engin"}}
+            ],
         },
     }
     assert build_state(raw).rev_verdict == "none"
@@ -1192,6 +1258,69 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # ci: #246 Phase 2 — ruff format reflow + format-check gate — repo-wide format churn.
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "scripts/gen-memory-index.py",
+        "scripts/mint-manifest.py",
+        "src/bst_coffee/__init__.py",
+        "src/bst_coffee/cli.py",
+        "src/bst_coffee/coffee_cost.py",
+        "src/bst_coffee/config.py",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/cost_report.py",
+        "src/bst_coffee/export_cost.py",
+        "src/bst_coffee/l0/hook_gate.py",
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/maw/mailbox.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/status.py",
+        "src/bst_coffee/maw/templates.py",
+        "src/bst_coffee/memory/store.py",
+        "src/bst_coffee/pipeline_runner.py",
+        "src/bst_coffee/release.py",
+        "tests/test_banner_extension.py",
+        "tests/test_cli.py",
+        "tests/test_coffee_cost.py",
+        "tests/test_config.py",
+        "tests/test_consolidate.py",
+        "tests/test_contributors.py",
+        "tests/test_cost_report.py",
+        "tests/test_csv_io.py",
+        "tests/test_drive_cli.py",
+        "tests/test_export_cost.py",
+        "tests/test_fx_cache.py",
+        "tests/test_gh_shim.py",
+        "tests/test_ico_pricing.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_hook_wrapper.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_log_emit.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline.py",
+        "tests/test_pipeline_runner.py",
+        "tests/test_quote_cli.py",
+        "tests/test_rate_fetchers.py",
+        "tests/test_refresh_role_tokens.py",
+        "tests/test_release.py",
+        "tests/test_report_cli.py",
+        "uv.lock",
         # ci: #246 static-analysis gate (ruff lint + mypy) — repo-wide lint/mypy churn.
         ".github/workflows/ci.yml",
         "CHANGELOG.md",

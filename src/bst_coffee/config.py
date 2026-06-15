@@ -82,7 +82,9 @@ class ConfigValues:
     margin: float | None
     fx_ttl_seconds: float | None = None
     processing: dict[str, float] = field(default_factory=dict)  # #228 [processing]
-    export: dict[str, float] = field(default_factory=dict)  # #228 [export] (numeric keys)
+    export: dict[str, float] = field(
+        default_factory=dict
+    )  # #228 [export] (numeric keys)
     export_delivery_mode: str | None = None  # #229 [export].delivery_mode (a string)
 
 
@@ -161,7 +163,9 @@ def parse_config(raw: dict) -> ConfigValues:
             f"[export].delivery_mode must be one of {sorted(DELIVERY_MODES)}, "
             f"got {export_delivery_mode!r}"
         )
-    processing = {k: _as_float(v, f"[processing].{k}") for k, v in processing_raw.items()}
+    processing = {
+        k: _as_float(v, f"[processing].{k}") for k, v in processing_raw.items()
+    }
     export = {
         k: _as_float(v, f"[export].{k}")
         for k, v in export_raw.items()
@@ -213,7 +217,9 @@ def resolve_settings(
         "vat_pct": vat_pct,
         "handling_usd": handling,
     }
-    overlay.update({k: v for k, v in cli_landed.items() if v is not None})  # ...flags win
+    overlay.update(
+        {k: v for k, v in cli_landed.items() if v is not None}
+    )  # ...flags win
     rates = replace(base, **overlay)  # __post_init__ validates the resolved rates
 
     resolved_margin = (
@@ -260,16 +266,16 @@ def resolve_export_params(
     ``__post_init__`` (delegated validation). CLI values are explicit params (not an
     argparse ``Namespace``) so this core is testable.
     """
-    resolved_mode = (
-        delivery_mode or cfg.export_delivery_mode or "fob_laem_chabang"
-    )
+    resolved_mode = delivery_mode or cfg.export_delivery_mode or "fob_laem_chabang"
     base = default_export_params(entry_point, coffee_type, resolved_mode)
     # ``Any`` values: the keys map to ExportParams fields of mixed types (mostly float,
     # but the resolved overlay never includes the str ``delivery_mode``); typing as Any
     # lets the dataclasses.replace plugin accept the **unpack without a per-field clash.
     overlay: dict[str, Any] = {}
 
-    def pick(param: str, source: dict[str, float], key: str, cli_value: float | None) -> None:
+    def pick(
+        param: str, source: dict[str, float], key: str, cli_value: float | None
+    ) -> None:
         if cli_value is not None:
             overlay[param] = cli_value
         elif key in source:

@@ -32,7 +32,12 @@ from typing import Any
 # Event types that route to the halt stream rather than the general audit
 # stream. The shim's ``_log_call`` emits these for HALT_SOFT / HALT_HARD
 # verdicts.
-_HALT_EVENT_TYPES: set[str] = {"halt_soft", "halt_hard", "halt_event", "chain_head_signed"}
+_HALT_EVENT_TYPES: set[str] = {
+    "halt_soft",
+    "halt_hard",
+    "halt_event",
+    "chain_head_signed",
+}
 
 
 class SinkUnavailableError(Exception):
@@ -121,7 +126,12 @@ class SinkClient:
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 return resp.status == 200
-        except (urllib.error.HTTPError, urllib.error.URLError, ConnectionError, TimeoutError):
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            ConnectionError,
+            TimeoutError,
+        ):
             return False
 
     def _post(self, route: str, event: dict[str, Any]) -> bool:

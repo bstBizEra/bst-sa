@@ -99,10 +99,10 @@ class ExportParams:
     Validated once in ``__post_init__`` (delegated, like ``LandedRates``).
     """
 
-    entry_point: str            # cherry | natural | parchment | green
-    coffee_type: str            # arabica | robusta
-    conversion_ratio: float     # purchased kg per 1 kg green (> 0)
-    reject_pct: float           # [0, 1)
+    entry_point: str  # cherry | natural | parchment | green
+    coffee_type: str  # arabica | robusta
+    conversion_ratio: float  # purchased kg per 1 kg green (> 0)
+    reject_pct: float  # [0, 1)
     wet_usd: float = 0.0
     hulling_usd: float = 0.0
     grading_usd: float = 0.0

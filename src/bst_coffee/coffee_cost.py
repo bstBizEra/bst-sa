@@ -24,10 +24,10 @@ LANDED_MULTIPLIER: float = 1.15
 
 # Founder-confirmed Lao landed-cost defaults — documented ESTIMATES, fully
 # overridable (CLI flags / a custom LandedRates). Type-independent components:
-DEFAULT_VAT_PCT: float = 0.10        # Laos VAT, fraction of duty-paid
-DEFAULT_FREIGHT_USD: float = 0.30    # land freight, USD/kg
+DEFAULT_VAT_PCT: float = 0.10  # Laos VAT, fraction of duty-paid
+DEFAULT_FREIGHT_USD: float = 0.30  # land freight, USD/kg
 DEFAULT_INSURANCE_PCT: float = 0.01  # fraction of FOB+freight
-DEFAULT_HANDLING_USD: float = 0.10   # flat handling/clearance, USD/kg
+DEFAULT_HANDLING_USD: float = 0.10  # flat handling/clearance, USD/kg
 # Customs duty default per coffee type — roasted carries a higher tariff than
 # green and is a labeled ESTIMATE (confirm later); both overridable via --duty-pct.
 DEFAULT_DUTY_BY_TYPE: dict[str, float] = {"green": 0.05, "roasted": 0.20}
@@ -49,13 +49,13 @@ class LandedRates:
     ``ValueError`` otherwise.
     """
 
-    freight_usd: float = 0.0       # flat freight, USD/kg
-    freight_pct: float = 0.0       # fraction of FOB
-    insurance_pct: float = 0.0     # fraction of (FOB + freight)
-    duty_pct: float = 0.0          # fraction of CIF
-    vat_pct: float = 0.0           # fraction of duty-paid
-    handling_usd: float = 0.0      # flat handling/clearance, USD/kg
-    handling_pct: float = 0.0      # fraction of (duty-paid + VAT)
+    freight_usd: float = 0.0  # flat freight, USD/kg
+    freight_pct: float = 0.0  # fraction of FOB
+    insurance_pct: float = 0.0  # fraction of (FOB + freight)
+    duty_pct: float = 0.0  # fraction of CIF
+    vat_pct: float = 0.0  # fraction of duty-paid
+    handling_usd: float = 0.0  # flat handling/clearance, USD/kg
+    handling_pct: float = 0.0  # fraction of (duty-paid + VAT)
 
     def __post_init__(self) -> None:
         for f in fields(self):
@@ -141,7 +141,11 @@ def calculate_lak_cost(
     """
     if price_usd < 0:
         raise ValueError("price_usd must be non-negative")
-    rate = exchange_rate if exchange_rate is not None else _exchange_rate.get_usd_lak_rate()
+    rate = (
+        exchange_rate
+        if exchange_rate is not None
+        else _exchange_rate.get_usd_lak_rate()
+    )
     if rates is None:
         return price_usd * rate * LANDED_MULTIPLIER
     return landed_cost_usd(price_usd, rates) * rate

@@ -88,17 +88,18 @@ def consolidate_memory(
     for entry in per_task_entries:
         match = PROMOTION_RE.search("\n".join(entry))
         if match:
-            promotions.append({
-                "rule": match.group("rule").strip(),
-                "provenance": (
-                    f"Source: {match.group('apps').strip()} "
-                    f"({match.group('n')} applications)"
-                ),
-            })
+            promotions.append(
+                {
+                    "rule": match.group("rule").strip(),
+                    "provenance": (
+                        f"Source: {match.group('apps').strip()} "
+                        f"({match.group('n')} applications)"
+                    ),
+                }
+            )
             heading = entry[0].lstrip("#").strip()
             changelog.append(
-                f"Promoted to AGENTS.md (from {heading}): "
-                f"{match.group('rule').strip()}"
+                f"Promoted to AGENTS.md (from {heading}): {match.group('rule').strip()}"
             )
         else:
             kept.append(entry)
@@ -110,9 +111,7 @@ def consolidate_memory(
             heading = entry[0].lstrip("#").strip()
             changelog.append(f"Pruned: {heading}")
 
-    new_memory_text = _reassemble(
-        lines, locked_start, locked_end, per_task_start, kept
-    )
+    new_memory_text = _reassemble(lines, locked_start, locked_end, per_task_start, kept)
     new_agents_text = _append_promotions(agents_text, promotions)
     return ConsolidationResult(
         new_memory_text=new_memory_text,
@@ -129,11 +128,7 @@ def _section_offsets(lines: list[str]) -> tuple[int | None, int | None, int | No
     for i, line in enumerate(lines):
         if line.startswith(LOCKED_HEADER):
             locked_start = i
-        elif (
-            locked_start is not None
-            and locked_end is None
-            and line.startswith("## ")
-        ):
+        elif locked_start is not None and locked_end is None and line.startswith("## "):
             locked_end = i
         if line.startswith(PER_TASK_HEADER):
             per_task_start = i
@@ -249,13 +244,17 @@ def run_consolidation_pass(
     a no-op) and AC #3 (never pushes main directly).
     """
     if runner is None:
+
         def runner(cmd):
             return subprocess.run(cmd, check=True, capture_output=True)
 
     state = _read_state(state_path)
 
     if state.get("pending_pr", False):
-        return {"status": "no-op", "reason": "open_consolidation_pr_suppresses_retrigger"}
+        return {
+            "status": "no-op",
+            "reason": "open_consolidation_pr_suppresses_retrigger",
+        }
 
     merges_since_last = current_total_merges - state.get(
         "merges_at_last_consolidation", 0
@@ -276,22 +275,26 @@ def run_consolidation_pass(
 
     runner(["git", "switch", "--create", branch_name])
     runner(["git", "add", str(memory_path), str(agents_path)])
-    runner([
-        "git",
-        "commit",
-        "-m",
-        "chore(consolidate): compact memory.md + promote rules",
-    ])
+    runner(
+        [
+            "git",
+            "commit",
+            "-m",
+            "chore(consolidate): compact memory.md + promote rules",
+        ]
+    )
     runner(["git", "push", "-u", "origin", branch_name])
-    runner([
-        "gh",
-        "pr",
-        "create",
-        "--title",
-        "chore(consolidate): periodic memory compaction",
-        "--body",
-        _build_pr_body(result),
-    ])
+    runner(
+        [
+            "gh",
+            "pr",
+            "create",
+            "--title",
+            "chore(consolidate): periodic memory compaction",
+            "--body",
+            _build_pr_body(result),
+        ]
+    )
 
     # Per Reviewer plan must-fix #1: set pending_pr at PR open; counter only
     # advances on merge (via mark_consolidation_merged). Rejected PRs use
@@ -309,7 +312,14 @@ def run_consolidation_pass(
 
 
 def _build_pr_body(result: ConsolidationResult) -> str:
-    lines = ["## Summary", "", "Periodic consolidation pass per #31.", "", "## Changelog", ""]
+    lines = [
+        "## Summary",
+        "",
+        "Periodic consolidation pass per #31.",
+        "",
+        "## Changelog",
+        "",
+    ]
     for entry in result.changelog:
         lines.append(f"- {entry}")
     if result.promotions:

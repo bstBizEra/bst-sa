@@ -85,8 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     print(
-        "usage: python -m bst_coffee.release "
-        "(--check-tag <tag> | --notes <version>)",
+        "usage: python -m bst_coffee.release (--check-tag <tag> | --notes <version>)",
         file=sys.stderr,
     )
     return 2

@@ -75,7 +75,9 @@ def test_hook_fails_closed_without_interpreter(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("stub_exit", [0, 2])
-def test_hook_delegates_when_interpreter_present(tmp_path: Path, stub_exit: int) -> None:
+def test_hook_delegates_when_interpreter_present(
+    tmp_path: Path, stub_exit: int
+) -> None:
     """python3 resolvable + stub hook_gate → the stub's exit code propagates.
 
     Proves the happy path is unchanged: when an interpreter resolves, the
@@ -178,7 +180,9 @@ def test_hook_fails_closed_when_uv_python_broken(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("stub_exit", [0, 2])
-def test_hook_falls_through_when_uv_python_broken(tmp_path: Path, stub_exit: int) -> None:
+def test_hook_falls_through_when_uv_python_broken(
+    tmp_path: Path, stub_exit: int
+) -> None:
     """Broken uv + working python3 + stub hook_gate → falls through, propagates exit.
 
     The probe fails on the broken uv, so the wrapper falls through to ``python3``

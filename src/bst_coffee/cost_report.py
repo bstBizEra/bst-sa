@@ -42,7 +42,9 @@ def build_cost_report(
             raise ValueError(
                 f"row index {index}: 'price_usd' is not numeric ({row['price_usd']!r})"
             ) from exc
-        lak_cost = calculate_lak_cost(price_usd, exchange_rate=exchange_rate, rates=rates)
+        lak_cost = calculate_lak_cost(
+            price_usd, exchange_rate=exchange_rate, rates=rates
+        )
         retail = suggest_retail_price(lak_cost, margin)
         out.append({**row, "lak_cost": lak_cost, "suggested_retail_lak": retail})
     return out

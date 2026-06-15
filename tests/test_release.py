@@ -43,7 +43,7 @@ _CHANGELOG = """\
         ("v0.25.0", "0.25.0", True),
         ("0.25.0", "0.25.0", True),
         ("v0.25.1", "0.25.0", False),
-        ("v0.2.0", "0.20.0", False),    # no loose/substring match
+        ("v0.2.0", "0.20.0", False),  # no loose/substring match
         ("vv0.25.0", "0.25.0", False),  # only ONE leading 'v' is stripped
     ],
 )
@@ -97,7 +97,9 @@ def test_main_check_tag_mismatch(monkeypatch: pytest.MonkeyPatch, capsys) -> Non
     assert "does not match" in capsys.readouterr().err
 
 
-def test_main_notes_prints_section(tmp_path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+def test_main_notes_prints_section(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
     """--notes prints the version's CHANGELOG section from the cwd's CHANGELOG.md."""
     (tmp_path / "CHANGELOG.md").write_text(_CHANGELOG)
     monkeypatch.chdir(tmp_path)
@@ -108,7 +110,9 @@ def test_main_notes_prints_section(tmp_path, monkeypatch: pytest.MonkeyPatch, ca
     assert "Newest thing" not in out
 
 
-def test_main_notes_absent_exits_1(tmp_path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+def test_main_notes_absent_exits_1(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
     """--notes for an absent version → exit 1 with a clear Error:."""
     (tmp_path / "CHANGELOG.md").write_text(_CHANGELOG)
     monkeypatch.chdir(tmp_path)

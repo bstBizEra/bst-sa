@@ -37,7 +37,7 @@ def _preflight() -> ExportParams:
         coffee_type="arabica",
         conversion_ratio=1.25,
         reject_pct=0.25,
-        wet_usd=99.0,          # parchment EXCLUDES wet → must NOT contribute
+        wet_usd=99.0,  # parchment EXCLUDES wet → must NOT contribute
         hulling_usd=0.25,
         grading_usd=0.25,
         packaging_usd=0.50,
@@ -56,14 +56,14 @@ def _preflight() -> ExportParams:
 def test_full_stack_exact() -> None:
     bd = cost_breakdown(2.00, _preflight())
     assert bd["raw"] == 2.50
-    assert bd["wet"] == 0.0                # parchment → wet not applied (despite 99.0)
+    assert bd["wet"] == 0.0  # parchment → wet not applied (despite 99.0)
     assert bd["processing_total"] == 0.50
     assert bd["pre_reject"] == 3.00
-    assert bd["reject_adjusted"] == 4.00   # ÷(1−0.25)
+    assert bd["reject_adjusted"] == 4.00  # ÷(1−0.25)
     assert bd["exw_cost_base"] == 5.00
-    assert bd["exw"] == 10.00              # ÷(1−0.50)
+    assert bd["exw"] == 10.00  # ÷(1−0.50)
     assert bd["fob_before_levy"] == 12.00
-    assert bd["export_levy"] == 3.00       # 0.25 × 12
+    assert bd["export_levy"] == 3.00  # 0.25 × 12
     assert bd["fob"] == 15.00
 
 
@@ -85,7 +85,9 @@ def test_exw_fob_wrappers_match() -> None:
     ],
 )
 def test_conversion_per_entry_type(entry: str, ctype: str, ratio: float) -> None:
-    p = ExportParams(entry_point=entry, coffee_type=ctype, conversion_ratio=ratio, reject_pct=0.0)
+    p = ExportParams(
+        entry_point=entry, coffee_type=ctype, conversion_ratio=ratio, reject_pct=0.0
+    )
     assert cost_breakdown(2.0, p)["raw"] == 2.0 * ratio
     assert DEFAULT_CONVERSION[(entry, ctype)] == ratio
 
@@ -95,25 +97,47 @@ def test_stage_applicability() -> None:
     fees = dict(wet_usd=1.0, hulling_usd=1.0, grading_usd=1.0, reject_pct=0.0)
 
     def mk(e):
-        return ExportParams(entry_point=e, coffee_type="arabica", conversion_ratio=1.0, **fees)
-    assert cost_breakdown(0.0, mk("cherry"))["processing_total"] == 3.0   # wet+hull+grade
+        return ExportParams(
+            entry_point=e, coffee_type="arabica", conversion_ratio=1.0, **fees
+        )
+
+    assert (
+        cost_breakdown(0.0, mk("cherry"))["processing_total"] == 3.0
+    )  # wet+hull+grade
     assert cost_breakdown(0.0, mk("natural"))["processing_total"] == 2.0  # hull+grade
     assert cost_breakdown(0.0, mk("parchment"))["processing_total"] == 2.0
-    assert cost_breakdown(0.0, mk("green"))["processing_total"] == 1.0    # grade only
+    assert cost_breakdown(0.0, mk("green"))["processing_total"] == 1.0  # grade only
     assert cost_breakdown(0.0, mk("cherry"))["wet"] == 1.0
     assert cost_breakdown(0.0, mk("green"))["wet"] == 0.0
 
 
 def test_reject_divide() -> None:
-    base = dict(entry_point="green", coffee_type="arabica", conversion_ratio=1.0, grading_usd=0.0, margin=0.0)
-    assert cost_breakdown(1.0, ExportParams(reject_pct=0.5, **base))["reject_adjusted"] == 2.0  # 1/(1−0.5)
-    assert cost_breakdown(1.0, ExportParams(reject_pct=0.0, **base))["reject_adjusted"] == 1.0  # unchanged
+    base = dict(
+        entry_point="green",
+        coffee_type="arabica",
+        conversion_ratio=1.0,
+        grading_usd=0.0,
+        margin=0.0,
+    )
+    assert (
+        cost_breakdown(1.0, ExportParams(reject_pct=0.5, **base))["reject_adjusted"]
+        == 2.0
+    )  # 1/(1−0.5)
+    assert (
+        cost_breakdown(1.0, ExportParams(reject_pct=0.0, **base))["reject_adjusted"]
+        == 1.0
+    )  # unchanged
 
 
 def test_levy_zero_means_fob_equals_before() -> None:
     p0 = ExportParams(
-        entry_point="green", coffee_type="arabica", conversion_ratio=1.0,
-        reject_pct=0.0, margin=0.0, grading_usd=0.0, export_levy_pct=0.0,
+        entry_point="green",
+        coffee_type="arabica",
+        conversion_ratio=1.0,
+        reject_pct=0.0,
+        margin=0.0,
+        grading_usd=0.0,
+        export_levy_pct=0.0,
     )
     bd0 = cost_breakdown(1.0, p0)
     assert bd0["export_levy"] == 0.0
@@ -123,15 +147,63 @@ def test_levy_zero_means_fob_equals_before() -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        dict(entry_point="cherryX", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0),
-        dict(entry_point="cherry", coffee_type="liberica", conversion_ratio=1.0, reject_pct=0.0),
-        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=0.0, reject_pct=0.0),
-        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=-1.0, reject_pct=0.0),
-        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=1.0),
-        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=-0.1),
-        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0, margin=1.0),
-        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0, export_levy_pct=1.5),
-        dict(entry_point="cherry", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0, hulling_usd=-1.0),
+        dict(
+            entry_point="cherryX",
+            coffee_type="arabica",
+            conversion_ratio=1.0,
+            reject_pct=0.0,
+        ),
+        dict(
+            entry_point="cherry",
+            coffee_type="liberica",
+            conversion_ratio=1.0,
+            reject_pct=0.0,
+        ),
+        dict(
+            entry_point="cherry",
+            coffee_type="arabica",
+            conversion_ratio=0.0,
+            reject_pct=0.0,
+        ),
+        dict(
+            entry_point="cherry",
+            coffee_type="arabica",
+            conversion_ratio=-1.0,
+            reject_pct=0.0,
+        ),
+        dict(
+            entry_point="cherry",
+            coffee_type="arabica",
+            conversion_ratio=1.0,
+            reject_pct=1.0,
+        ),
+        dict(
+            entry_point="cherry",
+            coffee_type="arabica",
+            conversion_ratio=1.0,
+            reject_pct=-0.1,
+        ),
+        dict(
+            entry_point="cherry",
+            coffee_type="arabica",
+            conversion_ratio=1.0,
+            reject_pct=0.0,
+            margin=1.0,
+        ),
+        dict(
+            entry_point="cherry",
+            coffee_type="arabica",
+            conversion_ratio=1.0,
+            reject_pct=0.0,
+            export_levy_pct=1.5,
+        ),
+        dict(
+            entry_point="cherry",
+            coffee_type="arabica",
+            conversion_ratio=1.0,
+            reject_pct=0.0,
+            hulling_usd=-1.0,
+        ),
     ],
 )
 def test_validation_errors(kwargs: dict) -> None:
@@ -147,13 +219,13 @@ def test_negative_farm_gate_raises() -> None:
 def test_default_export_params_factory() -> None:
     p = default_export_params("cherry", "robusta")
     assert p.conversion_ratio == 5.0
-    assert p.export_levy_pct == 0.0   # ⚠ default 0 (confirm with Lao Customs)
+    assert p.export_levy_pct == 0.0  # ⚠ default 0 (confirm with Lao Customs)
     assert p.margin == 0.20
 
 
 def test_presentation_per_mt_and_container() -> None:
     bd = cost_breakdown(2.0, _preflight())
-    assert bd["fob"] * 1000 == 15000.0               # USD/MT
+    assert bd["fob"] * 1000 == 15000.0  # USD/MT
     assert bd["fob"] * CONTAINER_KG == 15.0 * 19200  # per-container
     assert CONTAINER_KG == 19200.0
 
@@ -171,11 +243,24 @@ def _mode_preflight(delivery_mode: str, **over) -> ExportParams:
     """The §6 exact stack: exw == 10.00, add-ons inland .50/clear .25/docs .25/
     border .25/transit .50/thc .25/bonded .50, levy 0 — overridable per case."""
     base = dict(
-        entry_point="parchment", coffee_type="arabica", conversion_ratio=1.25,
-        reject_pct=0.25, hulling_usd=0.25, grading_usd=0.25, packaging_usd=0.50,
-        warehousing_usd=0.50, margin=0.50, inland_usd=0.50, clearance_usd=0.25,
-        docs_usd=0.25, border_usd=0.25, transit_usd=0.50, thc_usd=0.25,
-        bonded_delivery_usd=0.50, export_levy_pct=0.0, delivery_mode=delivery_mode,
+        entry_point="parchment",
+        coffee_type="arabica",
+        conversion_ratio=1.25,
+        reject_pct=0.25,
+        hulling_usd=0.25,
+        grading_usd=0.25,
+        packaging_usd=0.50,
+        warehousing_usd=0.50,
+        margin=0.50,
+        inland_usd=0.50,
+        clearance_usd=0.25,
+        docs_usd=0.25,
+        border_usd=0.25,
+        transit_usd=0.50,
+        thc_usd=0.25,
+        bonded_delivery_usd=0.50,
+        export_levy_pct=0.0,
+        delivery_mode=delivery_mode,
     )
     base.update(over)
     return ExportParams(**base)
@@ -184,7 +269,14 @@ def _mode_preflight(delivery_mode: str, **over) -> ExportParams:
 def test_addons_for_each_mode() -> None:
     """The applicability map: exw none; fob has thc not bonded; dap has bonded not thc."""
     assert _addons_for("exw") == ()
-    assert _addons_for("fob_laem_chabang") == ("inland", "clearance", "docs", "border", "transit", "thc")
+    assert _addons_for("fob_laem_chabang") == (
+        "inland",
+        "clearance",
+        "docs",
+        "border",
+        "transit",
+        "thc",
+    )
     fob, dap = _addons_for("fob_laem_chabang"), _addons_for("dap_bonded_binh_duong")
     assert "thc" in fob and "bonded_delivery" not in fob
     assert "bonded_delivery" in dap and "thc" not in dap
@@ -195,17 +287,19 @@ def test_fob_mode_delivered_back_compat() -> None:
     bd = cost_breakdown(2.00, _mode_preflight("fob_laem_chabang"))
     assert bd["exw"] == 10.00
     assert bd["delivered"] == 12.00
-    assert bd["delivered"] == bd["fob"]                  # alias holds
-    assert bd["bonded_delivery"] == 0.0                  # not applied in FOB mode
+    assert bd["delivered"] == bd["fob"]  # alias holds
+    assert bd["bonded_delivery"] == 0.0  # not applied in FOB mode
 
 
 def test_dap_bonded_delivered_excludes_thc() -> None:
     """dap_bonded_binh_duong (transit .75) → 12.50; thc EXCLUDED even when thc_usd set."""
-    bd = cost_breakdown(2.00, _mode_preflight("dap_bonded_binh_duong", transit_usd=0.75))
+    bd = cost_breakdown(
+        2.00, _mode_preflight("dap_bonded_binh_duong", transit_usd=0.75)
+    )
     assert bd["exw"] == 10.00
-    assert bd["delivered"] == 12.50                      # 10 + .5+.25+.25+.25+.75+.50
-    assert bd["thc"] == 0.0                              # excluded despite thc_usd=0.25
-    assert bd["bonded_delivery"] == 0.50                 # applied
+    assert bd["delivered"] == 12.50  # 10 + .5+.25+.25+.25+.75+.50
+    assert bd["thc"] == 0.0  # excluded despite thc_usd=0.25
+    assert bd["bonded_delivery"] == 0.50  # applied
     assert bd["delivery_mode"] == "dap_bonded_binh_duong"
 
 
@@ -233,7 +327,9 @@ def test_default_mode_breakdown_byte_identical() -> None:
 
 def test_delivery_mode_validation() -> None:
     """A bad delivery_mode and a negative bonded_delivery_usd both raise ValueError."""
-    common = dict(entry_point="green", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0)
+    common = dict(
+        entry_point="green", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0
+    )
     with pytest.raises(ValueError):
         ExportParams(delivery_mode="dap_bonded_da_nang", **common)
     with pytest.raises(ValueError):

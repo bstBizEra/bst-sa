@@ -74,9 +74,7 @@ def test_ci_pending_awaits() -> None:
 def test_ci_red_routes_fix() -> None:
     """An open PR with red CI routes ENGIN (agent 2) to fix it."""
     action = next_action(
-        make_state(
-            archi_plan_posted=True, human_approved=True, pr_open=True, ci="red"
-        )
+        make_state(archi_plan_posted=True, human_approved=True, pr_open=True, ci="red")
     )
     assert action.kind == "route_fix"
     assert action.agent == 2
@@ -221,7 +219,9 @@ def test_unknown_state_fails_safe_to_await() -> None:
 def test_action_is_frozen() -> None:
     """Action is a frozen dataclass — a returned action cannot be mutated."""
     action = next_action(make_state())
-    with pytest.raises(AttributeError):  # frozen → FrozenInstanceError (an AttributeError)
+    with pytest.raises(
+        AttributeError
+    ):  # frozen → FrozenInstanceError (an AttributeError)
         action.kind = "mutated"  # type: ignore[misc]
 
 
@@ -250,6 +250,69 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # ci: #246 Phase 2 — ruff format reflow + format-check gate — repo-wide format churn.
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "scripts/gen-memory-index.py",
+        "scripts/mint-manifest.py",
+        "src/bst_coffee/__init__.py",
+        "src/bst_coffee/cli.py",
+        "src/bst_coffee/coffee_cost.py",
+        "src/bst_coffee/config.py",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/cost_report.py",
+        "src/bst_coffee/export_cost.py",
+        "src/bst_coffee/l0/hook_gate.py",
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/maw/mailbox.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/status.py",
+        "src/bst_coffee/maw/templates.py",
+        "src/bst_coffee/memory/store.py",
+        "src/bst_coffee/pipeline_runner.py",
+        "src/bst_coffee/release.py",
+        "tests/test_banner_extension.py",
+        "tests/test_cli.py",
+        "tests/test_coffee_cost.py",
+        "tests/test_config.py",
+        "tests/test_consolidate.py",
+        "tests/test_contributors.py",
+        "tests/test_cost_report.py",
+        "tests/test_csv_io.py",
+        "tests/test_drive_cli.py",
+        "tests/test_export_cost.py",
+        "tests/test_fx_cache.py",
+        "tests/test_gh_shim.py",
+        "tests/test_ico_pricing.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_hook_wrapper.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_log_emit.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline.py",
+        "tests/test_pipeline_runner.py",
+        "tests/test_quote_cli.py",
+        "tests/test_rate_fetchers.py",
+        "tests/test_refresh_role_tokens.py",
+        "tests/test_release.py",
+        "tests/test_report_cli.py",
+        "uv.lock",
         # ci: #246 static-analysis gate (ruff lint + mypy) — repo-wide lint/mypy churn.
         ".github/workflows/ci.yml",
         "CHANGELOG.md",

@@ -118,7 +118,9 @@ def test_report_with_rates_itemized() -> None:
     rows = [{"price_usd": 64}, {"price_usd": 128}]
     out = build_cost_report(rows, exchange_rate=2, rates=rates)
     for original, reported in zip(rows, out, strict=True):
-        assert reported["lak_cost"] == calculate_lak_cost(original["price_usd"], 2, rates)
+        assert reported["lak_cost"] == calculate_lak_cost(
+            original["price_usd"], 2, rates
+        )
 
 
 def test_report_with_rates_not_mutated_and_empty() -> None:
