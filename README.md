@@ -6,6 +6,13 @@ final approver.
 
 > The tool is the starting line, not the finish. The goal is one real, merged change a user can use.
 
+## Using the coffee tool
+
+The shipped product is **`bst-coffee`**, a CLI for costing and pricing a green-coffee
+export out of Laos (EXW / FOB / DAP-bonded build-up + ICO-benchmark margin analysis).
+See **[docs/USAGE.md](docs/USAGE.md)** for install, the full `quote` flag reference, the
+delivery modes, config, and a worked margin example.
+
 ## How it works
 
 | Agent | Job |

@@ -3,6 +3,22 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.32.3] — 2026-06-15
+
+### Added
+
+- **`docs/USAGE.md` — end-user guide for `bst-coffee`** ([#249], docs only; no code or
+  behavior change). An 8-section reference: install (`gh release download` → `uvx`, with
+  the private-repo auth note), the cost-build-up + ICO-pricing mental model, the full
+  `bst-coffee quote` flag reference (verified against `--help`), the three delivery modes
+  (EXW / FOB Laem Chabang / DAP-bonded LDC Binh Duong), the `bst-coffee.toml` config +
+  precedence, a **worked margin example** with real CLI output (parchment Arabica, ICO 'C'
+  ≈ 254 USc/lb at −30%, DAP-bonded vs FOB, export-tax 0% vs 10% → a per-kg + per-container
+  margin table), and the ⚠ confirm-with-operator inputs. Every command/number was produced
+  by running the real CLI. `README.md` gains a short "Using the coffee tool" pointer.
+
+[#249]: https://github.com/BizEraERP/bst-sa/issues/249
+
 ## [0.32.2] — 2026-06-15
 
 ### Changed

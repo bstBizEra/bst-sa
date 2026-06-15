@@ -322,6 +322,12 @@ def test_no_unrelated_modifications() -> None:
         )
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # docs: #249 bst-coffee USAGE guide — docs/usage guide + README pointer.
+        "CHANGELOG.md",
+        "README.md",
+        "docs/USAGE.md",
+        "pyproject.toml",
+        "uv.lock",
         # ci: #246 Phase 2 — ruff format reflow + format-check gate — repo-wide format churn.
         ".github/workflows/ci.yml",
         "CHANGELOG.md",
