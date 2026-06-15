@@ -19,9 +19,11 @@ from bst_coffee.export_cost import (
     DEFAULT_CONVERSION,
     DEFAULT_TRANSIT_BINH_DUONG_USD,
     DEFAULT_TRANSIT_USD,
+    DELIVERY_MODE_ORDER,
     DELIVERY_MODES,
     ExportParams,
     _addons_for,
+    compare_delivery_modes,
     cost_breakdown,
     default_export_params,
     delivered_cost,
@@ -370,3 +372,71 @@ def test_default_export_params_seeds_mode_routes() -> None:
     assert dap.transit_usd == DEFAULT_TRANSIT_BINH_DUONG_USD
     assert dap.bonded_delivery_usd == DEFAULT_BONDED_DELIVERY_USD
     assert "dap_bonded_binh_duong" in DELIVERY_MODES
+
+
+# --- #257: compare_delivery_modes + DELIVERY_MODE_ORDER -----------------------
+
+
+def _compare_preflight() -> ExportParams:
+    """Exact pre-flight: at margin 0, delivered = exw 2.00 / fob 2.50 / dap 2.75.
+
+    green/arabica, conversion 1.0, no reject/processing/pack/wh, margin 0 → exw_cost_base
+    = raw 2.00; +inland 0.50 → FOB 2.50; +inland 0.50 +bonded 0.25 (no thc) → DAP 2.75.
+    """
+    return ExportParams(
+        entry_point="green",
+        coffee_type="arabica",
+        conversion_ratio=1.0,
+        reject_pct=0.0,
+        grading_usd=0.0,
+        packaging_usd=0.0,
+        warehousing_usd=0.0,
+        margin=0.0,
+        inland_usd=0.50,
+        clearance_usd=0.0,
+        docs_usd=0.0,
+        border_usd=0.0,
+        transit_usd=0.0,
+        thc_usd=0.0,
+        bonded_delivery_usd=0.25,
+        export_levy_pct=0.0,
+    )
+
+
+def test_delivery_mode_order_is_canonical() -> None:
+    """The order tuple is least→most service, and its frozenset equals DELIVERY_MODES."""
+    assert DELIVERY_MODE_ORDER == ("exw", "fob_laem_chabang", "dap_bonded_binh_duong")
+    # Guards future mode additions: a new mode forces updating the order tuple.
+    assert frozenset(DELIVERY_MODE_ORDER) == DELIVERY_MODES
+
+
+def test_compare_delivery_modes_keys_and_order() -> None:
+    """Keys are exactly DELIVERY_MODE_ORDER, in that insertion order (deterministic)."""
+    result = compare_delivery_modes(2.00, _compare_preflight())
+    assert list(result.keys()) == list(DELIVERY_MODE_ORDER)
+
+
+def test_compare_delivery_modes_value_identity() -> None:
+    """Each value == cost_breakdown(replace(p, delivery_mode=m))['delivered'] — reuse, no new math."""
+    p = _compare_preflight()
+    result = compare_delivery_modes(2.00, p)
+    for m in DELIVERY_MODE_ORDER:
+        assert (
+            result[m] == cost_breakdown(2.00, replace(p, delivery_mode=m))["delivered"]
+        )
+
+
+def test_compare_delivery_modes_exact_preflight() -> None:
+    """The exact pre-flight prices: exw 2.00 / fob 2.50 / dap 2.75 (delivered, margin 0)."""
+    result = compare_delivery_modes(2.00, _compare_preflight())
+    assert result["exw"] == 2.00
+    assert result["fob_laem_chabang"] == 2.50
+    assert result["dap_bonded_binh_duong"] == 2.75
+
+
+def test_compare_delivery_modes_independent_of_params_mode() -> None:
+    """The input p.delivery_mode is irrelevant — each mode is re-derived."""
+    p = _compare_preflight()
+    assert compare_delivery_modes(2.00, replace(p, delivery_mode="exw")) == (
+        compare_delivery_modes(2.00, replace(p, delivery_mode="dap_bonded_binh_duong"))
+    )
