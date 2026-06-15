@@ -237,7 +237,7 @@ _VERIFY_STEP: tuple[str, ...] = (
 )
 
 
-def render(spec: MissionSpec, *, envelope: "MissionEnvelope | None" = None) -> str:
+def render(spec: MissionSpec, *, envelope: MissionEnvelope | None = None) -> str:
     """Render ``spec`` to a deterministic plain-text mission body.
 
     With ``envelope=None`` (the default) this is the byte-identical v1.1 body and
@@ -254,7 +254,7 @@ def render(spec: MissionSpec, *, envelope: "MissionEnvelope | None" = None) -> s
     return _render_body(spec)
 
 
-def render_signed(envelope: "MissionEnvelope") -> str:
+def render_signed(envelope: MissionEnvelope) -> str:
     """Wrap a signed envelope's verbatim ``steps`` beneath a verify-first Step 0.
 
     The impure dispatcher mints ``ts``/``nonce``, signs the canonical body

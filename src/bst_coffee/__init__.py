@@ -1,4 +1,5 @@
-from importlib.metadata import PackageNotFoundError, version as _metadata_version
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _metadata_version
 
 try:
     __version__: str = _metadata_version("bst_coffee")

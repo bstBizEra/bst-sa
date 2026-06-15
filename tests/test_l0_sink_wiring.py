@@ -17,9 +17,9 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -176,7 +176,7 @@ def test_sink_fallback_when_env_absent() -> None:
             captured.append(event)
 
     # Even with no manifest, from_env builds the shim and records startup.
-    shim = ToolShim.from_env(env={}, sink=_CapturingSink())
+    ToolShim.from_env(env={}, sink=_CapturingSink())
     startup_events = [e for e in captured if e["event_type"] == "shim_startup"]
     assert len(startup_events) == 1
     assert startup_events[0]["sink_wired"] is False
@@ -205,7 +205,7 @@ def test_sink_fallback_when_secret_missing(
 
     # URL set, secret absent → auto-wire skipped (caller sink takes its place
     # via the sink= kwarg here just for capture).
-    shim = ToolShim.from_env(
+    ToolShim.from_env(
         env=manifest_env(
             manifest_path=manifest_path,
             pubkey_path=pubkey_path,
@@ -277,7 +277,7 @@ def test_startup_event_records_sink_status(
         keypair=keypair, tmp_path=tmp_path, nonce="nonce-startup-wired"
     )
     # Wired path: real sink server reachable.
-    shim_wired = ToolShim.from_env(
+    ToolShim.from_env(
         env=manifest_env(
             manifest_path=manifest_path,
             pubkey_path=pubkey_path,
@@ -299,7 +299,7 @@ def test_startup_event_records_sink_status(
         def record_event(self, event: dict[str, Any]) -> None:
             captured.append(event)
 
-    shim_fb = ToolShim.from_env(env={}, sink=_CapturingSink())
+    ToolShim.from_env(env={}, sink=_CapturingSink())
     fb_startup_events = [e for e in captured if e["event_type"] == "shim_startup"]
     assert len(fb_startup_events) == 1
     assert fb_startup_events[0]["sink_wired"] is False
@@ -322,6 +322,52 @@ def test_no_unrelated_modifications() -> None:
         pytest.fail("git diff against origin/main unavailable — add fetch-depth: 0 to CI checkout")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # ci: #246 static-analysis gate (ruff lint + mypy) — repo-wide lint/mypy churn.
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "uv.lock",
+        "src/bst_coffee/__init__.py",
+        "src/bst_coffee/config.py",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/exchange_rate.py",
+        "src/bst_coffee/fx_cache.py",
+        "src/bst_coffee/l0/__init__.py",
+        "src/bst_coffee/l0/halt.py",
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/log_emit.py",
+        "src/bst_coffee/maw/drive_cli.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/templates.py",
+        "src/bst_coffee/memory/store.py",
+        "src/bst_coffee/pipeline.py",
+        "tests/test_cost_report.py",
+        "tests/test_drive_cli.py",
+        "tests/test_exchange_rate.py",
+        "tests/test_export_cost.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_memory_store.py",
+        "tests/test_pipeline.py",
+        "tests/test_banner_extension.py",
+        "tests/test_gh_shim.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
         # feat(coffee): #244 ICO-benchmark pricing (new pure core + tests).
         "src/bst_coffee/ico_pricing.py",
         "tests/test_ico_pricing.py",

@@ -14,6 +14,7 @@ delegated to ``suggest_retail_price`` downstream (no duplication).
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from bst_coffee.coffee_cost import (
     DEFAULT_DUTY_BY_TYPE,
@@ -263,7 +264,10 @@ def resolve_export_params(
         delivery_mode or cfg.export_delivery_mode or "fob_laem_chabang"
     )
     base = default_export_params(entry_point, coffee_type, resolved_mode)
-    overlay: dict[str, float] = {}
+    # ``Any`` values: the keys map to ExportParams fields of mixed types (mostly float,
+    # but the resolved overlay never includes the str ``delivery_mode``); typing as Any
+    # lets the dataclasses.replace plugin accept the **unpack without a per-field clash.
+    overlay: dict[str, Any] = {}
 
     def pick(param: str, source: dict[str, float], key: str, cli_value: float | None) -> None:
         if cli_value is not None:

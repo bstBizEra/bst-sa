@@ -37,8 +37,8 @@ from __future__ import annotations
 import os
 import threading
 import time
-from typing import Any, Callable
-
+from collections.abc import Callable
+from typing import Any
 
 # Default cadences (seconds)
 _REVOKE_POLL_SECS: float = 30.0

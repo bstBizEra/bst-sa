@@ -3,6 +3,33 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.32.1] — 2026-06-15
+
+### Added
+
+- **CI static-analysis gate — `ruff` lint + `mypy`** ([#246], Phase 1 of 2; tooling/CI,
+  no library API or runtime-behavior change). CI previously ran only `pytest`; the
+  `py.typed` claim (#158) was unenforced. A new `quality` CI job (parallel to `pytest`)
+  now runs `ruff check` + `mypy` on every PR.
+  - **ruff** (dev dep) — `[tool.ruff] line-length = 88`, `[tool.ruff.lint] select = E,F,I,UP,B`.
+    Fixed the **71 real lint issues** (59 auto via `ruff check --fix` — import sort/removal,
+    `UP` modernizations; **12 manual** — `F841`×5 unused vars, `B017`×2 blind-except,
+    `B905`×2 `zip(strict=)`, `E731`×2 lambda→def, `E402`×1 import order). The intentional
+    scope-guard dup-sets (`B033`, 312) are per-file-ignored on the guard tests (rule stays
+    live elsewhere); **`E501` (347) is temporarily ignored** — Phase 2 runs `ruff format`
+    then drops it.
+  - **mypy** (dev dep) — `[tool.mypy]` scoped to the typed **pure cores** (export_cost,
+    ico_pricing, ico_normalizer, fx_cache, coffee_cost, selling_price, config, cost_report,
+    exchange_rate, maw/{controller,mission,templates,mailbox}); moderate strictness
+    (`disallow_untyped_defs`, `warn_unused_ignores`, `no_implicit_optional`;
+    `ignore_missing_imports`; **not `--strict`**). Fixed the 5 errors the fresh modules
+    surfaced (`fx_cache._is_number` → `TypeGuard[float]`; `config` overlay `dict[str, Any]`
+    for the `replace` plugin) — the `py.typed` claim is now **enforced** for this scope.
+  - **Phase 2** (fast-follow): the repo-wide `ruff format` reflow + drop the E501 ignore +
+    add `ruff format --check` to the `quality` job.
+
+[#246]: https://github.com/BizEraERP/bst-sa/issues/246
+
 ## [0.32.0] — 2026-06-15
 
 ### Added
