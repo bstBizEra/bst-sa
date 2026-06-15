@@ -11,6 +11,8 @@ import pytest
 from bst_coffee.cli import main
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE
 from bst_coffee.export_cost import (
+    DELIVERY_MODE_ORDER,
+    compare_delivery_modes,
     cost_breakdown,
     default_export_params,
     delivered_cost_pure,
@@ -633,3 +635,121 @@ def test_quote_out_no_ico_columns_without_flag(tmp_path: Path) -> None:
     row = _read_one_row(out_csv)
     assert "ico_price" not in row
     assert "realized_price" not in row
+
+
+# --- #257: quote --compare (side-by-side delivery modes) ---------------------
+
+# Exact pre-flight CLI flags: green/arabica @ 2.0 USD, margin 0, inland 0.5, bonded 0.25
+# → delivered exw 2.00 / fob 2.50 / dap 2.75; ICO 4000 usd_mt @ diff 0 → price 4.00
+# → margins 50.0% / 37.5% / 31.2% (best = exw).
+_PREFLIGHT = [
+    "quote",
+    "--entry",
+    "green",
+    "--type",
+    "arabica",
+    "--currency",
+    "USD",
+    "--farm-gate",
+    "2.0",
+    "--conversion-ratio",
+    "1.0",
+    "--reject-pct",
+    "0.0",
+    "--grading",
+    "0.0",
+    "--packaging",
+    "0.0",
+    "--warehousing",
+    "0.0",
+    "--margin",
+    "0.0",
+    "--inland",
+    "0.5",
+    "--clearance",
+    "0.0",
+    "--docs",
+    "0.0",
+    "--border",
+    "0.0",
+    "--transit",
+    "0.0",
+    "--thc",
+    "0.0",
+    "--bonded-delivery",
+    "0.25",
+    "--export-levy-pct",
+    "0.0",
+]
+
+
+def test_quote_compare_three_modes_no_marker(capsys) -> None:
+    """--compare prints all 3 modes in canonical order, no best marker, service note."""
+    code = main(_quote_args("--compare"))
+    assert code == 0
+    out = capsys.readouterr().out
+    # All three modes present, in canonical order.
+    positions = [out.find(m) for m in DELIVERY_MODE_ORDER]
+    assert all(p >= 0 for p in positions)
+    assert positions == sorted(positions)
+    # Delivered prices match the pure helper for the default params.
+    prices = compare_delivery_modes(2.0, default_export_params("green", "arabica"))
+    for m in DELIVERY_MODE_ORDER:
+        assert f"{prices[m]:.4f}" in out
+    assert "★" not in out  # no best marker without --ico-price
+    assert "different SERVICE LEVEL" in out
+    assert "--delivery-mode ignored" in out
+
+
+def test_quote_compare_ico_margin_and_best_exw(capsys) -> None:
+    """--compare --ico-price → per-mode margin %, best (★) on EXW, buyer-driven note (pre-flight)."""
+    code = main(
+        _PREFLIGHT
+        + [
+            "--compare",
+            "--ico-price",
+            "4000",
+            "--ico-unit",
+            "usd_mt",
+            "--ico-differential",
+            "0.0",
+        ]
+    )
+    assert code == 0
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    exw_line = next(line for line in lines if line.startswith("exw "))
+    fob_line = next(line for line in lines if line.startswith("fob_laem_chabang"))
+    dap_line = next(line for line in lines if line.startswith("dap_bonded_binh_duong"))
+    # Exact pre-flight margins.
+    assert "50.0%" in exw_line and "★" in exw_line  # best margin marked on EXW
+    assert "37.5%" in fob_line and "★" not in fob_line
+    assert "31.2%" in dap_line and "★" not in dap_line
+    assert "the right Incoterm is buyer-driven" in out  # softened framing (the +1)
+
+
+def test_quote_compare_ignores_delivery_mode(capsys) -> None:
+    """--compare + explicit --delivery-mode → all 3 modes shown + the ignore note."""
+    code = main(_quote_args("--compare", "--delivery-mode", "dap_bonded_binh_duong"))
+    assert code == 0
+    out = capsys.readouterr().out
+    assert all(out.find(m) >= 0 for m in DELIVERY_MODE_ORDER)
+    assert "--delivery-mode ignored" in out
+
+
+def test_quote_compare_out_is_error() -> None:
+    """--compare + --out → parser error, exit 2 (the combo is deferred, not silently dropped)."""
+    with pytest.raises(SystemExit) as exc:
+        main(_quote_args("--compare", "--out", "x.csv"))
+    assert exc.value.code == 2
+
+
+def test_quote_compare_qty_adds_total_column(capsys) -> None:
+    """--compare with a --qty-* shows a per-mode total column."""
+    code = main(_quote_args("--compare", "--qty-mt", "19.2"))
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "USD total" in out
+    prices = compare_delivery_modes(2.0, default_export_params("green", "arabica"))
+    # 19.2 MT = 19200 kg → per-mode total = price × 19200.
+    assert f"{prices['exw'] * 19200:.2f}" in out

@@ -16,6 +16,7 @@ import os
 import sys
 import time
 import tomllib
+from dataclasses import replace
 
 from bst_coffee import fx_cache
 from bst_coffee.config import (
@@ -27,7 +28,13 @@ from bst_coffee.config import (
 from bst_coffee.cost_report import build_cost_report
 from bst_coffee.csv_io import read_price_rows, write_price_rows
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE
-from bst_coffee.export_cost import CONTAINER_KG, cost_breakdown, delivered_cost_pure
+from bst_coffee.export_cost import (
+    CONTAINER_KG,
+    DELIVERY_MODE_ORDER,
+    compare_delivery_modes,
+    cost_breakdown,
+    delivered_cost_pure,
+)
 from bst_coffee.ico_pricing import ico_to_usd_per_kg, margin_of, realized_price
 from bst_coffee.rate_fetchers import bcel_fetcher
 
@@ -332,6 +339,13 @@ def _add_quote_parser(sub: argparse._SubParsersAction) -> None:
         help="Lao-origin price differential vs the ICO benchmark, [(-1, ∞)] "
         "(default -0.30 → ICO × 0.70); flag > [export].ico_differential > -0.30",
     )
+    quote.add_argument(
+        "--compare",
+        action="store_true",
+        help="print all delivery modes (exw / fob_laem_chabang / dap_bonded_binh_duong) "
+        "side-by-side for the same inputs (ignores --delivery-mode; with --ico-price "
+        "adds a per-mode margin %%; not supported with --out)",
+    )
 
 
 def _discover_config(
@@ -489,8 +503,74 @@ _ICO_DIFF_WARNING = (
 )
 
 
+def _render_compare_table(
+    args: argparse.Namespace,
+    params: object,
+    farm_gate_usd: float,
+    qty_kg: float | None,
+    ico: dict | None,
+) -> None:
+    """Print the #257 side-by-side delivery-mode comparison table.
+
+    The delivered (cost-plus) price per mode comes from the pure
+    :func:`compare_delivery_modes`; when ``ico`` is set, a per-mode margin % is added
+    (the ICO ``price`` is mode-independent, the pure cost varies by mode) and the
+    highest-margin mode is marked. Without ``ico`` there is no "best" marker — a higher
+    delivered price is a different service level, not "worse".
+    """
+    print("(--compare: showing all delivery modes; --delivery-mode ignored)")
+    prices = compare_delivery_modes(farm_gate_usd, params)  # type: ignore[arg-type]
+
+    margins: dict[str, float] = {}
+    best_mode = None
+    if ico is not None:
+        for m in DELIVERY_MODE_ORDER:
+            cost = delivered_cost_pure(farm_gate_usd, replace(params, delivery_mode=m))  # type: ignore[type-var]
+            margins[m] = margin_of(ico["price"], cost)[1]
+        best_mode = max(DELIVERY_MODE_ORDER, key=lambda m: margins[m])
+
+    header = f"{'Mode':<25} | {'USD/kg':>8} | {'USD/MT':>9} | {'USD/container':>13}"
+    if qty_kg is not None:
+        header += f" | {'USD total':>13}"
+    if ico is not None:
+        header += f" | {'margin %':>8}"
+    print(header)
+    for m in DELIVERY_MODE_ORDER:
+        per_kg = prices[m]
+        row = (
+            f"{m:<25} | {per_kg:>8.4f} | {per_kg * 1000:>9.2f} | "
+            f"{per_kg * CONTAINER_KG:>13.2f}"
+        )
+        if qty_kg is not None:
+            row += f" | {per_kg * qty_kg:>13.2f}"
+        if ico is not None:
+            row += f" | {margins[m] * 100:>7.1f}%"
+            if m == best_mode:
+                row += "  ★"
+        print(row)
+
+    if ico is not None:
+        print(
+            f"ICO benchmark {ico['ico_usd']:.4f} USD/kg "
+            f"({args.ico_price:g} {ico['unit']}) → PRICE {ico['price']:.4f} USD/kg "
+            f"(differential {ico['differential']:g}); the price is the same for every mode."
+        )
+        print(
+            f"★ highest margin ({best_mode} — least service; "
+            "the right Incoterm is buyer-driven, not margin-driven)."
+        )
+    else:
+        print(
+            'Note: a higher delivered price is a different SERVICE LEVEL, not "worse" '
+            "(the seller carries more of the logistics). Add --ico-price for a per-mode "
+            "margin %."
+        )
+
+
 def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """The export build-up quote (#228): scalar inputs → EXW + FOB to stdout."""
+    if args.compare and args.out_path is not None:
+        parser.error("--out is not supported with --compare")  # exit 2
     config_path = _discover_config(args, parser)  # may exit 2 on a missing --config
     try:
         cfg = _load_config(config_path)  # ValueError → exit 1
@@ -560,6 +640,14 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
             f"FX rate (USD→LAK): {rate} ({source}) → {farm_gate_usd:.4f} USD/kg purchased"
         )
     qty_kg = _resolve_qty_kg(args)
+    if args.compare:
+        # #257: side-by-side over all modes (ignores --delivery-mode; --out errored above).
+        _render_compare_table(args, params, farm_gate_usd, qty_kg, ico)
+        if params.export_levy_pct == 0:
+            print(_LEVY_WARNING, file=sys.stderr)
+        if ico is not None:
+            print(_ICO_DIFF_WARNING, file=sys.stderr)
+        return 0
     # The EXW base is always printed; then the delivered line, labeled per mode (#229).
     # In ``exw`` mode the EXW base IS the delivered price → no second line. For
     # ``fob_laem_chabang`` this is byte-identical to #228 ("EXW:" then "FOB:").

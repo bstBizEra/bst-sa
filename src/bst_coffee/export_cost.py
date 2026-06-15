@@ -42,6 +42,15 @@ COFFEE_TYPES = frozenset({"arabica", "robusta"})
 # #228 default (Lao green → Thai port); ``dap_bonded_binh_duong`` delivers to LDC's
 # customs-bonded warehouse in Binh Duong, VN (NO port THC/vessel/ocean).
 DELIVERY_MODES = frozenset({"exw", "fob_laem_chabang", "dap_bonded_binh_duong"})
+# Canonical display order (least → most service): exw → FOB → DAP-bonded. A tuple
+# because ``DELIVERY_MODES`` is an unordered frozenset and alphabetical ``sorted()``
+# would mis-order (dap → exw → fob). The frozenset of this tuple must equal
+# ``DELIVERY_MODES`` (guarded by a test, so a new mode forces updating the order).
+DELIVERY_MODE_ORDER: tuple[str, ...] = (
+    "exw",
+    "fob_laem_chabang",
+    "dap_bonded_binh_duong",
+)
 
 # --- documented default estimates (issue midpoints; all overridable) -------
 # Green-bean conversion: purchased kg per 1 kg green, per (entry, type). cherry is
@@ -297,6 +306,26 @@ def delivered_cost_pure(farm_gate_usd_per_kg: float, p: ExportParams) -> float:
     the cost-plus :func:`delivered_cost` is unchanged (back-compat).
     """
     return cost_breakdown(farm_gate_usd_per_kg, replace(p, margin=0.0))["delivered"]
+
+
+def compare_delivery_modes(
+    farm_gate_usd_per_kg: float, p: ExportParams
+) -> dict[str, float]:
+    """Delivered (cost-plus quoted) price per delivery mode, USD/kg green (#257).
+
+    Re-derives the build-up for **each** mode in :data:`DELIVERY_MODE_ORDER` via
+    ``replace(p, delivery_mode=m)`` over :func:`cost_breakdown` — **no new math**, just
+    an iteration of the existing single-mode engine. The input ``p.delivery_mode`` is
+    irrelevant (each mode is recomputed). The returned dict preserves
+    :data:`DELIVERY_MODE_ORDER` insertion order (exw → FOB → DAP-bonded), so a caller
+    can render a deterministic side-by-side table.
+    """
+    return {
+        m: cost_breakdown(farm_gate_usd_per_kg, replace(p, delivery_mode=m))[
+            "delivered"
+        ]
+        for m in DELIVERY_MODE_ORDER
+    }
 
 
 def default_export_params(

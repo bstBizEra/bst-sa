@@ -3,6 +3,34 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.33.0] — 2026-06-16
+
+### Added
+
+- **`bst-coffee quote --compare`** ([#257]) — print all three delivery modes (`exw` /
+  `fob_laem_chabang` / `dap_bonded_binh_duong`) **side-by-side** for the same inputs, so a
+  Lao exporter can quote different buyers on different Incoterms in one view. Reuse-first,
+  no new engine math, no pricing-model change; `--compare` is opt-in (existing output
+  unchanged).
+  - **New pure typed helper** `export_cost.compare_delivery_modes(farm_gate_usd, p) ->
+    dict[str, float]` — delivered (cost-plus) price per mode via
+    `cost_breakdown(replace(p, delivery_mode=m))` over a new canonical
+    `DELIVERY_MODE_ORDER` tuple (the unordered `DELIVERY_MODES` frozenset would mis-sort);
+    a test guards `frozenset(DELIVERY_MODE_ORDER) == DELIVERY_MODES`. In the mypy scope.
+  - **CLI:** `--compare` prints a Mode | USD/kg | USD/MT | USD/container table in canonical
+    order (+ a per-mode total when a `--qty-*` is given). With `--ico-price`, a **per-mode
+    margin %** column is added — the ICO price is mode-independent (same benchmark), the
+    pure cost (`delivered_cost_pure`) varies by mode — and the highest-margin mode is
+    marked `★`. The marker/notes are framed to **inform, not prescribe**: the best margin
+    is structurally always EXW (least service), so the note says the right Incoterm is
+    **buyer-driven**, not margin-driven; without `--ico-price` there is no "best" marker
+    (a higher delivered price is a different service level, not "worse").
+  - **Flag interactions:** `--compare` ignores `--delivery-mode` (with a one-line note);
+    `--compare` + `--out` → `parser.error` (exit 2) — the single-row CSV combo is deferred,
+    not silently dropped.
+
+[#257]: https://github.com/bstBizEra/bst-sa/issues/257
+
 ## [0.32.4] — 2026-06-16
 
 ### Changed
