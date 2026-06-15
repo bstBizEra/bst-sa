@@ -20,11 +20,29 @@ from bst_coffee.ico_pricing import ico_to_usd_per_kg, realized_price
 # Every NUMERIC line item the CSV must carry, in cost_breakdown's first-seen order
 # (#235 + #229's bonded_delivery / delivered* columns appended after fob).
 _BREAKDOWN_KEYS = [
-    "raw", "wet", "hulling", "grading", "processing_total", "pre_reject",
-    "reject_adjusted", "packaging", "warehousing", "exw_cost_base", "exw",
-    "inland", "clearance", "docs", "border", "transit", "thc",
-    "fob_before_levy", "export_levy", "fob",
-    "bonded_delivery", "delivered_before_levy", "delivered",
+    "raw",
+    "wet",
+    "hulling",
+    "grading",
+    "processing_total",
+    "pre_reject",
+    "reject_adjusted",
+    "packaging",
+    "warehousing",
+    "exw_cost_base",
+    "exw",
+    "inland",
+    "clearance",
+    "docs",
+    "border",
+    "transit",
+    "thc",
+    "fob_before_levy",
+    "export_levy",
+    "fob",
+    "bonded_delivery",
+    "delivered_before_levy",
+    "delivered",
 ]
 # The full CSV column order = context + the numeric line items + the delivery_mode
 # string column (#229), which is last in cost_breakdown's dict.
@@ -52,7 +70,19 @@ def _green_default_bd(farm_gate_usd: float) -> dict:
 
 def test_quote_usd_no_fx(capsys) -> None:
     """--currency USD → no FX line; EXW/FOB from the default params."""
-    code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0"])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+        ]
+    )
     assert code == 0
     out = capsys.readouterr().out
     bd = _green_default_bd(2.0)
@@ -63,7 +93,21 @@ def test_quote_usd_no_fx(capsys) -> None:
 
 def test_quote_lak_fx_rate_printed(capsys) -> None:
     """--currency LAK --rate R → farm_gate_usd = farm_gate / R, and R is printed."""
-    code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "LAK", "--rate", "10000", "--farm-gate", "20000"])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "LAK",
+            "--rate",
+            "10000",
+            "--farm-gate",
+            "20000",
+        ]
+    )
     assert code == 0
     out = capsys.readouterr().out
     assert "FX rate (USD→LAK): 10000.0 (explicit --rate)" in out
@@ -73,45 +117,119 @@ def test_quote_lak_fx_rate_printed(capsys) -> None:
 
 def test_quote_lak_is_default_currency(capsys) -> None:
     """No --currency → LAK; no rate flag → last-known default rate, printed."""
-    code = main(["quote", "--entry", "green", "--type", "arabica", "--farm-gate", "21500"])
+    code = main(
+        ["quote", "--entry", "green", "--type", "arabica", "--farm-gate", "21500"]
+    )
     assert code == 0
-    assert f"FX rate (USD→LAK): {LAST_KNOWN_RATE} (last-known default)" in capsys.readouterr().out
+    assert (
+        f"FX rate (USD→LAK): {LAST_KNOWN_RATE} (last-known default)"
+        in capsys.readouterr().out
+    )
 
 
 def test_quote_margin_flag_override(capsys) -> None:
     """A CLI flag (--margin) overrides the default in the resolved params."""
-    main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0", "--margin", "0.5"])
+    main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+            "--margin",
+            "0.5",
+        ]
+    )
     out = capsys.readouterr().out
-    expected = cost_breakdown(2.0, replace(default_export_params("green", "arabica"), margin=0.5))
+    expected = cost_breakdown(
+        2.0, replace(default_export_params("green", "arabica"), margin=0.5)
+    )
     assert f"EXW: {expected['exw']:.4f} USD/kg" in out
 
 
 def test_quote_config_applied(capsys, tmp_path: Path) -> None:
     """[export] config is applied when no flag overrides it."""
     (tmp_path / "cfg.toml").write_text("[export]\nmargin = 0.4\n")
-    main([
-        "quote", "--entry", "green", "--type", "arabica", "--currency", "USD",
-        "--farm-gate", "2.0", "--config", str(tmp_path / "cfg.toml"),
-    ])
+    main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+            "--config",
+            str(tmp_path / "cfg.toml"),
+        ]
+    )
     out = capsys.readouterr().out
-    expected = cost_breakdown(2.0, replace(default_export_params("green", "arabica"), margin=0.4))
+    expected = cost_breakdown(
+        2.0, replace(default_export_params("green", "arabica"), margin=0.4)
+    )
     assert f"EXW: {expected['exw']:.4f} USD/kg" in out
 
 
 def test_quote_levy_warning_when_zero(capsys) -> None:
-    main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0"])
+    main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+        ]
+    )
     err = capsys.readouterr().err
     assert "export levy assumed 0%" in err
     assert "Lao Customs" in err
 
 
 def test_quote_no_levy_warning_when_set(capsys) -> None:
-    main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0", "--export-levy-pct", "0.1"])
+    main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+            "--export-levy-pct",
+            "0.1",
+        ]
+    )
     assert "export levy assumed 0%" not in capsys.readouterr().err
 
 
 def test_quote_per_mt_and_container_and_total(capsys) -> None:
-    main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0", "--qty-mt", "19.2"])
+    main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+            "--qty-mt",
+            "19.2",
+        ]
+    )
     out = capsys.readouterr().out
     assert "USD/MT" in out and "USD/container" in out and "USD total" in out
 
@@ -130,14 +248,42 @@ def test_quote_missing_farm_gate_exit_2() -> None:
 
 def test_quote_bad_value_exit_1(capsys) -> None:
     """conversion_ratio <= 0 → ExportParams ValueError → exit 1."""
-    code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0", "--conversion-ratio", "0"])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+            "--conversion-ratio",
+            "0",
+        ]
+    )
     assert code == 1
     assert "Error:" in capsys.readouterr().err
 
 
 def test_quote_zero_rate_exit_1(capsys) -> None:
     """--currency LAK --rate 0 → division by zero handled → exit 1, not a crash."""
-    code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "LAK", "--rate", "0", "--farm-gate", "20000"])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "LAK",
+            "--rate",
+            "0",
+            "--farm-gate",
+            "20000",
+        ]
+    )
     assert code == 1
     assert "Error:" in capsys.readouterr().err
 
@@ -153,10 +299,21 @@ def test_quote_out_writes_full_breakdown_csv(capsys, tmp_path: Path) -> None:
     for value (floats round-trip via str()), and the stdout EXW/FOB print is unchanged.
     """
     out_csv = tmp_path / "quote.csv"
-    code = main([
-        "quote", "--entry", "parchment", "--type", "arabica",
-        "--currency", "USD", "--farm-gate", "2", "--out", str(out_csv),
-    ])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "parchment",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2",
+            "--out",
+            str(out_csv),
+        ]
+    )
     assert code == 0
 
     expected = cost_breakdown(2.0, default_export_params("parchment", "arabica"))
@@ -180,31 +337,67 @@ def test_quote_out_writes_full_breakdown_csv(capsys, tmp_path: Path) -> None:
     # The #229 delivery_mode string column rides along (default mode here).
     assert row["delivery_mode"] == "fob_laem_chabang"
     # Header order: context first, then the breakdown columns verbatim.
-    assert list(row.keys()) == [
-        "entry", "coffee_type", "farm_gate", "currency", "fx_rate_used",
-    ] + _BREAKDOWN_COLUMNS
+    assert (
+        list(row.keys())
+        == [
+            "entry",
+            "coffee_type",
+            "farm_gate",
+            "currency",
+            "fx_rate_used",
+        ]
+        + _BREAKDOWN_COLUMNS
+    )
 
 
 def test_quote_out_lak_records_fx_rate_and_qty(tmp_path: Path) -> None:
     """A LAK price records the resolved fx_rate_used; --qty adds the qty column."""
     out_csv = tmp_path / "q.csv"
-    code = main([
-        "quote", "--entry", "green", "--type", "arabica", "--currency", "LAK",
-        "--rate", "10000", "--farm-gate", "20000", "--qty-kg", "19200",
-        "--out", str(out_csv),
-    ])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "LAK",
+            "--rate",
+            "10000",
+            "--farm-gate",
+            "20000",
+            "--qty-kg",
+            "19200",
+            "--out",
+            str(out_csv),
+        ]
+    )
     assert code == 0
     row = _read_one_row(out_csv)
     assert float(row["fx_rate_used"]) == 10000.0
     assert float(row["qty"]) == 19200.0
-    expected = cost_breakdown(2.0, default_export_params("green", "arabica"))  # 20000/10000
+    expected = cost_breakdown(
+        2.0, default_export_params("green", "arabica")
+    )  # 20000/10000
     assert float(row["fob"]) == expected["fob"]
 
 
 def test_quote_without_out_writes_no_file(capsys, tmp_path: Path) -> None:
     """No --out → stdout unchanged and NOT a single file is written to the CWD."""
     before = set(tmp_path.iterdir())
-    code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0"])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+        ]
+    )
     assert code == 0
     out = capsys.readouterr().out
     bd = _green_default_bd(2.0)
@@ -219,7 +412,19 @@ def test_quote_without_out_writes_no_file(capsys, tmp_path: Path) -> None:
 
 def test_quote_default_mode_byte_identical(capsys) -> None:
     """No --delivery-mode → the #228 'EXW:' + 'FOB:' output, unchanged (back-compat)."""
-    code = main(["quote", "--entry", "green", "--type", "arabica", "--currency", "USD", "--farm-gate", "2.0"])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+        ]
+    )
     assert code == 0
     out = capsys.readouterr().out
     bd = _green_default_bd(2.0)
@@ -230,13 +435,26 @@ def test_quote_default_mode_byte_identical(capsys) -> None:
 
 def test_quote_dap_bonded_mode_label_and_excludes_thc(capsys) -> None:
     """--delivery-mode dap_bonded_binh_duong → DAP label, delivered EXCLUDES thc."""
-    code = main([
-        "quote", "--entry", "green", "--type", "arabica", "--currency", "USD",
-        "--farm-gate", "2.0", "--delivery-mode", "dap_bonded_binh_duong",
-    ])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+            "--delivery-mode",
+            "dap_bonded_binh_duong",
+        ]
+    )
     assert code == 0
     out = capsys.readouterr().out
-    expected = cost_breakdown(2.0, default_export_params("green", "arabica", "dap_bonded_binh_duong"))
+    expected = cost_breakdown(
+        2.0, default_export_params("green", "arabica", "dap_bonded_binh_duong")
+    )
     assert f"EXW: {expected['exw']:.4f} USD/kg" in out
     assert f"DAP bonded (LDC Binh Duong): {expected['delivered']:.4f} USD/kg" in out
     assert "FOB:" not in out  # not a FOB term
@@ -247,10 +465,21 @@ def test_quote_dap_bonded_mode_label_and_excludes_thc(capsys) -> None:
 
 def test_quote_exw_mode_no_delivered_line(capsys) -> None:
     """--delivery-mode exw → only the EXW line (EXW IS the delivered price)."""
-    code = main([
-        "quote", "--entry", "green", "--type", "arabica", "--currency", "USD",
-        "--farm-gate", "2.0", "--delivery-mode", "exw",
-    ])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "arabica",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+            "--delivery-mode",
+            "exw",
+        ]
+    )
     assert code == 0
     out = capsys.readouterr().out
     expected = cost_breakdown(2.0, default_export_params("green", "arabica", "exw"))
@@ -264,8 +493,18 @@ def test_quote_exw_mode_no_delivered_line(capsys) -> None:
 
 
 def _quote_args(*extra: str) -> list[str]:
-    return ["quote", "--entry", "green", "--type", "arabica", "--currency", "USD",
-            "--farm-gate", "2.0", *extra]
+    return [
+        "quote",
+        "--entry",
+        "green",
+        "--type",
+        "arabica",
+        "--currency",
+        "USD",
+        "--farm-gate",
+        "2.0",
+        *extra,
+    ]
 
 
 def test_quote_ico_arabica_auto_usc_lb(capsys) -> None:
@@ -274,8 +513,10 @@ def test_quote_ico_arabica_auto_usc_lb(capsys) -> None:
     assert code == 0
     out = capsys.readouterr().out
     ico_usd = ico_to_usd_per_kg(200.0, "usc_lb")
-    price = realized_price(ico_usd, -0.30)           # default differential
-    cost = delivered_cost_pure(2.0, default_export_params("green", "arabica", "fob_laem_chabang"))
+    price = realized_price(ico_usd, -0.30)  # default differential
+    cost = delivered_cost_pure(
+        2.0, default_export_params("green", "arabica", "fob_laem_chabang")
+    )
     assert "ICO pricing (delivery: FOB):" in out
     assert f"delivered COST:    {cost:.4f} USD/kg" in out
     assert f"ICO reference:     {ico_usd:.4f} USD/kg   (200 usc_lb)" in out
@@ -285,8 +526,21 @@ def test_quote_ico_arabica_auto_usc_lb(capsys) -> None:
 
 def test_quote_ico_robusta_auto_usd_mt(capsys) -> None:
     """--type robusta --ico-price 4000 → auto usd_mt; ico_usd 4.0."""
-    code = main(["quote", "--entry", "green", "--type", "robusta", "--currency", "USD",
-                 "--farm-gate", "2.0", "--ico-price", "4000"])
+    code = main(
+        [
+            "quote",
+            "--entry",
+            "green",
+            "--type",
+            "robusta",
+            "--currency",
+            "USD",
+            "--farm-gate",
+            "2.0",
+            "--ico-price",
+            "4000",
+        ]
+    )
     assert code == 0
     out = capsys.readouterr().out
     assert "ICO reference:     4.0000 USD/kg   (4000 usd_mt)" in out
@@ -302,7 +556,11 @@ def test_quote_ico_unit_override(capsys) -> None:
 
 def test_quote_ico_differential_override(capsys) -> None:
     """--ico-differential -0.5 → price = ico × 0.5."""
-    code = main(_quote_args("--ico-price", "4000", "--ico-unit", "usd_mt", "--ico-differential", "-0.5"))
+    code = main(
+        _quote_args(
+            "--ico-price", "4000", "--ico-unit", "usd_mt", "--ico-differential", "-0.5"
+        )
+    )
     assert code == 0
     out = capsys.readouterr().out
     price = realized_price(4.0, -0.5)  # 2.0
@@ -321,11 +579,17 @@ def test_quote_without_ico_unchanged(capsys) -> None:
 
 def test_quote_ico_cost_follows_delivery_mode(capsys) -> None:
     """The block's COST is the PURE cost for the chosen mode — DAP-bonded ≠ FOB."""
-    code = main(_quote_args("--ico-price", "200", "--delivery-mode", "dap_bonded_binh_duong"))
+    code = main(
+        _quote_args("--ico-price", "200", "--delivery-mode", "dap_bonded_binh_duong")
+    )
     assert code == 0
     out = capsys.readouterr().out
-    dap_cost = delivered_cost_pure(2.0, default_export_params("green", "arabica", "dap_bonded_binh_duong"))
-    fob_cost = delivered_cost_pure(2.0, default_export_params("green", "arabica", "fob_laem_chabang"))
+    dap_cost = delivered_cost_pure(
+        2.0, default_export_params("green", "arabica", "dap_bonded_binh_duong")
+    )
+    fob_cost = delivered_cost_pure(
+        2.0, default_export_params("green", "arabica", "fob_laem_chabang")
+    )
     assert "ICO pricing (delivery: DAP bonded (LDC Binh Duong)):" in out
     assert f"delivered COST:    {dap_cost:.4f} USD/kg" in out
     assert dap_cost != fob_cost
@@ -354,7 +618,9 @@ def test_quote_ico_csv_columns(tmp_path: Path) -> None:
     assert float(row["ico_usd_per_kg"]) == ico_usd
     assert float(row["ico_differential"]) == -0.30
     assert float(row["realized_price"]) == realized_price(ico_usd, -0.30)
-    cost = delivered_cost_pure(2.0, default_export_params("green", "arabica", "fob_laem_chabang"))
+    cost = delivered_cost_pure(
+        2.0, default_export_params("green", "arabica", "fob_laem_chabang")
+    )
     assert float(row["delivered_cost_pure"]) == cost
     assert float(row["margin_usd"]) == realized_price(ico_usd, -0.30) - cost
 

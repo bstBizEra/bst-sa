@@ -221,9 +221,7 @@ class _NullLeaseTracker:
     def get_active(self) -> list:
         return []
 
-    def get_overrun(
-        self, capability: str, target: str, now: float
-    ) -> None:
+    def get_overrun(self, capability: str, target: str, now: float) -> None:
         return None
 
 
@@ -344,9 +342,9 @@ class MissionManifest:
             ) from None
 
         # Canonical payload: deterministic JSON encoding (sorted keys + compact)
-        payload_bytes = json.dumps(
-            doc, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
+        payload_bytes = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
 
         pubkey_bytes = Path(pubkey_path).read_bytes()
         try:
@@ -412,9 +410,7 @@ class MissionManifest:
             )
         # Each value must be a list of strings.
         for key, val in capabilities.items():
-            if not isinstance(val, list) or not all(
-                isinstance(t, str) for t in val
-            ):
+            if not isinstance(val, list) or not all(isinstance(t, str) for t in val):
                 raise ManifestError(
                     ShimResult(
                         verdict=Verdict.HALT_HARD,
@@ -532,7 +528,9 @@ class ToolShim:
         # Resolve nonce_log before manifest load so we can record the manifest
         # nonce at session init. The resolved instance is passed to the
         # constructor so it does not create a second log internally.
-        _nonce_log: SpentNonceLog = nonce_log if nonce_log is not None else SpentNonceLog()
+        _nonce_log: SpentNonceLog = (
+            nonce_log if nonce_log is not None else SpentNonceLog()
+        )
 
         load_error_result: ShimResult | None = None
         manifest: MissionManifest | None = None
@@ -558,6 +556,7 @@ class ToolShim:
         sink_wired = False
         if _sink_url and _sink_secret and sink is None:
             from bst_coffee.l0.sink_client import SinkClient as _HttpSinkClient
+
             sink = _HttpSinkClient(
                 base_url=_sink_url,
                 hmac_secret=_sink_secret,
@@ -639,9 +638,7 @@ class ToolShim:
         # mode", not "escalate to hard halt."
         if self._soft_halt_result is not None:
             self._halt_controller.halt_soft()
-            self._log_call(
-                tool=tool, target=target, result=self._soft_halt_result
-            )
+            self._log_call(tool=tool, target=target, result=self._soft_halt_result)
             return self._soft_halt_result
 
         # Manifest load failure stays sticky: keep returning the load error.
@@ -775,12 +772,14 @@ class ToolShim:
         Safe to call from a background thread. Logs a ``halt_hard`` sink event
         and delegates to the configured halt controller.
         """
-        self._sink.record_event({
-            "event_type": "halt_hard",
-            "reason": reason,
-            "trigger_clause": "G6.B",
-            "ts": self._clock(),
-        })
+        self._sink.record_event(
+            {
+                "event_type": "halt_hard",
+                "reason": reason,
+                "trigger_clause": "G6.B",
+                "ts": self._clock(),
+            }
+        )
         self._halt_controller.halt_hard(self._drain_secs)
 
     def force_halt_soft(self, reason: str) -> None:
@@ -796,12 +795,14 @@ class ToolShim:
             trigger_clause="G6.B",
         )
         self._soft_halt_result = result
-        self._sink.record_event({
-            "event_type": "halt_soft",
-            "reason": reason,
-            "trigger_clause": "G6.B",
-            "ts": self._clock(),
-        })
+        self._sink.record_event(
+            {
+                "event_type": "halt_soft",
+                "reason": reason,
+                "trigger_clause": "G6.B",
+                "ts": self._clock(),
+            }
+        )
         self._halt_controller.halt_soft()
 
     def _log_call(

@@ -48,8 +48,8 @@ def test_ico_to_usd_bad_unit_raises() -> None:
 
 def test_realized_price_exact_and_identity() -> None:
     """×0.75 is exact; the default −0.30 is asserted via the same ico×(1+diff) form."""
-    assert realized_price(4.0, -0.25) == 3.0                     # ×0.75 exact
-    ico = ico_to_usd_per_kg(4000.0, "usd_mt")                    # 4.0
+    assert realized_price(4.0, -0.25) == 3.0  # ×0.75 exact
+    ico = ico_to_usd_per_kg(4000.0, "usd_mt")  # 4.0
     # NOT a 0.70 literal — the same computation realized_price performs.
     assert realized_price(ico, -0.30) == ico * (1 + -0.30)
     # The default differential is DEFAULT_ICO_DIFFERENTIAL.
@@ -83,6 +83,16 @@ def test_margin_of_zero_price_guard() -> None:
 def test_module_is_pure() -> None:
     """Static guard: the pricing core imports nothing IO and calls no IO/clock tokens."""
     source = inspect.getsource(ico_pricing)
-    for tok in ("open(", "subprocess", "socket", "urllib", "requests",
-                "datetime", "time.", ".read_text", ".write_text", "Path("):
+    for tok in (
+        "open(",
+        "subprocess",
+        "socket",
+        "urllib",
+        "requests",
+        "datetime",
+        "time.",
+        ".read_text",
+        ".write_text",
+        "Path(",
+    ):
         assert tok not in source, tok

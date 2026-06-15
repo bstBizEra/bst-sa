@@ -3,6 +3,26 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.32.2] — 2026-06-15
+
+### Changed
+
+- **`ruff format` reflow + CI format gate** ([#246], Phase 2 of 2 — the mechanical
+  fast-follow to Phase 1's lint+mypy gate; tooling/CI only, no behavior change, PATCH).
+  - Ran `ruff format src tests scripts` — **58 files reformatted** (30 already clean) to
+    the line-length-88 style.
+  - Added **`ruff format --check src tests scripts`** to the CI `quality` job (now
+    lint + format-check + mypy), so formatting is enforced on every PR.
+  - **Note on E501:** the Phase-2 plan assumed `ruff format` would resolve the E501
+    line-length lint, letting the temporary ignore be dropped. In practice `ruff format`
+    is the line-length authority for **code** but deliberately does **not** reflow the
+    contents of strings / docstrings / comments — dropping the ignore surfaced ~156
+    string/docstring lines the formatter cannot fix. Per ruff's own guidance for
+    formatter-managed projects, **E501 stays ignored** (the `ruff format --check` gate is
+    the real, enforced line-length check for code); see the `[tool.ruff.lint]` comment.
+
+[#246]: https://github.com/BizEraERP/bst-sa/issues/246
+
 ## [0.32.1] — 2026-06-15
 
 ### Added

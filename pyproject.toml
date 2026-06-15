@@ -1,6 +1,6 @@
 [project]
 name = "bst_coffee"
-version = "0.32.1"
+version = "0.32.2"
 description = "BST-SA multi-agent shipped tasks."
 requires-python = ">=3.12"
 dependencies = [
@@ -35,15 +35,18 @@ packages = ["src/bst_coffee"]
 testpaths = ["tests"]
 addopts = "-q"
 
-# --- Static-analysis gate (#246 Phase 1: lint + types; format is Phase 2) ---------
+# --- Static-analysis gate (#246: lint + format + types) ---------------------------
 
 [tool.ruff]
 line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-# E501 (line-too-long) is TEMPORARILY ignored — Phase 2 runs `ruff format` (which
-# reflows long lines) and then drops this ignore. Lint debt other than length is fixed.
+# `ruff format` (the #246 Phase-2 gate, `ruff format --check` in CI) is the line-length
+# authority: it reflows all CODE to line-length 88. It deliberately does NOT reflow the
+# contents of strings / docstrings / comments, so E501 stays ignored — enabling it would
+# flag ~156 string/docstring lines the formatter can't fix (busywork the formatter is
+# meant to obviate). The formatter, not E501, enforces code width. (See PR notes #246-P2.)
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
@@ -68,6 +71,7 @@ ignore = ["E501"]
 "tests/test_one_pane_rule.py" = ["B033"]
 "tests/test_pipeline_runner.py" = ["B033"]
 "tests/test_drive_cli.py" = ["B033"]
+"tests/test_contributors.py" = ["B033"]
 
 [tool.mypy]
 # Scoped to the typed PURE cores (#246) — already annotated, so `disallow_untyped_defs`

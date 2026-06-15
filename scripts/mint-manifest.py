@@ -77,22 +77,44 @@ def _parse_capability(s: str) -> tuple[str, str]:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Mint a signed BST-SA mission manifest.")
-    p.add_argument("--gen-key", action="store_true", help="Generate a new Ed25519 keypair")
-    p.add_argument("--key-in", type=Path, metavar="PATH", help="Load existing private key (PEM)")
-    p.add_argument("--key-out", type=Path, metavar="PATH", help="Write generated private key (PEM)")
-    p.add_argument("--pubkey-out", type=Path, metavar="PATH", help="Write public key (PEM)")
     p.add_argument(
-        "--capability", action="append", default=[], metavar="KEY=TARGET",
+        "--gen-key", action="store_true", help="Generate a new Ed25519 keypair"
+    )
+    p.add_argument(
+        "--key-in", type=Path, metavar="PATH", help="Load existing private key (PEM)"
+    )
+    p.add_argument(
+        "--key-out", type=Path, metavar="PATH", help="Write generated private key (PEM)"
+    )
+    p.add_argument(
+        "--pubkey-out", type=Path, metavar="PATH", help="Write public key (PEM)"
+    )
+    p.add_argument(
+        "--capability",
+        action="append",
+        default=[],
+        metavar="KEY=TARGET",
         help="Add capability grant (repeatable). E.g. --capability file_write=/safe/path",
     )
-    p.add_argument("--ttl", type=float, default=3600.0, metavar="SECS", help="Manifest TTL (default 3600)")
-    p.add_argument("--nonce", default=None, metavar="STR", help="Nonce (default: random hex)")
+    p.add_argument(
+        "--ttl",
+        type=float,
+        default=3600.0,
+        metavar="SECS",
+        help="Manifest TTL (default 3600)",
+    )
+    p.add_argument(
+        "--nonce", default=None, metavar="STR", help="Nonce (default: random hex)"
+    )
     p.add_argument("--actor", default="operator", help="Actor name (default: operator)")
     p.add_argument("--out", type=Path, default=Path("manifest.json"), metavar="PATH")
     args = p.parse_args()
 
     if args.gen_key and not args.key_out:
-        print("error: --gen-key requires --key-out to save the private key", file=sys.stderr)
+        print(
+            "error: --gen-key requires --key-out to save the private key",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     key = _load_or_gen_key(gen=args.gen_key, key_in=args.key_in)
@@ -124,7 +146,9 @@ def main() -> None:
     doc["signature"] = key.sign(payload).hex()
 
     args.out.write_text(json.dumps(doc, indent=2))
-    print(f"manifest    → {args.out}  (expires in {int(args.ttl)}s, nonce={nonce[:8]}...)")
+    print(
+        f"manifest    → {args.out}  (expires in {int(args.ttl)}s, nonce={nonce[:8]}...)"
+    )
     print()
     print("Set before starting the agent:")
     print(f"  export BST_MANIFEST_PATH={args.out.resolve()}")

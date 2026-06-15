@@ -186,7 +186,7 @@ _VERIFY_RECIPE: str = (
     "            return line[len(name) + 2:]\n"
     '    raise SystemExit("missing MAW-SIGNED header field: " + name)\n'
     "\n"
-    f'steps = raw.split({SIGNED_BEGIN!r} + chr(10), 1)[1].rsplit(chr(10) + {SIGNED_END!r}, 1)[0]\n'
+    f"steps = raw.split({SIGNED_BEGIN!r} + chr(10), 1)[1].rsplit(chr(10) + {SIGNED_END!r}, 1)[0]\n"
     "envelope = MissionEnvelope(\n"
     '    issue=int(header("issue")),\n'
     "    agent=<YOUR-SEAT>,\n"

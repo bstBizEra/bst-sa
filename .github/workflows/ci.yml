@@ -52,9 +52,8 @@ jobs:
           exit $code
 
   quality:
-    # Static-analysis gate (#246 Phase 1): ruff lint + mypy, parallel to pytest.
-    # (ruff format --check is added in Phase 2, after the format reflow.)
-    name: lint + types
+    # Static-analysis gate (#246): ruff lint + ruff format-check + mypy, parallel to pytest.
+    name: lint + format + types
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -75,6 +74,9 @@ jobs:
 
       - name: Ruff (lint)
         run: uv run ruff check src tests scripts
+
+      - name: Ruff (format check)
+        run: uv run ruff format --check src tests scripts
 
       - name: Mypy (typed pure cores)
         run: uv run mypy

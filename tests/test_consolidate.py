@@ -20,20 +20,35 @@ from bst_coffee.consolidate import (
 
 def test_trigger_on_cadence() -> None:
     """5 merges since last → True (plan AC #1)."""
-    config = ConsolidateConfig(merge_cadence_threshold=5, memory_size_threshold_lines=400)
-    assert should_trigger(merges_since_last=5, memory_size_lines=100, config=config) is True
+    config = ConsolidateConfig(
+        merge_cadence_threshold=5, memory_size_threshold_lines=400
+    )
+    assert (
+        should_trigger(merges_since_last=5, memory_size_lines=100, config=config)
+        is True
+    )
 
 
 def test_trigger_on_size() -> None:
     """Size over threshold, merges below → True (plan AC #1)."""
-    config = ConsolidateConfig(merge_cadence_threshold=5, memory_size_threshold_lines=400)
-    assert should_trigger(merges_since_last=2, memory_size_lines=401, config=config) is True
+    config = ConsolidateConfig(
+        merge_cadence_threshold=5, memory_size_threshold_lines=400
+    )
+    assert (
+        should_trigger(merges_since_last=2, memory_size_lines=401, config=config)
+        is True
+    )
 
 
 def test_no_trigger_below_both() -> None:
     """Under both thresholds → False (plan AC #1)."""
-    config = ConsolidateConfig(merge_cadence_threshold=5, memory_size_threshold_lines=400)
-    assert should_trigger(merges_since_last=4, memory_size_lines=400, config=config) is False
+    config = ConsolidateConfig(
+        merge_cadence_threshold=5, memory_size_threshold_lines=400
+    )
+    assert (
+        should_trigger(merges_since_last=4, memory_size_lines=400, config=config)
+        is False
+    )
 
 
 def test_single_pass_then_stop(tmp_path: Path) -> None:
@@ -43,7 +58,9 @@ def test_single_pass_then_stop(tmp_path: Path) -> None:
     state_path = tmp_path / ".consolidate_state.json"
     memory_path.write_text(_minimal_memory_with_promotion())
     agents_path.write_text("# AGENTS\n")
-    config = ConsolidateConfig(merge_cadence_threshold=5, memory_size_threshold_lines=10000)
+    config = ConsolidateConfig(
+        merge_cadence_threshold=5, memory_size_threshold_lines=10000
+    )
 
     calls: list[list[str]] = []
 
@@ -51,15 +68,23 @@ def test_single_pass_then_stop(tmp_path: Path) -> None:
         calls.append(cmd)
 
     first = run_consolidation_pass(
-        memory_path, agents_path, state_path, config,
-        current_total_merges=5, runner=runner,
+        memory_path,
+        agents_path,
+        state_path,
+        config,
+        current_total_merges=5,
+        runner=runner,
     )
     assert first["status"] == "triggered"
 
     calls.clear()
     second = run_consolidation_pass(
-        memory_path, agents_path, state_path, config,
-        current_total_merges=5, runner=runner,
+        memory_path,
+        agents_path,
+        state_path,
+        config,
+        current_total_merges=5,
+        runner=runner,
     )
     assert second["status"] == "no-op"
     assert calls == []
@@ -76,9 +101,7 @@ def test_no_durable_fact_lost() -> None:
     )
     memory = (
         "# memory.md\n\n"
-        "## Status\n\nIn progress.\n\n"
-        + locked_block
-        + "\n## Per-task learnings\n\n"
+        "## Status\n\nIn progress.\n\n" + locked_block + "\n## Per-task learnings\n\n"
         "### #100 some-task (merged 2026-01-01)\n"
         "- What worked: nothing important\n"
     )
@@ -125,7 +148,9 @@ def test_never_autocommits(tmp_path: Path) -> None:
     state_path = tmp_path / ".consolidate_state.json"
     memory_path.write_text(_minimal_memory_with_promotion())
     agents_path.write_text("# AGENTS\n")
-    config = ConsolidateConfig(merge_cadence_threshold=5, memory_size_threshold_lines=10000)
+    config = ConsolidateConfig(
+        merge_cadence_threshold=5, memory_size_threshold_lines=10000
+    )
 
     calls: list[list[str]] = []
 
@@ -133,8 +158,12 @@ def test_never_autocommits(tmp_path: Path) -> None:
         calls.append(cmd)
 
     result = run_consolidation_pass(
-        memory_path, agents_path, state_path, config,
-        current_total_merges=5, runner=runner,
+        memory_path,
+        agents_path,
+        state_path,
+        config,
+        current_total_merges=5,
+        runner=runner,
     )
     assert result["status"] == "triggered"
 
@@ -156,7 +185,9 @@ def test_open_pr_suppresses_retrigger(tmp_path: Path) -> None:
     state_path = tmp_path / ".consolidate_state.json"
     memory_path.write_text(_minimal_memory_with_promotion())
     agents_path.write_text("# AGENTS\n")
-    config = ConsolidateConfig(merge_cadence_threshold=5, memory_size_threshold_lines=10000)
+    config = ConsolidateConfig(
+        merge_cadence_threshold=5, memory_size_threshold_lines=10000
+    )
 
     calls: list[list[str]] = []
 
@@ -164,8 +195,12 @@ def test_open_pr_suppresses_retrigger(tmp_path: Path) -> None:
         calls.append(cmd)
 
     first = run_consolidation_pass(
-        memory_path, agents_path, state_path, config,
-        current_total_merges=5, runner=runner,
+        memory_path,
+        agents_path,
+        state_path,
+        config,
+        current_total_merges=5,
+        runner=runner,
     )
     assert first["status"] == "triggered"
     pr_creates = [c for c in calls if c[:3] == ["gh", "pr", "create"]]
@@ -175,8 +210,12 @@ def test_open_pr_suppresses_retrigger(tmp_path: Path) -> None:
     # second PR; counter must not advance.
     calls.clear()
     second = run_consolidation_pass(
-        memory_path, agents_path, state_path, config,
-        current_total_merges=10, runner=runner,
+        memory_path,
+        agents_path,
+        state_path,
+        config,
+        current_total_merges=10,
+        runner=runner,
     )
     assert second["status"] == "no-op"
     assert second["reason"] == "open_consolidation_pr_suppresses_retrigger"
@@ -187,8 +226,12 @@ def test_open_pr_suppresses_retrigger(tmp_path: Path) -> None:
     mark_consolidation_dropped(state_path)
     calls.clear()
     third = run_consolidation_pass(
-        memory_path, agents_path, state_path, config,
-        current_total_merges=10, runner=runner,
+        memory_path,
+        agents_path,
+        state_path,
+        config,
+        current_total_merges=10,
+        runner=runner,
     )
     assert third["status"] == "triggered"
 
@@ -197,8 +240,12 @@ def test_open_pr_suppresses_retrigger(tmp_path: Path) -> None:
     mark_consolidation_merged(state_path, current_total_merges=10)
     calls.clear()
     fourth = run_consolidation_pass(
-        memory_path, agents_path, state_path, config,
-        current_total_merges=10, runner=runner,
+        memory_path,
+        agents_path,
+        state_path,
+        config,
+        current_total_merges=10,
+        runner=runner,
     )
     assert fourth["status"] == "no-op"
     assert fourth["reason"] == "below_both_thresholds"

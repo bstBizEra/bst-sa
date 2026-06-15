@@ -207,7 +207,9 @@ def test_render_with_envelope_has_verify_step() -> None:
     # #189/#192: Step 0 runs under the GRANTED `uv run` prefix (never the
     # fence-denied `python3`), pinned to the canonical repo (#192 Part 2), and
     # disambiguates the mission-envelope verifier from the L0 `l0/shim.py` one.
-    assert "uv run --project /opt/bst-sa python - <<'PY'" in out  # exact granted run command
+    assert (
+        "uv run --project /opt/bst-sa python - <<'PY'" in out
+    )  # exact granted run command
     # No line may *invoke* python3 (a warning that names it in prose is fine).
     assert not any(line.strip().startswith("python3") for line in out.splitlines())
     assert "bst_coffee.maw.verify_mission" in out
@@ -278,7 +280,9 @@ def _make_keys() -> tuple[bytes, bytes]:
     return private_pem, public_pem
 
 
-def _signed_dispatch(private_pem: bytes, *, agent: int = _TEST_SEAT) -> tuple[str, MissionEnvelope]:
+def _signed_dispatch(
+    private_pem: bytes, *, agent: int = _TEST_SEAT
+) -> tuple[str, MissionEnvelope]:
     """Sign a real engineer mission and return its rendered signed-dispatch text."""
     body = render(template_for("engineer", issue=189, pr=190))
     unsigned = MissionEnvelope(
@@ -300,7 +304,9 @@ def _run_recipe(mission_text: str, pubkey_path: Path, *, seat: int = _TEST_SEAT)
     exactly as the agent would), so the test proves the SHIPPED recipe, not a copy.
     """
     recipe = templates_mod._VERIFY_RECIPE.replace("<YOUR-SEAT>", str(seat))
-    Path("mission.txt").write_text(mission_text)  # recipe reads cwd-relative mission.txt
+    Path("mission.txt").write_text(
+        mission_text
+    )  # recipe reads cwd-relative mission.txt
     os.environ["BST_OPERATOR_PUBKEY_PATH"] = str(pubkey_path)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -343,7 +349,9 @@ def test_step0_recipe_rejects_tampered_signature(tmp_path, monkeypatch) -> None:
 
     # Flip the first hex digit of the signature (still valid hex, wrong value).
     flipped = "0" if signed.sig[0] != "0" else "1"
-    tampered = mission_text.replace(f"sig: {signed.sig}", f"sig: {flipped}{signed.sig[1:]}")
+    tampered = mission_text.replace(
+        f"sig: {signed.sig}", f"sig: {flipped}{signed.sig[1:]}"
+    )
     assert tampered != mission_text
 
     monkeypatch.chdir(tmp_path)
@@ -390,7 +398,9 @@ def test_step0_recipe_runs_under_uv_run_python(tmp_path) -> None:
     except FileNotFoundError:
         pytest.skip("uv not available in this environment")
     if result.returncode != 0 and "ok " not in result.stdout:
-        pytest.skip(f"uv run could not launch the recipe: {result.stderr.strip()[:200]}")
+        pytest.skip(
+            f"uv run could not launch the recipe: {result.stderr.strip()[:200]}"
+        )
     assert "ok True" in result.stdout
 
 
@@ -422,7 +432,9 @@ def test_render_is_pure() -> None:
     # forbidden-call substring scan below.
     allowed_top = {"__future__", "dataclasses", "typing", "bst_coffee"}
     leaked = imported_top - allowed_top
-    assert not leaked, f"templates.py must import only {allowed_top}; found: {sorted(leaked)}"
+    assert not leaked, (
+        f"templates.py must import only {allowed_top}; found: {sorted(leaked)}"
+    )
     # Any ``bst_coffee`` import must be the PURE P0 sibling only — never the impure
     # orchestrator or any IO-bearing module — so the no-coupling intent survives
     # even though the reference is type-only.
@@ -465,6 +477,69 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # ci: #246 Phase 2 — ruff format reflow + format-check gate — repo-wide format churn.
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "scripts/gen-memory-index.py",
+        "scripts/mint-manifest.py",
+        "src/bst_coffee/__init__.py",
+        "src/bst_coffee/cli.py",
+        "src/bst_coffee/coffee_cost.py",
+        "src/bst_coffee/config.py",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/cost_report.py",
+        "src/bst_coffee/export_cost.py",
+        "src/bst_coffee/l0/hook_gate.py",
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/maw/mailbox.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/status.py",
+        "src/bst_coffee/maw/templates.py",
+        "src/bst_coffee/memory/store.py",
+        "src/bst_coffee/pipeline_runner.py",
+        "src/bst_coffee/release.py",
+        "tests/test_banner_extension.py",
+        "tests/test_cli.py",
+        "tests/test_coffee_cost.py",
+        "tests/test_config.py",
+        "tests/test_consolidate.py",
+        "tests/test_contributors.py",
+        "tests/test_cost_report.py",
+        "tests/test_csv_io.py",
+        "tests/test_drive_cli.py",
+        "tests/test_export_cost.py",
+        "tests/test_fx_cache.py",
+        "tests/test_gh_shim.py",
+        "tests/test_ico_pricing.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_hook_wrapper.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_log_emit.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline.py",
+        "tests/test_pipeline_runner.py",
+        "tests/test_quote_cli.py",
+        "tests/test_rate_fetchers.py",
+        "tests/test_refresh_role_tokens.py",
+        "tests/test_release.py",
+        "tests/test_report_cli.py",
+        "uv.lock",
         # ci: #246 static-analysis gate (ruff lint + mypy) — repo-wide lint/mypy churn.
         ".github/workflows/ci.yml",
         "CHANGELOG.md",

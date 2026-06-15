@@ -132,13 +132,32 @@ def test_core_has_no_io() -> None:
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module and node.col_offset == 0
     }
-    assert core_imports <= {"__future__", "re"}, f"core imports IO: {sorted(core_imports)}"
+    assert core_imports <= {"__future__", "re"}, (
+        f"core imports IO: {sorted(core_imports)}"
+    )
 
-    forbidden = ["open(", "subprocess", "socket", "urllib", "requests",
-                 ".read_text", ".write_text", "glob.", "datetime", "time.", "Path("]
+    forbidden = [
+        "open(",
+        "subprocess",
+        "socket",
+        "urllib",
+        "requests",
+        ".read_text",
+        ".write_text",
+        "glob.",
+        "datetime",
+        "time.",
+        "Path(",
+    ]
     pure_fns = [
-        gen.extract_refs, gen.slug, gen.github_anchor, gen.parse_frontmatter,
-        gen.derive_row, gen.sections_from_markdown, gen.render_index, gen.build_index,
+        gen.extract_refs,
+        gen.slug,
+        gen.github_anchor,
+        gen.parse_frontmatter,
+        gen.derive_row,
+        gen.sections_from_markdown,
+        gen.render_index,
+        gen.build_index,
     ]
     for fn in pure_fns:
         fn_src = inspect.getsource(fn)
@@ -163,6 +182,69 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # ci: #246 Phase 2 — ruff format reflow + format-check gate — repo-wide format churn.
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "scripts/gen-memory-index.py",
+        "scripts/mint-manifest.py",
+        "src/bst_coffee/__init__.py",
+        "src/bst_coffee/cli.py",
+        "src/bst_coffee/coffee_cost.py",
+        "src/bst_coffee/config.py",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/cost_report.py",
+        "src/bst_coffee/export_cost.py",
+        "src/bst_coffee/l0/hook_gate.py",
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/maw/mailbox.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/status.py",
+        "src/bst_coffee/maw/templates.py",
+        "src/bst_coffee/memory/store.py",
+        "src/bst_coffee/pipeline_runner.py",
+        "src/bst_coffee/release.py",
+        "tests/test_banner_extension.py",
+        "tests/test_cli.py",
+        "tests/test_coffee_cost.py",
+        "tests/test_config.py",
+        "tests/test_consolidate.py",
+        "tests/test_contributors.py",
+        "tests/test_cost_report.py",
+        "tests/test_csv_io.py",
+        "tests/test_drive_cli.py",
+        "tests/test_export_cost.py",
+        "tests/test_fx_cache.py",
+        "tests/test_gh_shim.py",
+        "tests/test_ico_pricing.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_hook_wrapper.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_log_emit.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline.py",
+        "tests/test_pipeline_runner.py",
+        "tests/test_quote_cli.py",
+        "tests/test_rate_fetchers.py",
+        "tests/test_refresh_role_tokens.py",
+        "tests/test_release.py",
+        "tests/test_report_cli.py",
+        "uv.lock",
         # ci: #246 static-analysis gate (ruff lint + mypy) — repo-wide lint/mypy churn.
         ".github/workflows/ci.yml",
         "CHANGELOG.md",

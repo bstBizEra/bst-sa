@@ -33,7 +33,10 @@ def test_api_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "bst_coffee.exchange_rate.get_usd_lak_rate", lambda: LAST_KNOWN_RATE
     )
-    assert calculate_lak_cost(100, exchange_rate=None) == 100 * LAST_KNOWN_RATE * LANDED_MULTIPLIER
+    assert (
+        calculate_lak_cost(100, exchange_rate=None)
+        == 100 * LAST_KNOWN_RATE * LANDED_MULTIPLIER
+    )
 
 
 # --- #220: itemized configurable landed-cost model ------------------------
@@ -77,7 +80,9 @@ def test_vat_compounds_on_duty_paid_not_cif() -> None:
 
 def test_back_compat_rates_none_is_legacy() -> None:
     """rates=None reproduces the legacy × LANDED_MULTIPLIER exactly (ISSUE-001)."""
-    assert calculate_lak_cost(100, exchange_rate=20000) == 100 * 20000 * LANDED_MULTIPLIER
+    assert (
+        calculate_lak_cost(100, exchange_rate=20000) == 100 * 20000 * LANDED_MULTIPLIER
+    )
     assert (
         calculate_lak_cost(100, exchange_rate=20000, rates=None)
         == 100 * 20000 * LANDED_MULTIPLIER
@@ -129,8 +134,16 @@ def test_default_duty_by_type_and_helper() -> None:
     assert DEFAULT_DUTY_BY_TYPE["roasted"] == 0.20
     green = default_landed_rates("green")
     assert green.duty_pct == 0.05
-    assert (green.vat_pct, green.freight_usd, green.insurance_pct, green.handling_usd) == (
-        0.10, 0.30, 0.01, 0.10,
+    assert (
+        green.vat_pct,
+        green.freight_usd,
+        green.insurance_pct,
+        green.handling_usd,
+    ) == (
+        0.10,
+        0.30,
+        0.01,
+        0.10,
     )
     roasted = default_landed_rates("roasted")
     assert roasted.duty_pct == 0.20
@@ -145,8 +158,15 @@ def test_landed_breakdown_keys_and_values() -> None:
     """landed_breakdown exposes every stage of the stack with the exact values."""
     bd = landed_breakdown(64.0, _STACK_RATES)
     assert set(bd) == {
-        "fob", "freight", "insurance", "cif", "duty", "duty_paid", "vat",
-        "handling", "landed",
+        "fob",
+        "freight",
+        "insurance",
+        "cif",
+        "duty",
+        "duty_paid",
+        "vat",
+        "handling",
+        "landed",
     }
     assert bd["fob"] == 64.0
     assert bd["freight"] == 16.0

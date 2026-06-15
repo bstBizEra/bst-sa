@@ -67,16 +67,18 @@ def hmac_seed(secret: bytes) -> bytes:
     return hmac.new(secret, b"", hashlib.sha256).digest()
 
 
-def compute_entry_hmac(secret: bytes, prev_hmac: bytes, entry_canonical: bytes) -> bytes:
+def compute_entry_hmac(
+    secret: bytes, prev_hmac: bytes, entry_canonical: bytes
+) -> bytes:
     """``entry_hmac = HMAC(secret, prev_hmac || entry_json)`` (raw bytes)."""
     return hmac.new(secret, prev_hmac + entry_canonical, hashlib.sha256).digest()
 
 
 def canonical_entry_json(entry_without_hmac: dict[str, Any]) -> bytes:
     """Deterministic JSON encoding for chain input: sorted keys, no whitespace."""
-    return json.dumps(
-        entry_without_hmac, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
+    return json.dumps(entry_without_hmac, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
 
 
 def verify_chain(
@@ -140,9 +142,7 @@ class LogState:
                     continue
                 try:
                     stored_hex = json.loads(line)["entry_hmac"]
-                    self._prev_hmac = bytes.fromhex(
-                        stored_hex.removeprefix("sha256:")
-                    )
+                    self._prev_hmac = bytes.fromhex(stored_hex.removeprefix("sha256:"))
                 except (json.JSONDecodeError, KeyError, ValueError):
                     # Skip malformed lines for prev_hmac purposes; chain
                     # verification will surface the break.
@@ -160,9 +160,7 @@ class LogState:
         into a 503 response.
         """
         with self._lock:
-            received_at = datetime.fromtimestamp(
-                self._clock(), tz=UTC
-            ).isoformat()
+            received_at = datetime.fromtimestamp(self._clock(), tz=UTC).isoformat()
             entry_without_hmac: dict[str, Any] = {
                 "schema_version": SCHEMA_VERSION,
                 "stream": stream,
@@ -261,9 +259,7 @@ def make_write_handler(
                 self._send_status(400, {"error": "event_not_object"})
                 return
             try:
-                stored = state.append_entry(
-                    client_event=client_event, stream=stream
-                )
+                stored = state.append_entry(client_event=client_event, stream=stream)
             except OSError as e:
                 self._send_status(503, {"error": "fsync_failed", "detail": str(e)})
                 return
@@ -325,9 +321,7 @@ def make_read_handler(
                 return
             try:
                 content = (
-                    state.log_path.read_bytes()
-                    if state.log_path.is_file()
-                    else b""
+                    state.log_path.read_bytes() if state.log_path.is_file() else b""
                 )
             except OSError as e:
                 self._send_status(503, {"error": "log_read_failed", "detail": str(e)})
@@ -419,9 +413,7 @@ def start_servers(
     )
     read_server = _ThreadingServer(("127.0.0.1", read_port), read_handler)
 
-    write_thread = threading.Thread(
-        target=write_server.serve_forever, daemon=True
-    )
+    write_thread = threading.Thread(target=write_server.serve_forever, daemon=True)
     read_thread = threading.Thread(target=read_server.serve_forever, daemon=True)
     write_thread.start()
     read_thread.start()

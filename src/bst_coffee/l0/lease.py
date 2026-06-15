@@ -86,16 +86,16 @@ class ToolLease:
     manifest that authorized it without requiring a join on manifest_hash.
     """
 
-    lease_id: str           # shim-minted ULID (not PID — avoids reuse)
-    manifest_hash: str      # from MissionManifest.manifest_hash
-    capability: str         # tool key (e.g. "gh_comment")
-    target: str             # normalized target string
-    issued_at: float        # wall-clock at issuance (time.time())
-    valid_until: float      # issued_at + window_secs
-    tool_call_id: str       # separate shim-minted ULID for the wrapper call
-    agent_host_id: str      # socket.gethostname() at issuance
+    lease_id: str  # shim-minted ULID (not PID — avoids reuse)
+    manifest_hash: str  # from MissionManifest.manifest_hash
+    capability: str  # tool key (e.g. "gh_comment")
+    target: str  # normalized target string
+    issued_at: float  # wall-clock at issuance (time.time())
+    valid_until: float  # issued_at + window_secs
+    tool_call_id: str  # separate shim-minted ULID for the wrapper call
+    agent_host_id: str  # socket.gethostname() at issuance
     agent_process_pid: int  # os.getpid() at issuance
-    nonce_consumed: str     # manifest nonce (already recorded by SpentNonceLog)
+    nonce_consumed: str  # manifest nonce (already recorded by SpentNonceLog)
 
 
 # ---------------------------------------------------------------------------
@@ -220,29 +220,33 @@ class LeaseTracker:
                 nonce_consumed=nonce,
             )
         except Exception as exc:
-            self._sink.record_event({
-                "event_type": "lease_issuance_failed",
-                "capability": capability,
-                "target": target,
-                "error": str(exc),
-                "ts": now,
-            })
+            self._sink.record_event(
+                {
+                    "event_type": "lease_issuance_failed",
+                    "capability": capability,
+                    "target": target,
+                    "error": str(exc),
+                    "ts": now,
+                }
+            )
             raise LeaseIssuanceError(f"lease construction failed: {exc}") from exc
 
         with self._lock:
             self._active[lease.lease_id] = lease
 
         try:
-            self._sink.record_event({
-                "event_type": "lease_issued",
-                "lease_id": lease.lease_id,
-                "tool_call_id": lease.tool_call_id,
-                "capability": capability,
-                "target": target,
-                "manifest_hash": manifest_hash,
-                "valid_until": lease.valid_until,
-                "ts": now,
-            })
+            self._sink.record_event(
+                {
+                    "event_type": "lease_issued",
+                    "lease_id": lease.lease_id,
+                    "tool_call_id": lease.tool_call_id,
+                    "capability": capability,
+                    "target": target,
+                    "manifest_hash": manifest_hash,
+                    "valid_until": lease.valid_until,
+                    "ts": now,
+                }
+            )
         except Exception as exc:
             # Sink failure AFTER the lease is stored: remove and best-effort log.
             # The record_event call itself may also fail if the sink is dead —
@@ -250,16 +254,20 @@ class LeaseTracker:
             with self._lock:
                 self._active.pop(lease.lease_id, None)
             try:
-                self._sink.record_event({
-                    "event_type": "lease_issuance_failed",
-                    "capability": capability,
-                    "target": target,
-                    "error": f"sink unavailable: {exc}",
-                    "ts": now,
-                })
+                self._sink.record_event(
+                    {
+                        "event_type": "lease_issuance_failed",
+                        "capability": capability,
+                        "target": target,
+                        "error": f"sink unavailable: {exc}",
+                        "ts": now,
+                    }
+                )
             except Exception:
                 pass
-            raise LeaseIssuanceError(f"sink unavailable during issuance: {exc}") from exc
+            raise LeaseIssuanceError(
+                f"sink unavailable during issuance: {exc}"
+            ) from exc
 
         return lease
 
@@ -274,11 +282,13 @@ class LeaseTracker:
                 return
             self._completed.add(lease_id)
 
-        self._sink.record_event({
-            "event_type": "tool_call_completed",
-            "lease_id": lease_id,
-            "ts": self._clock(),
-        })
+        self._sink.record_event(
+            {
+                "event_type": "tool_call_completed",
+                "lease_id": lease_id,
+                "ts": self._clock(),
+            }
+        )
 
     def consume(self, lease_id: str) -> None:
         """Final lifecycle state: remove lease from _active.
@@ -295,11 +305,13 @@ class LeaseTracker:
             self._completed.discard(lease_id)
 
         if not already_completed:
-            self._sink.record_event({
-                "event_type": "tool_call_completed",
-                "lease_id": lease_id,
-                "ts": self._clock(),
-            })
+            self._sink.record_event(
+                {
+                    "event_type": "tool_call_completed",
+                    "lease_id": lease_id,
+                    "ts": self._clock(),
+                }
+            )
 
     def reap_expired(self, now: float) -> list[ToolLease]:
         """Remove leases past valid_until + grace_secs and log lease_reaped.
@@ -316,16 +328,18 @@ class LeaseTracker:
                     self._completed.discard(lease_id)
 
         for lease in to_reap:
-            self._sink.record_event({
-                "event_type": "tool_call_lease_reaped",
-                "lease_id": lease.lease_id,
-                "capability": lease.capability,
-                "target": lease.target,
-                "issued_at": lease.issued_at,
-                "valid_until": lease.valid_until,
-                "reaped_at": now,
-                "ts": now,
-            })
+            self._sink.record_event(
+                {
+                    "event_type": "tool_call_lease_reaped",
+                    "lease_id": lease.lease_id,
+                    "capability": lease.capability,
+                    "target": lease.target,
+                    "issued_at": lease.issued_at,
+                    "valid_until": lease.valid_until,
+                    "reaped_at": now,
+                    "ts": now,
+                }
+            )
 
         return to_reap
 
@@ -334,9 +348,7 @@ class LeaseTracker:
         with self._lock:
             return list(self._active.values())
 
-    def get_overrun(
-        self, capability: str, target: str, now: float
-    ) -> ToolLease | None:
+    def get_overrun(self, capability: str, target: str, now: float) -> ToolLease | None:
         """Return an overrun lease for (capability, target) if one exists.
 
         A lease is overrun when ``now > lease.issued_at + overrun_bound``.

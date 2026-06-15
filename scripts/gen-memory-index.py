@@ -221,7 +221,9 @@ def render_index(sections: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_index(memory_text: str, rrr_files: list[tuple[str, str]] | None = None) -> str:
+def build_index(
+    memory_text: str, rrr_files: list[tuple[str, str]] | None = None
+) -> str:
     """Compose the index from the root archive plus any per-entry files. Pure.
 
     ``memory_text`` is ``memory.md``'s content (linked via ``../memory.md``);
@@ -253,7 +255,9 @@ def main() -> int:
     out_path = repo_root / "memory" / "INDEX.md"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(build_index(memory_text, rrr_files), encoding="utf-8")
-    print(f"wrote {out_path.relative_to(repo_root)} ({len(rrr_files)} rrr file(s) merged)")
+    print(
+        f"wrote {out_path.relative_to(repo_root)} ({len(rrr_files)} rrr file(s) merged)"
+    )
     return 0
 
 

@@ -95,9 +95,7 @@ def format_message(msg: Message) -> str:
     return f"<!-- MAW-MSG {MARKER_VERSION}\n{line}\n-->"
 
 
-def parse_inbox(
-    text: str, *, recipient: int | None = None
-) -> tuple[Message, ...]:
+def parse_inbox(text: str, *, recipient: int | None = None) -> tuple[Message, ...]:
     """Extract every well-formed message from ``text``, in document order.
 
     Scans ``text`` for canonical ``MAW-MSG`` blocks and builds a :class:`Message`

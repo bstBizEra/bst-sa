@@ -12,6 +12,7 @@ def test_full_pipeline_defaults() -> None:
     from bst_coffee.coffee_cost import calculate_lak_cost
     from bst_coffee.ico_normalizer import cents_per_lb_to_usd_per_kg
     from bst_coffee.selling_price import suggest_retail_price
+
     expected = suggest_retail_price(
         calculate_lak_cost(cents_per_lb_to_usd_per_kg(200.0)),
         margin_pct=DEFAULT_MARGIN,
@@ -41,6 +42,7 @@ def test_no_formula_in_pipeline() -> None:
     src = pathlib.Path(__file__).parent.parent / "src" / "bst_coffee" / "pipeline.py"
     text = src.read_text()
     import re
+
     # Allow 0 and 1 (comparison literals); reject any other numeric constant
     forbidden = re.findall(r"\b(?!0\b|1\b)\d+(?:\.\d+)?\b", text)
     assert not forbidden, f"Numeric literals found in pipeline.py: {forbidden}"

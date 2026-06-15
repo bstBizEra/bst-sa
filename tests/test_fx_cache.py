@@ -32,16 +32,24 @@ def test_default_ttl_is_6h() -> None:
 
 
 def test_cache_status_fresh() -> None:
-    assert cache_status({"rate": 21750.0, "fetched_at": _NOW - 10}, _NOW, _TTL) == "fresh"
+    assert (
+        cache_status({"rate": 21750.0, "fetched_at": _NOW - 10}, _NOW, _TTL) == "fresh"
+    )
 
 
 def test_cache_status_at_ttl_boundary_is_fresh() -> None:
     """Exactly at the TTL boundary is inclusive → fresh."""
-    assert cache_status({"rate": 21750.0, "fetched_at": _NOW - _TTL}, _NOW, _TTL) == "fresh"
+    assert (
+        cache_status({"rate": 21750.0, "fetched_at": _NOW - _TTL}, _NOW, _TTL)
+        == "fresh"
+    )
 
 
 def test_cache_status_stale() -> None:
-    assert cache_status({"rate": 21750.0, "fetched_at": _NOW - _TTL - 1}, _NOW, _TTL) == "stale"
+    assert (
+        cache_status({"rate": 21750.0, "fetched_at": _NOW - _TTL - 1}, _NOW, _TTL)
+        == "stale"
+    )
 
 
 def test_cache_status_none_is_miss() -> None:
@@ -52,13 +60,13 @@ def test_cache_status_none_is_miss() -> None:
     "entry",
     [
         {},
-        {"rate": 21750.0},                       # missing fetched_at
-        {"fetched_at": _NOW},                    # missing rate
-        {"rate": 0, "fetched_at": _NOW},         # non-positive rate
+        {"rate": 21750.0},  # missing fetched_at
+        {"fetched_at": _NOW},  # missing rate
+        {"rate": 0, "fetched_at": _NOW},  # non-positive rate
         {"rate": -5, "fetched_at": _NOW},
-        {"rate": "x", "fetched_at": _NOW},       # non-numeric rate
-        {"rate": True, "fetched_at": _NOW},      # bool is not a rate
-        {"rate": 21750.0, "fetched_at": "soon"}, # non-numeric fetched_at
+        {"rate": "x", "fetched_at": _NOW},  # non-numeric rate
+        {"rate": True, "fetched_at": _NOW},  # bool is not a rate
+        {"rate": 21750.0, "fetched_at": "soon"},  # non-numeric fetched_at
     ],
 )
 def test_cache_status_malformed_is_miss(entry: dict) -> None:
@@ -165,8 +173,12 @@ def test_resolve_fresh_forced_fetches_and_updates(tmp_path: Path) -> None:
     write_cache(path, 21750.0, _NOW - 10)  # fresh
     fetcher = _CountingFetcher(21900.0)
     rate = resolve_rate(
-        fetcher=fetcher, now=_NOW, ttl_seconds=_TTL, cache_path=path,
-        last_known=21500.0, force=True,
+        fetcher=fetcher,
+        now=_NOW,
+        ttl_seconds=_TTL,
+        cache_path=path,
+        last_known=21500.0,
+        force=True,
     )
     assert rate == 21900.0
     assert fetcher.calls == 1

@@ -158,7 +158,7 @@ def _with_retry(
         except Exception as exc:  # noqa: BLE001 — re-raised below unless retryable
             if attempt == attempts - 1 or not retry_on(exc):
                 raise
-            sleep(min(base_delay * (2 ** attempt), _RETRY_MAX_DELAY))
+            sleep(min(base_delay * (2**attempt), _RETRY_MAX_DELAY))
     raise AssertionError("unreachable")  # pragma: no cover
 
 
@@ -420,7 +420,9 @@ def run_once(
         else:
             text = render(template_for(role, issue, pr))
             dispatcher.dispatch(action.agent, text, issue=issue)  # type: ignore[arg-type]
-            print(f"DISPATCH: {action.kind} -> {role} (pane {action.agent}) on #{issue}")
+            print(
+                f"DISPATCH: {action.kind} -> {role} (pane {action.agent}) on #{issue}"
+            )
     else:
         print(_gate_notice(action, issue, pr))
     return action
@@ -491,7 +493,9 @@ def drive(
         if action.kind == "await_ci":
             ci_polls += 1
             if ci_polls > max_ci_polls:
-                print(f"HALT: stalled — CI still pending after {max_ci_polls} polls on #{issue}")
+                print(
+                    f"HALT: stalled — CI still pending after {max_ci_polls} polls on #{issue}"
+                )
                 return DriveResult(actions, "stalled", last_pr)
             sleep(ci_poll_interval)  # bounded poll — not a tight gh loop
             continue
@@ -501,7 +505,9 @@ def drive(
         repeats = repeats + 1 if (prev_state is not None and state == prev_state) else 1
         prev_state = state
         if repeats >= stall_limit:
-            print(f"HALT: stalled at {action.kind} on #{issue} ({stall_limit} no-advance cycles)")
+            print(
+                f"HALT: stalled at {action.kind} on #{issue} ({stall_limit} no-advance cycles)"
+            )
             return DriveResult(actions, "stalled", last_pr)
 
     return DriveResult(actions, "exhausted", last_pr)
@@ -582,7 +588,14 @@ class GitHubReader:
             lambda: subprocess.run(
                 # title,number are surfaced for the read-only status board (#169);
                 # build_state ignores them, summarize() reads them off raw["issue"].
-                ["gh", "issue", "view", str(issue), "--json", "state,comments,title,number"],
+                [
+                    "gh",
+                    "issue",
+                    "view",
+                    str(issue),
+                    "--json",
+                    "state,comments,title,number",
+                ],
                 capture_output=True,
                 text=True,
                 check=True,
@@ -676,7 +689,17 @@ def list_closed_issues(limit: int = 30) -> list[int]:
     import json
 
     result = subprocess.run(
-        ["gh", "issue", "list", "--state", "closed", "--limit", str(limit), "--json", "number"],
+        [
+            "gh",
+            "issue",
+            "list",
+            "--state",
+            "closed",
+            "--limit",
+            str(limit),
+            "--json",
+            "number",
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -848,7 +871,11 @@ class TmuxDispatcher:
             )
 
         def send(*keys: str) -> None:
-            _tmux(lambda: subprocess.run(["tmux", "send-keys", "-t", target, *keys], check=True))
+            _tmux(
+                lambda: subprocess.run(
+                    ["tmux", "send-keys", "-t", target, *keys], check=True
+                )
+            )
 
         send("Escape")  # 1. drop stray/partial input
         send("C-u")  # 2. kill the input line
