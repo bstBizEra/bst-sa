@@ -197,6 +197,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # docs(governance): #253 lean engineering gate — minimality policy + AGENTS.md section.
+        "AGENTS.md",
+        "docs/governance/BST-SA_MINIMALITY_POLICY.md",
         # docs(memory): #251 rrr-backfill #2 — captured v0.23→v0.32 arc.
         "CHANGELOG.md",
         "memory.md",
