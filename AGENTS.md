@@ -57,6 +57,17 @@ A **human** is always the approver: approves the plan, and merges the PR.
 - 🛑 **Coach/operator git on the shared repo runs via `sg bst-agent`.** Any coach/founder/operator git op on the shared `/opt/bst-sa` `.git` that writes objects (`fetch`, `commit`, `merge`) MUST run under `sg bst-agent` — or be followed by a root ownership-normalize — never as plain `vily`. A `vily`-owned write leaves `vily:vily` objects in the shared `.git` that the `bst-agent`-fenced seats cannot write, silently blocking the next agent commit. Complementary to 🛑 *Agent-worktree git/gh runs only under the worktree's owner* (which scopes the agent side); this scopes the coach/operator side. *Promoted under § Rule Promotion Trigger (b): 2 occurrences — the #137 self-driving-capstone seam 5 (ENGIN blocked committing over `vily:vily` objects) and the #60-era cross-user ownership episodes; see `memory.md` self-driving-capstone rrr for provenance.*
 - 🛑 **Fenced missions and commands use BARE `uv run …` — never a `PATH=` prefix, never pipes.** Start every bash command with a granted prefix (`git`, `gh`, `uv run`, `python3`). After the P3 token-shim adoption put `uv` on the launch PATH (`scripts/shim` + `venv_hub` first), a command that *starts with* `PATH=…:$PATH uv run …` no longer starts with a granted prefix and L0 **DENIES** it; the gate likewise denies shell `|` pipes. Write recipes flush bare-prefixed, splitting any pipeline into separate calls. *Promoted under § Rule Promotion Trigger (b): surfaced live (REV's `PATH=…venv_hub uv run pytest` was `capability_denied` during the #190 review) and now a deterministic consequence of the P3-adopted launch PATH — every `PATH=`-prefixed or piped command is denied; see `memory.md` self-driving-capstone rrr + `knowledge/playbooks/self-driving-loop-operations.md` for provenance.*
 
+## Lean Engineering
+
+The **BST-SA Lean Engineering Gate** — build the minimum that correctly solves the task, no more. Default mode is **advisory** (it shapes plans; it never blocks/fails CI).
+
+- **Minimality ladder** — for any unit of work ask in order, stop at the first that suffices: ① does it need to exist at all? → ② reuse existing behavior/code → ③ a stdlib/framework feature → ④ an existing dependency → ⑤ one simple new path → ⑥ the minimum change to existing code.
+- **HARD INVARIANTS are never traded for leanness** — the +1/merge human gates, P6 identity-gating (#205), signed missions, money-correctness in the cost/price math, git-canonical (data-loss prevention), fail-closed L0. Lean trims effort/surface, never correctness/safety.
+- **Deliberate shortcuts carry a `bst-lean:` comment** (ceiling · upgrade-trigger · owner · review-date · rollback-path) so the debt is visible, owned, and reversible.
+- **The architect sets the mode at plan time** (advisory / enforced / aggressive / disabled — `disabled` for invariant-heavy security/financial/identity/L0 work) and validates scope + version tier. This formalizes existing practice (the reuse-first plans already do this).
+
+Full doctrine — the ladder, the invariants, the modes, the debt convention, and the trigger-gated deferred phases: **[`docs/governance/BST-SA_MINIMALITY_POLICY.md`](docs/governance/BST-SA_MINIMALITY_POLICY.md)**.
+
 ## Rule Promotion
 
 A learning lives in `memory.md` until it meets an **objective bar — ANY one of:**
