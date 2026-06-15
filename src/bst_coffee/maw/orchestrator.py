@@ -39,10 +39,10 @@ import re
 import secrets
 import subprocess
 import time
-from collections.abc import Mapping
-from datetime import datetime, timezone
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable, NamedTuple, Protocol
+from typing import NamedTuple, Protocol
 
 from bst_coffee.maw.controller import Action, MawState, next_action
 from bst_coffee.maw.mailbox import Message, format_message, parse_inbox
@@ -879,7 +879,7 @@ class TmuxDispatcher:
 
     def _mint_ts(self) -> str:
         """Mint an ISO-8601 UTC timestamp for the envelope (impure clock)."""
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(UTC).isoformat()
 
     def _mint_nonce(self) -> str:
         """Mint a random hex nonce for the envelope (impure randomness)."""

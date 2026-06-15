@@ -17,12 +17,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import Callable
-
-# The tmux window the dispatcher targets, overridable for the pilot (#237). The
-# real team runs in ``ai-bst-sa:0`` (panes ``.{1,2,3}``); ``brain`` stays the
-# default so nothing changes for an unset environment.
-_DEFAULT_TMUX_WINDOW = "brain"
+from collections.abc import Callable
 
 from bst_coffee.maw.orchestrator import (
     RETRY_ATTEMPTS,
@@ -31,6 +26,11 @@ from bst_coffee.maw.orchestrator import (
     TmuxDispatcher,
     drive,
 )
+
+# The tmux window the dispatcher targets, overridable for the pilot (#237). The
+# real team runs in ``ai-bst-sa:0`` (panes ``.{1,2,3}``); ``brain`` stays the
+# default so nothing changes for an unset environment.
+_DEFAULT_TMUX_WINDOW = "brain"
 
 # Bounded total loop length per kick — the stall guard / CI-poll cap are the real
 # bounds; this is the hard ceiling (never `while True`).

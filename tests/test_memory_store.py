@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from bst_coffee.memory.store import MemoryRecord, MemoryStore
+
+from bst_coffee.memory.store import MemoryStore
 
 
 @pytest.fixture

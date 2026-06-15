@@ -10,11 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-from bst_coffee.l0.lease import LeaseTracker, _REAP_GRACE_SECS
-from bst_coffee.l0.monitor import RuntimeMonitor, _LEASE_REAP_SECS
-
+from bst_coffee.l0.lease import _REAP_GRACE_SECS, LeaseTracker
+from bst_coffee.l0.monitor import _LEASE_REAP_SECS, RuntimeMonitor
 
 # ---------------------------------------------------------------------------
 # Helpers

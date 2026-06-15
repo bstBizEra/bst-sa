@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -35,7 +35,7 @@ class MemoryStore:
         self._conn.commit()
 
     def add(self, topic: str, content: str, source_task: str = "") -> MemoryRecord:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         cur = self._conn.execute(
             "INSERT INTO memories (topic, content, source, created) VALUES (?, ?, ?, ?)",
             (topic, content, source_task, now),

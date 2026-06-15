@@ -5,9 +5,9 @@ Delegates to the four existing stage modules — no formula constants here.
 
 from __future__ import annotations
 
-from bst_coffee.ico_normalizer import cents_per_lb_to_usd_per_kg
 from bst_coffee.coffee_cost import calculate_lak_cost
-from bst_coffee.selling_price import suggest_retail_price, DEFAULT_MARGIN
+from bst_coffee.ico_normalizer import cents_per_lb_to_usd_per_kg
+from bst_coffee.selling_price import DEFAULT_MARGIN, suggest_retail_price
 
 
 def compute_selling_price(

@@ -25,7 +25,6 @@ follow-up).
 from __future__ import annotations
 
 import json
-import socket
 import urllib.error
 import urllib.request
 from typing import Any
@@ -122,13 +121,7 @@ class SinkClient:
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 return resp.status == 200
-        except (
-            urllib.error.HTTPError,
-            urllib.error.URLError,
-            socket.timeout,
-            ConnectionError,
-            TimeoutError,
-        ):
+        except (urllib.error.HTTPError, urllib.error.URLError, ConnectionError, TimeoutError):
             return False
 
     def _post(self, route: str, event: dict[str, Any]) -> bool:
@@ -149,11 +142,11 @@ class SinkClient:
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 return resp.status == 200
-        except urllib.error.HTTPError as e:
+        except urllib.error.HTTPError:
             # Non-200 HTTP responses: 401, 503, etc. Application-level
             # rejection — return False, do not raise.
             return False
-        except (urllib.error.URLError, socket.timeout, ConnectionError, TimeoutError) as e:
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
             # Connection-level failure — server unreachable. Fail-closed
             # signal.
             raise SinkUnavailableError(

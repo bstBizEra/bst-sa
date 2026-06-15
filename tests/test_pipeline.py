@@ -1,7 +1,7 @@
 """Tests for pipeline.compute_selling_price — issue #100."""
 
-import importlib
 import pathlib
+
 import pytest
 
 from bst_coffee.pipeline import compute_selling_price
@@ -9,8 +9,8 @@ from bst_coffee.selling_price import DEFAULT_MARGIN
 
 
 def test_full_pipeline_defaults() -> None:
-    from bst_coffee.ico_normalizer import cents_per_lb_to_usd_per_kg
     from bst_coffee.coffee_cost import calculate_lak_cost
+    from bst_coffee.ico_normalizer import cents_per_lb_to_usd_per_kg
     from bst_coffee.selling_price import suggest_retail_price
     expected = suggest_retail_price(
         calculate_lak_cost(cents_per_lb_to_usd_per_kg(200.0)),

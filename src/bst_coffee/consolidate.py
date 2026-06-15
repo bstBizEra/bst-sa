@@ -21,12 +21,12 @@ was read for config-block shape only. Nothing copied. The larger
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import json
 import re
 import subprocess
-from typing import Callable
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass
@@ -249,7 +249,8 @@ def run_consolidation_pass(
     a no-op) and AC #3 (never pushes main directly).
     """
     if runner is None:
-        runner = lambda cmd: subprocess.run(cmd, check=True, capture_output=True)
+        def runner(cmd):
+            return subprocess.run(cmd, check=True, capture_output=True)
 
     state = _read_state(state_path)
 

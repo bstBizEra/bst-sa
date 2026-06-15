@@ -113,7 +113,7 @@ def test_body_marker_lookalike_is_safe() -> None:
 def test_message_is_frozen() -> None:
     """Message is a frozen dataclass — a parsed message cannot be mutated."""
     msg = Message(sender=1, recipient=2, issue=1, kind="note", body="x")
-    with pytest.raises(Exception):
+    with pytest.raises(AttributeError):  # frozen → FrozenInstanceError (an AttributeError)
         msg.body = "mutated"  # type: ignore[misc]
 
 
@@ -161,6 +161,52 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # ci: #246 static-analysis gate (ruff lint + mypy) — repo-wide lint/mypy churn.
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "uv.lock",
+        "src/bst_coffee/__init__.py",
+        "src/bst_coffee/config.py",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/exchange_rate.py",
+        "src/bst_coffee/fx_cache.py",
+        "src/bst_coffee/l0/__init__.py",
+        "src/bst_coffee/l0/halt.py",
+        "src/bst_coffee/l0/lease.py",
+        "src/bst_coffee/l0/monitor.py",
+        "src/bst_coffee/l0/shim.py",
+        "src/bst_coffee/l0/sink_client.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/log_emit.py",
+        "src/bst_coffee/maw/drive_cli.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/templates.py",
+        "src/bst_coffee/memory/store.py",
+        "src/bst_coffee/pipeline.py",
+        "tests/test_cost_report.py",
+        "tests/test_drive_cli.py",
+        "tests/test_exchange_rate.py",
+        "tests/test_export_cost.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_memory_store.py",
+        "tests/test_pipeline.py",
+        "tests/test_banner_extension.py",
+        "tests/test_gh_shim.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
         # feat(coffee): #244 ICO-benchmark pricing (new pure core + tests).
         "src/bst_coffee/ico_pricing.py",
         "tests/test_ico_pricing.py",

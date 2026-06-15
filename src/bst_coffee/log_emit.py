@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timezone
-from typing import Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
 
 EmitFn = Callable[[dict], None]
 
@@ -17,7 +17,7 @@ EmitFn = Callable[[dict], None]
 def event(name: str, level: str = "info", **data) -> dict:
     """Build an event dict stamped with UTC ISO-8601 `ts`. Pure — no I/O."""
     return {
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "event": name,
         "level": level,
         **data,

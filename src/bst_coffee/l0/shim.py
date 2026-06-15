@@ -56,21 +56,21 @@ import hashlib
 import json
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from bst_coffee.l0.lease import LeaseIssuanceError, ToolLease
 from bst_coffee.l0.halt import (
     DEFAULT_DRAIN_SECS,
     HaltControllerProtocol,
     _NullHaltController,
 )
-
+from bst_coffee.l0.lease import LeaseIssuanceError, ToolLease
 
 # --- Constants ---
 
@@ -177,19 +177,19 @@ class LeaseTrackerProtocol(Protocol):
         target: str,
         manifest_hash: str,
         nonce: str,
-    ) -> "ToolLease | None": ...
+    ) -> ToolLease | None: ...
 
     def complete(self, lease_id: str) -> None: ...
 
     def consume(self, lease_id: str) -> None: ...
 
-    def reap_expired(self, now: float) -> "list[ToolLease]": ...
+    def reap_expired(self, now: float) -> list[ToolLease]: ...
 
-    def get_active(self) -> "list[ToolLease]": ...
+    def get_active(self) -> list[ToolLease]: ...
 
     def get_overrun(
         self, capability: str, target: str, now: float
-    ) -> "ToolLease | None": ...
+    ) -> ToolLease | None: ...
 
 
 class _NullLeaseTracker:
@@ -271,7 +271,7 @@ class MissionManifest:
         cls,
         *,
         env: dict[str, str] | None = None,
-    ) -> "MissionManifest":
+    ) -> MissionManifest:
         """Load + verify the active manifest.
 
         Reads ``$BST_MANIFEST_PATH`` (JSON file) and ``$BST_OPERATOR_PUBKEY_PATH``
@@ -517,7 +517,7 @@ class ToolShim:
         clock: Callable[[], float] = time.time,
         halt_controller: HaltControllerProtocol | None = None,
         drain_secs: float = DEFAULT_DRAIN_SECS,
-    ) -> "ToolShim":
+    ) -> ToolShim:
         """Build a shim by loading the manifest from environment variables.
 
         If manifest load fails, returns a shim with ``manifest=None`` and the

@@ -21,6 +21,23 @@ Spec: issue #26 comments. Issues: #44 (G1), #45 (G5), #49 (G3), #51 (G6).
 """
 
 # G1: chokepoint + verdicts + manifest.
+# G3: halt controllers (process-level enforcement of HALT verdicts).
+from bst_coffee.l0.halt import (
+    DEFAULT_DRAIN_SECS,
+    HALT_HARD_EXIT_CODE,
+    HaltController,
+    HaltControllerProtocol,
+    RecordingHaltController,
+)
+
+# G6: per-call lease lifecycle + runtime monitor.
+from bst_coffee.l0.lease import (
+    LeaseIssuanceError,
+    LeaseTracker,
+    LeaseWindow,
+    ToolLease,
+)
+from bst_coffee.l0.monitor import RuntimeMonitor
 from bst_coffee.l0.shim import (
     LeaseTrackerProtocol,
     ManifestError,
@@ -35,15 +52,6 @@ from bst_coffee.l0.shim import (
 # concrete ``SinkClient`` class below doesn't shadow it for type-hint users.
 from bst_coffee.l0.shim import SinkClient as SinkProtocol
 
-# G3: halt controllers (process-level enforcement of HALT verdicts).
-from bst_coffee.l0.halt import (
-    DEFAULT_DRAIN_SECS,
-    HALT_HARD_EXIT_CODE,
-    HaltController,
-    HaltControllerProtocol,
-    RecordingHaltController,
-)
-
 # G5: concrete HTTP client + server handles.
 from bst_coffee.l0.sink_client import SinkClient, SinkUnavailableError
 from bst_coffee.l0.sink_server import (
@@ -55,15 +63,6 @@ from bst_coffee.l0.sink_server import (
     start_servers,
     verify_chain,
 )
-
-# G6: per-call lease lifecycle + runtime monitor.
-from bst_coffee.l0.lease import (
-    LeaseIssuanceError,
-    LeaseTracker,
-    LeaseWindow,
-    ToolLease,
-)
-from bst_coffee.l0.monitor import RuntimeMonitor
 
 __all__ = [
     # G1

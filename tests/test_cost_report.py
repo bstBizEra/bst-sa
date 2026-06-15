@@ -15,7 +15,7 @@ def test_normal_batch() -> None:
     rows = [{"price_usd": 100}, {"price_usd": 200}, {"price_usd": 50}]
     out = build_cost_report(rows, exchange_rate=20000)
     assert len(out) == len(rows)
-    for original, reported in zip(rows, out):
+    for original, reported in zip(rows, out, strict=True):
         assert reported["lak_cost"] == original["price_usd"] * 20000 * LANDED_MULTIPLIER
 
 
@@ -117,7 +117,7 @@ def test_report_with_rates_itemized() -> None:
     )
     rows = [{"price_usd": 64}, {"price_usd": 128}]
     out = build_cost_report(rows, exchange_rate=2, rates=rates)
-    for original, reported in zip(rows, out):
+    for original, reported in zip(rows, out, strict=True):
         assert reported["lak_cost"] == calculate_lak_cost(original["price_usd"], 2, rates)
 
 

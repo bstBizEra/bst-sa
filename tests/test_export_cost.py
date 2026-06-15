@@ -93,7 +93,9 @@ def test_conversion_per_entry_type(entry: str, ctype: str, ratio: float) -> None
 def test_stage_applicability() -> None:
     """All fees set; only the entry point's applicable stages contribute."""
     fees = dict(wet_usd=1.0, hulling_usd=1.0, grading_usd=1.0, reject_pct=0.0)
-    mk = lambda e: ExportParams(entry_point=e, coffee_type="arabica", conversion_ratio=1.0, **fees)
+
+    def mk(e):
+        return ExportParams(entry_point=e, coffee_type="arabica", conversion_ratio=1.0, **fees)
     assert cost_breakdown(0.0, mk("cherry"))["processing_total"] == 3.0   # wet+hull+grade
     assert cost_breakdown(0.0, mk("natural"))["processing_total"] == 2.0  # hull+grade
     assert cost_breakdown(0.0, mk("parchment"))["processing_total"] == 2.0

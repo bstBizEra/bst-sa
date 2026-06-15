@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE, get_usd_lak_rate
 
 

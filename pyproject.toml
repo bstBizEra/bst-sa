@@ -1,6 +1,6 @@
 [project]
 name = "bst_coffee"
-version = "0.32.0"
+version = "0.32.1"
 description = "BST-SA multi-agent shipped tasks."
 requires-python = ">=3.12"
 dependencies = [
@@ -16,6 +16,8 @@ bst-maw-drive = "bst_coffee.maw.drive_cli:main"
 [dependency-groups]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
 ]
 
 [build-system]
@@ -32,3 +34,61 @@ packages = ["src/bst_coffee"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+# --- Static-analysis gate (#246 Phase 1: lint + types; format is Phase 2) ---------
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# E501 (line-too-long) is TEMPORARILY ignored — Phase 2 runs `ruff format` (which
+# reflows long lines) and then drops this ignore. Lint debt other than length is fixed.
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# B033 (duplicate set values): the scope-guard `test_no_unrelated_modifications`
+# `expected` sets list the same path twice ON PURPOSE — they accumulate every PR's
+# surface cumulatively, and duplicates across PRs are harmless (a set dedups). The
+# rule stays LIVE everywhere else (src / scripts / non-guard tests).
+"tests/test_banner_extension.py" = ["B033"]
+"tests/test_gh_shim.py" = ["B033"]
+"tests/test_l0_halt.py" = ["B033"]
+"tests/test_l0_hook_gate.py" = ["B033"]
+"tests/test_l0_lease.py" = ["B033"]
+"tests/test_l0_shim.py" = ["B033"]
+"tests/test_l0_sink.py" = ["B033"]
+"tests/test_l0_sink_wiring.py" = ["B033"]
+"tests/test_maw_controller.py" = ["B033"]
+"tests/test_maw_mailbox.py" = ["B033"]
+"tests/test_maw_orchestrator.py" = ["B033"]
+"tests/test_maw_status.py" = ["B033"]
+"tests/test_maw_templates.py" = ["B033"]
+"tests/test_memory_index.py" = ["B033"]
+"tests/test_one_pane_rule.py" = ["B033"]
+"tests/test_pipeline_runner.py" = ["B033"]
+"tests/test_drive_cli.py" = ["B033"]
+
+[tool.mypy]
+# Scoped to the typed PURE cores (#246) — already annotated, so `disallow_untyped_defs`
+# makes the py.typed (#158) claim REAL for this scope without a strict-mode retrofit.
+# The impure shells (cli/orchestrator/rate_fetchers/memory/l0) + tests are out of scope.
+files = [
+    "src/bst_coffee/export_cost.py",
+    "src/bst_coffee/ico_pricing.py",
+    "src/bst_coffee/ico_normalizer.py",
+    "src/bst_coffee/fx_cache.py",
+    "src/bst_coffee/coffee_cost.py",
+    "src/bst_coffee/selling_price.py",
+    "src/bst_coffee/config.py",
+    "src/bst_coffee/cost_report.py",
+    "src/bst_coffee/exchange_rate.py",
+    "src/bst_coffee/maw/controller.py",
+    "src/bst_coffee/maw/mission.py",
+    "src/bst_coffee/maw/templates.py",
+    "src/bst_coffee/maw/mailbox.py",
+]
+ignore_missing_imports = true       # fastmcp / cryptography ship no stubs
+disallow_untyped_defs = true        # the cores are annotated
+warn_unused_ignores = true
+no_implicit_optional = true

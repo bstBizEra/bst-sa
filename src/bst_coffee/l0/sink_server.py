@@ -43,10 +43,11 @@ import os
 import socketserver
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 # --- Constants ---
 
@@ -160,7 +161,7 @@ class LogState:
         """
         with self._lock:
             received_at = datetime.fromtimestamp(
-                self._clock(), tz=timezone.utc
+                self._clock(), tz=UTC
             ).isoformat()
             entry_without_hmac: dict[str, Any] = {
                 "schema_version": SCHEMA_VERSION,

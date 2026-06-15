@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Callable
+from collections.abc import Callable
+from typing import TypeGuard
 
 from bst_coffee.exchange_rate import LAST_KNOWN_RATE  # read-only reuse  # noqa: F401
 
@@ -23,8 +24,12 @@ from bst_coffee.exchange_rate import LAST_KNOWN_RATE  # read-only reuse  # noqa:
 DEFAULT_TTL_SECONDS: float = 21600.0  # 6 hours
 
 
-def _is_number(value: object) -> bool:
-    """True for a real int/float (``bool`` is an int subclass — excluded)."""
+def _is_number(value: object) -> TypeGuard[float]:
+    """True for a real int/float (``bool`` is an int subclass — excluded).
+
+    Typed as a ``TypeGuard[float]`` so the cache-status / rate-choice guards narrow
+    the ``Any | None`` dict reads to a number for the arithmetic that follows.
+    """
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
