@@ -29,8 +29,9 @@ All reference numbers are **labeled estimates, overridable** — see
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
+from bst_coffee.ico_pricing import DEFAULT_ICO_DIFFERENTIAL  # #244 pricing differential
 from bst_coffee.selling_price import suggest_retail_price  # #218 margin formula, reused
 
 # --- valid selectors -------------------------------------------------------
@@ -120,6 +121,10 @@ class ExportParams:
     # contributes in ``dap_bonded_binh_duong``. ``_usd`` suffix → the non-negative loop.
     delivery_mode: str = "fob_laem_chabang"
     bonded_delivery_usd: float = 0.0
+    # ICO-pricing differential (#244) — a resolved per-run pricing knob carried on the
+    # params so resolve_export_params can thread it (flag > config > default). NOT used
+    # by cost_breakdown (the cost build-up is unchanged); read by the CLI's ICO block.
+    ico_differential: float = DEFAULT_ICO_DIFFERENTIAL
 
     def __post_init__(self) -> None:
         if self.entry_point not in ENTRY_POINTS:
@@ -277,6 +282,21 @@ def delivered_cost(farm_gate_usd_per_kg: float, p: ExportParams) -> float:
     over ``cost_breakdown(...)["delivered"]``.
     """
     return cost_breakdown(farm_gate_usd_per_kg, p)["delivered"]
+
+
+def delivered_cost_pure(farm_gate_usd_per_kg: float, p: ExportParams) -> float:
+    """Pure delivered COST (USD/kg green) for ``p.delivery_mode`` — the build-up at
+    ``margin = 0``, independent of ``p.margin`` (#244).
+
+    The ICO-price margin view (#244) compares the realized price against the **pure**
+    cost — no cost-plus markup. In :func:`cost_breakdown`,
+    ``exw = exw_cost_base / (1 − margin)``, so at ``margin = 0`` ``exw == exw_cost_base``
+    and ``delivered`` is raw + processing + packaging + warehousing + the mode's
+    logistics add-ons + ``export_levy`` — a real tax cost is kept, only the markup is
+    stripped. Reuses :func:`cost_breakdown` entirely via ``replace(p, margin=0.0)``;
+    the cost-plus :func:`delivered_cost` is unchanged (back-compat).
+    """
+    return cost_breakdown(farm_gate_usd_per_kg, replace(p, margin=0.0))["delivered"]
 
 
 def default_export_params(

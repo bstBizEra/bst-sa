@@ -465,6 +465,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # feat(coffee): #244 ICO-benchmark pricing (new pure core + tests).
+        "src/bst_coffee/ico_pricing.py",
+        "tests/test_ico_pricing.py",
         # chore(OS-4): tie-off hardening — gitignore app-id + privileged-push playbook.
         ".gitignore",
         "knowledge/playbooks/operator-privileged-push.md",

@@ -3,6 +3,35 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.32.0] — 2026-06-15
+
+### Added
+
+- **ICO-benchmark pricing — COST vs PRICE vs MARGIN** ([#244], a validation finding: the
+  export selling price is **ICO-benchmark-anchored, not cost-plus**). A new pure pricing
+  module + an **additive** quote block; the existing cost-plus `margin` path is untouched
+  (back-compat — output byte-identical without `--ico-price`).
+  - **New `src/bst_coffee/ico_pricing.py`** (pure, no IO): `ico_to_usd_per_kg(value, unit)`
+    (`usc_lb` → reuses `ico_normalizer.cents_per_lb_to_usd_per_kg` for Arabica ICE 'C';
+    `usd_mt` → ÷1000 for Robusta London); `realized_price(ico, differential)` =
+    `ico × (1 + differential)` (default `DEFAULT_ICO_DIFFERENTIAL = -0.30` → ×0.70, the
+    Lao-origin discount); `margin_of(price, cost)` → `(per_kg, pct)`, returning a
+    **negative margin honestly** when cost > price (no clamp; `price ≤ 0` → pct 0.0).
+  - **`export_cost.delivered_cost_pure(farm_gate, p)`** — the pure delivered COST for
+    `p.delivery_mode` (the build-up at `margin = 0`, `export_levy` kept), independent of
+    `p.margin`; reuses `cost_breakdown` via `replace(p, margin=0.0)`.
+  - **CLI:** `bst-coffee quote --ico-price <value>` (+ `--ico-unit {auto,usc_lb,usd_mt}`,
+    auto-inferred from `--type`; `--ico-differential`, default −0.30) prints an additive
+    **COST / ICO ref / PRICE (ICO+diff) / MARGIN** block for the chosen delivery mode, with
+    a "⚠ confirm your buyer's differential" stderr warning; the `--out` CSV gains the ICO
+    columns (only when `--ico-price` is set).
+  - **Config:** `[export].ico_differential` (flag > config > −0.30); `ico_price` stays
+    flag-only (a per-run market input). A **live ICO feed is deferred** — input the
+    benchmark for now. `docs/research/coffee-export-cost-model.md` gains a concrete
+    ICO-pricing section. MINOR — fully back-compat; pure-core unit-tested.
+
+[#244]: https://github.com/BizEraERP/bst-sa/issues/244
+
 ## [0.31.1] — 2026-06-15
 
 ### Changed

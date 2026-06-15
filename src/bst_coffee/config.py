@@ -44,7 +44,7 @@ _PROCESSING_FIELDS = frozenset(
     {"wet", "hulling", "grading", "packaging", "warehousing"}
 )
 # The [export] keys (#228 — export build-up rates / FOB add-ons; #229 adds the
-# delivery_mode selector + the bonded_delivery add-on).
+# delivery_mode selector + the bonded_delivery add-on; #244 adds ico_differential).
 _EXPORT_FIELDS = frozenset(
     {
         "conversion_ratio",
@@ -59,6 +59,7 @@ _EXPORT_FIELDS = frozenset(
         "thc",
         "delivery_mode",
         "bonded_delivery",
+        "ico_differential",
     }
 )
 # Valid coffee types — the same set coffee_cost keys its duty defaults on.
@@ -244,6 +245,7 @@ def resolve_export_params(
     thc: float | None = None,
     export_levy_pct: float | None = None,
     bonded_delivery: float | None = None,
+    ico_differential: float | None = None,
 ) -> ExportParams:
     """Resolve the export :class:`ExportParams` with **flag > config > default** — pure (#228/#229).
 
@@ -280,6 +282,7 @@ def resolve_export_params(
     pick("transit_usd", cfg.export, "transit", transit)
     pick("thc_usd", cfg.export, "thc", thc)
     pick("bonded_delivery_usd", cfg.export, "bonded_delivery", bonded_delivery)
+    pick("ico_differential", cfg.export, "ico_differential", ico_differential)  # #244
     pick("wet_usd", cfg.processing, "wet", wet)
     pick("hulling_usd", cfg.processing, "hulling", hulling)
     pick("grading_usd", cfg.processing, "grading", grading)
