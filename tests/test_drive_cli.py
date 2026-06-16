@@ -197,6 +197,8 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # docs(governance): #261 broker scope-down — least-privilege playbook.
+        "knowledge/playbooks/broker-scope-down.md",
         # feat(coffee): #259 breakeven — breakeven subcommand.
         "tests/test_breakeven_cli.py",
         # docs(governance): #255 lean-audit procedure — phase-4 lean audit doc.
