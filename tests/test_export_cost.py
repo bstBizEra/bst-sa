@@ -30,6 +30,7 @@ from bst_coffee.export_cost import (
     delivered_cost_pure,
     exw_cost,
     fob_cost,
+    max_farm_gate_for_margin,
 )
 
 
@@ -440,3 +441,79 @@ def test_compare_delivery_modes_independent_of_params_mode() -> None:
     assert compare_delivery_modes(2.00, replace(p, delivery_mode="exw")) == (
         compare_delivery_modes(2.00, replace(p, delivery_mode="dap_bonded_binh_duong"))
     )
+
+
+# --- #259: max_farm_gate_for_margin (the buying-side ceiling) -----------------
+
+
+def _breakeven_preflight() -> ExportParams:
+    """Exact affine pre-flight (exw): delivered_cost_pure(fg) = 2·fg + 1.
+
+    green/arabica, conversion 2.0, reject 0, levy 0, exw (no add-ons), grading 0.5 +
+    packaging 0.3 + warehousing 0.2 = intercept b 1.0; slope a = 2.0/(1−0) = 2.0.
+    → at price 4.0, target 0.5: max_cost 2.0 → max_fg (2.0−1.0)/2.0 = 0.5.
+    """
+    return ExportParams(
+        entry_point="green",
+        coffee_type="arabica",
+        conversion_ratio=2.0,
+        reject_pct=0.0,
+        grading_usd=0.5,
+        packaging_usd=0.3,
+        warehousing_usd=0.2,
+        margin=0.0,
+        export_levy_pct=0.0,
+        delivery_mode="exw",
+    )
+
+
+def test_max_farm_gate_preflight_and_roundtrip() -> None:
+    """The exact pre-flight: max_fg == 0.5, and the cost at it hits the cost ceiling."""
+    p = _breakeven_preflight()
+    max_fg = max_farm_gate_for_margin(0.5, 4.0, p)
+    assert max_fg == 0.5
+    # round-trip: delivered cost at the answer == price × (1 − target_margin).
+    assert delivered_cost_pure(max_fg, p) == 4.0 * (1 - 0.5)
+
+
+def test_max_farm_gate_two_point_recovery() -> None:
+    """The affine endpoints: cost(0) = b = 1.0, cost(1) = 3.0 → slope a = 2.0."""
+    p = _breakeven_preflight()
+    b = delivered_cost_pure(0.0, p)
+    assert b == 1.0
+    assert delivered_cost_pure(1.0, p) - b == 2.0
+
+
+def test_max_farm_gate_infeasible_returns_negative() -> None:
+    """An unreachable target → a NEGATIVE max_fg (no raise; the caller decides UX)."""
+    # target 0.875 → max_cost 4·0.125 = 0.5 < intercept 1.0 → (0.5 − 1.0)/2.0 = −0.25.
+    # (0.875/0.125/0.25 are binary-exact, unlike e.g. 0.9.)
+    assert max_farm_gate_for_margin(0.875, 4.0, _breakeven_preflight()) == -0.25
+
+
+@pytest.mark.parametrize(
+    "target, price",
+    [(1.0, 4.0), (-0.1, 4.0), (0.5, 0.0), (0.5, -1.0)],
+)
+def test_max_farm_gate_contract_raises(target: float, price: float) -> None:
+    """target_margin ∉ [0,1) or price ≤ 0 → ValueError (contract violation)."""
+    with pytest.raises(ValueError):
+        max_farm_gate_for_margin(target, price, _breakeven_preflight())
+
+
+def test_max_farm_gate_mode_dependence() -> None:
+    """The intercept (add-ons) is mode-dependent → max_fg differs by delivery_mode."""
+    p = replace(
+        _breakeven_preflight(), inland_usd=0.1
+    )  # fob applies inland; exw does not
+    exw = max_farm_gate_for_margin(0.5, 4.0, replace(p, delivery_mode="exw"))
+    fob = max_farm_gate_for_margin(
+        0.5, 4.0, replace(p, delivery_mode="fob_laem_chabang")
+    )
+    assert exw != fob
+    assert exw > fob  # fob carries the extra inland → less headroom for the farm-gate
+
+
+def test_delivered_cost_pure_is_affine() -> None:
+    """The forward-check's basis: cost(2) == 2a + b == 5.0 (exact)."""
+    assert delivered_cost_pure(2.0, _breakeven_preflight()) == 5.0

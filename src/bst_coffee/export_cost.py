@@ -328,6 +328,49 @@ def compare_delivery_modes(
     }
 
 
+def max_farm_gate_for_margin(
+    target_margin: float, price: float, p: ExportParams
+) -> float:
+    """Max farm-gate (USD/kg of the entry material) that still hits ``target_margin`` (#259).
+
+    Inverts the cost engine: given a target gross margin and a (mode-independent) sell
+    ``price`` (USD/kg green), find the most one can pay per **purchased** kg and still meet
+    the margin for ``p.delivery_mode``. :func:`delivered_cost_pure` is **affine** in the
+    farm-gate (slope ``a = [conversion_ratio/(1−reject_pct)]·(1+export_levy_pct)``, intercept
+    ``b`` = the fixed processing+packaging+warehousing+add-ons), so this is an exact O(1)
+    2-point solve (``b = cost(0)``, ``a = cost(1) − b``; ``max_fg = (price·(1−target) − b)/a``)
+    plus a **forward-check** (recompute the margin at the answer — correct-or-loud against
+    any future non-linearity).
+
+    Returns the max farm-gate; a **negative** result means *infeasible* (even free coffee
+    can't hit the target — the caller decides the UX). Raises :class:`ValueError` on a
+    contract/correctness violation: ``target_margin`` ∉ ``[0, 1)``, ``price ≤ 0``, a
+    degenerate ``a ≤ 0``, or a failed forward-check. (The forward-check uses the **inline**
+    margin formula ``(price − cost)/price`` — no ``ico_pricing`` import, so the cost module
+    gains no cross-module dependency.)
+    """
+    if not (0.0 <= target_margin < 1.0):
+        raise ValueError("target_margin must be in [0, 1)")
+    if price <= 0:
+        raise ValueError("price must be positive")
+    b = delivered_cost_pure(0.0, p)
+    a = delivered_cost_pure(1.0, p) - b
+    if a <= 0:
+        raise ValueError("delivered cost is not increasing in farm-gate (a <= 0)")
+    max_cost = price * (1.0 - target_margin)
+    max_fg = (max_cost - b) / a
+    if max_fg < 0:
+        # Infeasible: skip the forward-check (delivered_cost_pure rejects a negative
+        # farm-gate, and the linear solve is already valid + known-infeasible).
+        return max_fg
+    actual_cost = delivered_cost_pure(max_fg, p)
+    if abs((price - actual_cost) / price - target_margin) > 1e-9:
+        raise ValueError(
+            "forward-check failed: delivered cost no longer affine in farm-gate"
+        )
+    return max_fg
+
+
 def default_export_params(
     entry_point: str, coffee_type: str, delivery_mode: str = "fob_laem_chabang"
 ) -> ExportParams:
