@@ -3,6 +3,39 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.34.0] — 2026-06-16
+
+### Added
+
+- **`bst-coffee breakeven`** ([#259]) — the buying-side ceiling: given a target margin +
+  an ICO/market price + the cost params, print the **maximum farm-gate price** (USD/kg of
+  the entry material, + LAK/kg when `--currency LAK`) at which the ICO-benchmark margin
+  still meets the target, for the chosen `--delivery-mode`. Inverts `quote`/`--compare`
+  (farm-gate → margin) into market-price → max-farm-gate. Reuse-first, no pricing-model
+  change; opt-in subcommand (no existing behavior changes).
+  - **New pure typed helper** `export_cost.max_farm_gate_for_margin(target_margin, price,
+    p) -> float`. `delivered_cost_pure` is **affine** in the farm-gate, so this is an exact
+    O(1) 2-point solve (`b = cost(0)`, `a = cost(1) − b`; `max_fg = (price·(1−target) − b)/a`)
+    plus a **forward-check** (recompute the margin at the answer — correct-or-loud). Returns
+    a **negative** value when infeasible (the caller decides UX); raises `ValueError` on a
+    contract violation (`target ∉ [0,1)`, `price ≤ 0`, degenerate `a ≤ 0`, forward-check
+    fail). The forward-check uses the **inline** margin formula (no `ico_pricing` import →
+    no cross-module cycle). In the mypy scope.
+  - **CLI:** `breakeven` shares `quote`'s cost/pricing flags + a **required**
+    `--target-margin` (and `--ico-price` is **required** here); `--margin`/`--qty`/`--out`/
+    `--compare` are dropped. Infeasible → a clear "even free coffee can't hit …" message
+    (exit 1); bad `--target-margin` / degenerate / forward-check → `Error:` (exit 1);
+    missing `--ico-price` → exit 2.
+  - **Lean note:** the shared flags are defined via a new `_add_export_cost_flags` helper
+    used by `breakeven` only — `quote`'s flags are interleaved with quote-only flags
+    (`--farm-gate`/`--margin`/`--qty`/`--out`/`--compare`), so a single shared call would
+    reorder `quote`'s `--help` (not behavior-preserving). This deliberate duplication
+    carries a `bst-lean:` marker (ceiling 2 consumers; rollback = extract + reuse in both)
+    — the **first** `bst-lean:` marker in the repo, which fires the Lean-Gate Phase-3
+    debt-ledger trigger.
+
+[#259]: https://github.com/bstBizEra/bst-sa/issues/259
+
 ## [0.33.0] — 2026-06-16
 
 ### Added

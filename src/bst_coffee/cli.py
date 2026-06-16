@@ -34,6 +34,7 @@ from bst_coffee.export_cost import (
     compare_delivery_modes,
     cost_breakdown,
     delivered_cost_pure,
+    max_farm_gate_for_margin,
 )
 from bst_coffee.ico_pricing import ico_to_usd_per_kg, margin_of, realized_price
 from bst_coffee.rate_fetchers import bcel_fetcher
@@ -142,6 +143,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     _add_quote_parser(sub)
+    _add_breakeven_parser(sub)
     return parser
 
 
@@ -345,6 +347,188 @@ def _add_quote_parser(sub: argparse._SubParsersAction) -> None:
         help="print all delivery modes (exw / fob_laem_chabang / dap_bonded_binh_duong) "
         "side-by-side for the same inputs (ignores --delivery-mode; with --ico-price "
         "adds a per-mode margin %%; not supported with --out)",
+    )
+
+
+def _add_export_cost_flags(
+    p: argparse.ArgumentParser, *, ico_price_required: bool = False
+) -> None:
+    """Add the export cost/pricing flags shared by export subcommands (#259).
+
+    bst-lean: duplicated export-cost flags (quote defines the same set inline in
+    _add_quote_parser; this helper redefines them for breakeven).
+      ceiling: 2 consumers (quote + breakeven).
+      upgrade-trigger: a 3rd consumer OR a shared-flag change (name/default/help drift).
+      owner: ENGIN.
+      review-date: the next breakeven/quote flag edit.
+      rollback-path: extract _add_export_cost_flags and reuse it in BOTH quote and
+        breakeven (deferred now because quote's flags are interleaved with quote-only
+        flags --farm-gate/--margin/--qty/--out/--compare, so a single shared call would
+        reorder quote's --help — not behavior-preserving; see #259).
+    """
+    p.add_argument(
+        "--entry",
+        choices=["cherry", "natural", "parchment", "green"],
+        required=True,
+        help="purchase basis / entry point (selects the green-bean conversion + stages)",
+    )
+    p.add_argument(
+        "--type", choices=["arabica", "robusta"], required=True, help="coffee type"
+    )
+    p.add_argument(
+        "--currency",
+        choices=["LAK", "USD"],
+        default="LAK",
+        help="farm-gate currency (default LAK → the max farm-gate is also shown in LAK)",
+    )
+    p.add_argument(
+        "--config",
+        dest="config",
+        default=None,
+        help=f"TOML config (default: ./{_DEFAULT_CONFIG_NAME} if present)",
+    )
+    rate = p.add_mutually_exclusive_group()
+    rate.add_argument(
+        "--rate",
+        type=float,
+        default=None,
+        help="explicit USD→LAK rate — bypasses the cache and fetch entirely",
+    )
+    rate.add_argument(
+        "--live-rate",
+        action="store_true",
+        help="cache-aware USD→LAK rate (fresh cache → serve; else fetch from BCEL)",
+    )
+    rate.add_argument(
+        "--refresh-rate",
+        action="store_true",
+        help="force a fresh BCEL fetch ignoring cache TTL",
+    )
+    p.add_argument(
+        "--conversion-ratio",
+        dest="conversion_ratio",
+        type=float,
+        default=None,
+        help="purchased kg per 1 kg green (overrides the entry×type default)",
+    )
+    p.add_argument(
+        "--reject-pct",
+        dest="reject_pct",
+        type=float,
+        default=None,
+        help="reject fraction at grading, [0,1) (default 0.08)",
+    )
+    p.add_argument(
+        "--wet", type=float, default=None, help="wet-processing fee, USD/kg green"
+    )
+    p.add_argument(
+        "--hulling", type=float, default=None, help="hulling fee, USD/kg green"
+    )
+    p.add_argument(
+        "--grading", type=float, default=None, help="grading fee, USD/kg green"
+    )
+    p.add_argument(
+        "--packaging", type=float, default=None, help="packaging fee, USD/kg green"
+    )
+    p.add_argument(
+        "--warehousing",
+        type=float,
+        default=None,
+        help="warehousing/financing, USD/kg green",
+    )
+    p.add_argument(
+        "--inland",
+        type=float,
+        default=None,
+        help="inland trucking (origin→border), USD/kg green",
+    )
+    p.add_argument(
+        "--clearance",
+        type=float,
+        default=None,
+        help="Lao export clearance/broker, USD/kg green",
+    )
+    p.add_argument(
+        "--docs", type=float, default=None, help="docs (phyto/CoO/Form D), USD/kg green"
+    )
+    p.add_argument(
+        "--border", type=float, default=None, help="border crossing, USD/kg green"
+    )
+    p.add_argument(
+        "--transit",
+        type=float,
+        default=None,
+        help="transit trucking (border→destination), USD/kg green",
+    )
+    p.add_argument(
+        "--thc",
+        type=float,
+        default=None,
+        help="foreign-port terminal handling, USD/kg green",
+    )
+    p.add_argument(
+        "--export-levy-pct",
+        dest="export_levy_pct",
+        type=float,
+        default=None,
+        help="export levy as a fraction of delivered-before-levy, [0,1) (DEFAULT 0 — ⚠ confirm)",
+    )
+    p.add_argument(
+        "--delivery-mode",
+        dest="delivery_mode",
+        choices=["exw", "fob_laem_chabang", "dap_bonded_binh_duong"],
+        default="fob_laem_chabang",
+        help="delivery term/destination (#229): exw / fob_laem_chabang (default) / "
+        "dap_bonded_binh_duong (LDC bonded warehouse, Binh Duong VN — no port THC)",
+    )
+    p.add_argument(
+        "--bonded-delivery",
+        dest="bonded_delivery",
+        type=float,
+        default=None,
+        help="bonded-warehouse delivery/in-gate handling, USD/kg green "
+        "(only applies in dap_bonded_binh_duong mode)",
+    )
+    p.add_argument(
+        "--ico-price",
+        dest="ico_price",
+        type=float,
+        default=None,
+        required=ico_price_required,
+        help="ICO benchmark value in its native unit (the market sell price; "
+        "price = ICO × (1 + differential))",
+    )
+    p.add_argument(
+        "--ico-unit",
+        dest="ico_unit",
+        choices=["auto", "usc_lb", "usd_mt"],
+        default="auto",
+        help="ICO benchmark unit: auto infers from --type (arabica→usc_lb, robusta→usd_mt)",
+    )
+    p.add_argument(
+        "--ico-differential",
+        dest="ico_differential",
+        type=float,
+        default=None,
+        help="Lao-origin price differential vs the ICO benchmark "
+        "(default -0.30 → ICO × 0.70); flag > [export].ico_differential > -0.30",
+    )
+
+
+def _add_breakeven_parser(sub: argparse._SubParsersAction) -> None:
+    """The buying-side ceiling subcommand (#259): target-margin + market price → max farm-gate."""
+    breakeven = sub.add_parser(
+        "breakeven",
+        help="max farm-gate price for a target margin (inverts the cost engine): "
+        "target-margin + ICO/market price → most you can pay the farmer",
+    )
+    _add_export_cost_flags(breakeven, ico_price_required=True)
+    breakeven.add_argument(
+        "--target-margin",
+        dest="target_margin",
+        type=float,
+        required=True,
+        help="target gross margin as a fraction [0,1) (e.g. 0.30 = 30%%)",
     )
 
 
@@ -716,11 +900,95 @@ def _run_quote(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
     return 0
 
 
+def _run_breakeven(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """The buying-side ceiling (#259): target-margin + market price → max farm-gate."""
+    config_path = _discover_config(args, parser)  # may exit 2 on a missing --config
+    try:
+        cfg = _load_config(config_path)  # ValueError → exit 1
+        if args.currency == "LAK":
+            rate, source = _resolve_fx_rate(args, cfg)
+            if rate <= 0:
+                raise ValueError("USD→LAK rate must be positive")
+        else:
+            rate = source = None
+        params = resolve_export_params(
+            cfg,
+            entry_point=args.entry,
+            coffee_type=args.type,
+            conversion_ratio=args.conversion_ratio,
+            reject_pct=args.reject_pct,
+            wet=args.wet,
+            hulling=args.hulling,
+            grading=args.grading,
+            packaging=args.packaging,
+            warehousing=args.warehousing,
+            inland=args.inland,
+            clearance=args.clearance,
+            docs=args.docs,
+            border=args.border,
+            transit=args.transit,
+            thc=args.thc,
+            export_levy_pct=args.export_levy_pct,
+            delivery_mode=args.delivery_mode,
+            bonded_delivery=args.bonded_delivery,
+            ico_differential=args.ico_differential,
+        )
+        unit = (
+            args.ico_unit
+            if args.ico_unit != "auto"
+            else ("usc_lb" if args.type == "arabica" else "usd_mt")
+        )
+        ico_usd = ico_to_usd_per_kg(args.ico_price, unit)  # ValueError → exit 1
+        price = realized_price(ico_usd, params.ico_differential)
+        # ValueError (target∉[0,1) / a≤0 / forward-check fail / price≤0) → exit 1.
+        max_fg_usd = max_farm_gate_for_margin(args.target_margin, price, params)
+        max_cost = price * (1.0 - args.target_margin)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"breakeven: {args.entry} · {args.type} · delivery {args.delivery_mode} · "
+        f"target margin {args.target_margin * 100:.1f}%"
+    )
+    if args.currency == "LAK":
+        print(f"FX rate (USD→LAK): {rate} ({source})")
+    print(
+        f"sell PRICE (ICO+diff): {price:.4f} USD/kg green   "
+        f"({args.ico_price:g} {unit}, differential {params.ico_differential:g})"
+    )
+    print(
+        f"max delivered COST:    {max_cost:.4f} USD/kg green   "
+        f"(= price × (1 − {args.target_margin:g}))"
+    )
+
+    if max_fg_usd < 0:
+        b = delivered_cost_pure(0.0, params)
+        print(
+            f"INFEASIBLE: even free coffee can't hit a {args.target_margin * 100:.1f}% "
+            f"margin — fixed processing+logistics ({b:.4f} USD/kg) exceed the cost "
+            f"ceiling ({max_cost:.4f}).",
+            file=sys.stderr,
+        )
+        return 1
+
+    line = f"MAX FARM-GATE:         {max_fg_usd:.4f} USD/kg"
+    if args.currency == "LAK":
+        line += f" | {max_fg_usd * rate:.2f} LAK/kg"
+    line += " (purchased / entry material)"
+    print(line)
+    if params.export_levy_pct == 0:
+        print(_LEVY_WARNING, file=sys.stderr)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     if args.command == "quote":
         return _run_quote(args, parser)
+    if args.command == "breakeven":
+        return _run_breakeven(args, parser)
     return _run_report(args, parser)
 
 

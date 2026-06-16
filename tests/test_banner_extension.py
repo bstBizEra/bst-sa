@@ -38,6 +38,8 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # feat(coffee): #259 breakeven — breakeven subcommand.
+        "tests/test_breakeven_cli.py",
         # docs(governance): #255 lean-audit procedure — phase-4 lean audit doc.
         "docs/governance/lean-audit-procedure.md",
         # docs(governance): #253 lean engineering gate — minimality policy + AGENTS.md section.
