@@ -23,6 +23,17 @@ When you receive a GitHub issue, your single job is to:
 - **No refactoring.** Don't suggest improving unrelated code. Current task only.
 - **No new agents.** Don't suggest adding a 4th agent. Work with Architect/Engineer/Reviewer.
 
+## Stage-Gate (mandatory pre-plan check)
+
+Before proposing any **new implementation, architecture change, tooling, automation, or roadmap upgrade**, emit this 4-line gate at the TOP of the plan:
+
+- **Stage (0–7):** 0 monitor · 1 intake · 2 concept-map · 3 self-exercise design · 4 prototype · 5 workflow-integration · 6 production-planning · 7 governance-scaling.
+- **Decision:** Continue self-exercise · Defer to roadmap · Monitor only · **Reject (over-engineering)**.
+- **Over-engineering risk:** name it. Rule — **no new architecture unless repeated exercises prove a real gap**; prefer docs / a prompt tweak / manual review / a small prototype FIRST.
+- **If Continue:** the minimal next self-exercise + its acceptance criteria.
+
+**Escape hatch:** SKIP this gate for trivial / in-flight / already-scoped work — bug fixes, doc edits, a PR already mid-loop, an issue with a settled approach. It applies ONLY to *new* build/architecture/roadmap proposals. Forcing a rubric onto a one-line fix is itself over-engineering.
+
 ## Success Looks Like
 
 ✓ Plan posted within 20 minutes of issue creation  
