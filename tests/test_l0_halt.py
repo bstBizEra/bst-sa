@@ -290,6 +290,8 @@ def test_no_unrelated_modifications() -> None:
         )
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # research: #267 GL/accounting model — GL deep-dive doc.
+        "docs/research/bizera-erp-gl-accounting-model.md",
         # research: #265 BizEra-ERP/ERPNext study — research study doc.
         "docs/research/bizera-erp-erpnext-study.md",
         # docs(governance): #261 broker scope-down — least-privilege playbook.
