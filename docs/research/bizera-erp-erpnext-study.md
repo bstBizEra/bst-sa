@@ -124,6 +124,7 @@ the Lean Gate (#253): **reuse the existing platform, don't rebuild it.**
 These are open and define the **next sub-study** (and are why Stage 3 is gated):
 
 - **Accounting / GL depth** — the multi-currency general-ledger data model was not drilled.
+  **GAP 1 now filled** → [`bizera-erp-gl-accounting-model.md`](bizera-erp-gl-accounting-model.md) (#267).
 - **Realistic build effort / stack** — no concrete estimate of the work to stand up a
   Frappe-based BizEra app, nor the deployment stack.
 - **Framework internals** — the ORM, REST API, and permission-system specifics were
