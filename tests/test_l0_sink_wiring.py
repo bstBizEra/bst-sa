@@ -322,6 +322,8 @@ def test_no_unrelated_modifications() -> None:
         )
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # research: #265 BizEra-ERP/ERPNext study — research study doc.
+        "docs/research/bizera-erp-erpnext-study.md",
         # docs(governance): #261 broker scope-down — least-privilege playbook.
         "knowledge/playbooks/broker-scope-down.md",
         # feat(coffee): #259 breakeven — breakeven subcommand.
