@@ -250,6 +250,11 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # spike: #269 BizEra-ERP GL kernel — Stage-4 prototype.
+        "spikes/bizera-erp-gl/README.md",
+        "spikes/bizera-erp-gl/coffee_demo.py",
+        "spikes/bizera-erp-gl/gl_kernel.py",
+        "spikes/bizera-erp-gl/test_gl_spike.py",
         # research: #267 GL/accounting model — GL deep-dive doc.
         "docs/research/bizera-erp-gl-accounting-model.md",
         # research: #265 BizEra-ERP/ERPNext study — research study doc.
