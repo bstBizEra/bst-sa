@@ -68,6 +68,13 @@ The **BST-SA Lean Engineering Gate** — build the minimum that correctly solves
 
 Full doctrine — the ladder, the invariants, the modes, the debt convention, and the trigger-gated deferred phases: **[`docs/governance/BST-SA_MINIMALITY_POLICY.md`](docs/governance/BST-SA_MINIMALITY_POLICY.md)**.
 
+### Token discipline (Phase-0 of ADR-0002)
+
+- Read excerpts / scoped greps, not whole files; summarize logs, test runs, and large JSON.
+- **Never compress the invariants** (the Lean-Gate HARD INVARIANTS): errors, failed tests, stack traces, security/permission denials, governance conflicts, financial anomalies, audit signals — pass these through RAW.
+- Sub-agents return **structured summaries** (findings + raw refs), not raw context dumps.
+- Note token-heavy task-types as you hit them (the measurement seed). The future Context Compression Gateway is roadmapped in **[ADR-0002](docs/adr/0002-context-compression-gateway.md)** (not built).
+
 ## Rule Promotion
 
 A learning lives in `memory.md` until it meets an **objective bar — ANY one of:**
