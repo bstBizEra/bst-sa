@@ -1,0 +1,11 @@
+name: "refresh-manifests.py"
+description: "Human-invoked L0 manifest renewal: re-sign keys/manifest-agent{1,2,3}.json like-for-like (actor + capabilities verbatim, fresh issued_at/expires_at/nonce) with the operator Ed25519 key, verify-before-write (fail-closed), archive the old file, preserve perms. Closes OS-1's manifest gap (#273; the Jun-18 TTL expiry stalled the fenced loop); the scheduled reminder runs it. NOT a cron — a manifest is the operator's signed re-authorization."
+author: "bst-sa-engin"
+created_at: "2026-06-19T00:00:00Z"
+used_count: 0
+last_used: "2026-06-19T00:00:00Z"
+one_time_fix: false
+utility_classification: "maintenance"
+approved_by: ["architect"]
+has_tests: true
+security_reviewed: true

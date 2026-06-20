@@ -335,6 +335,10 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # feat(maw): #273 refresh-manifests — L0 manifest renewer.
+        "scripts/refresh-manifests.meta.yaml",
+        "scripts/refresh-manifests.py",
+        "tests/test_refresh_manifests.py",
         # docs(adr): #271 context-compression-gateway — roadmap ADR + token rule.
         "docs/adr/0002-context-compression-gateway.md",
         # spike: #269 BizEra-ERP GL kernel — Stage-4 prototype.
