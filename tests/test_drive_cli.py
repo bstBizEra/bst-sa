@@ -197,6 +197,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # docs(adr): #271 context-compression-gateway — roadmap ADR + token rule.
+        "docs/adr/0002-context-compression-gateway.md",
+        "docs/adr/README.md",
         # spike: #269 BizEra-ERP GL kernel — Stage-4 prototype.
         "spikes/bizera-erp-gl/README.md",
         "spikes/bizera-erp-gl/coffee_demo.py",
