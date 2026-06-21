@@ -308,12 +308,19 @@ attention.
 2. **Fail-safe network halt**: if `fetch` still fails after its retries, `drive()`
    takes **no dispatch and no partial action** — it returns the `network` halt, so
    re-running is always safe.
-3. **Bounded CI poll + stall guard**: `await_ci` sleeps an injected interval
+3. **Bounded CI poll + routing poll-wait**: `await_ci` sleeps an injected interval
    (default 30s) between re-fetches and is **capped** (`max_ci_polls`) — never a
-   tight `gh`-hammering loop; if CI never resolves it halts `stalled`. Separately,
-   if the **same routing action repeats with no state advance** `stall_limit` (K=3)
-   times — the operator-push / stuck case — it halts `stalled` rather than dispatch
-   the same mission forever.
+   tight `gh`-hammering loop; if CI never resolves it halts `stalled`. Likewise a
+   **routing** action (#239, v0.35.0): a dispatched agent takes **minutes** to
+   advance the state, so when the controller returns the **same** routing action
+   over an unchanged state the loop **poll-waits** (`routing_poll_interval`, default
+   30s; injected) and re-reads **without re-dispatching** — capped at
+   `max_routing_polls` (default 20), after which the no-progress case halts
+   `stalled` (the operator-push / stuck case). This replaced the original
+   `stall_limit` guard, which re-read immediately and re-dispatched the mission ~3×
+   in milliseconds — false-stalling before a live agent could ever finish. A routing
+   need is now dispatched **once**; everything after is a bounded poll for the
+   agent's pickup.
 
 > The retry/poll **sleep is dependency-injected** (and the reader/dispatcher/`drive`
 > in the CLI are injectable) precisely so all of this is unit-tested with **no live
@@ -322,7 +329,44 @@ attention.
 
 > ⚠️ **`stalled` ≠ a bug to silence.** It is the loop telling you a human step is
 > needed (most often an operator push for a path the bots lack scope on, e.g.
-> `.github/` workflows). Don't raise `stall_limit` to paper over it — do the push.
+> `.github/` workflows). Don't raise `max_routing_polls` to paper over it — do the
+> push. If a *healthy* agent legitimately needs longer than `max_routing_polls ×
+> routing_poll_interval` (~10 min by default), raise the interval, not just the cap.
 
 This builds on, and does not replace, §2's per-tick `drive()` — `bst-maw-drive` is
 the supervised wrapper around it for the common "drive to the next gate" kick.
+
+---
+
+## 9. #239 (v0.35.0) — the routing poll-wait: the last gap to *live* self-driving
+
+OS-2 Phase A (#234) proved `drive()` end-to-end in **dry-run** — `GitHubReader` +
+controller routing + the bounded CI poll all worked against real GitHub state. But
+a **live** kick still false-stalled, and #239 named exactly why: `drive()` only
+poll-waited on `await_ci`. For a **routing** action it re-read immediately, saw the
+unchanged state (the agent was still working — agents take *minutes*), and
+**re-dispatched** the mission — firing it ~3× in milliseconds and halting `stalled`
+long before the agent could post its plan/PR/review.
+
+v0.35.0 closes that: a routing need is **dispatched once**, then `drive()`
+**poll-waits** for the dispatched agent to advance the state — the routing analogue
+of the `await_ci` poll (see §8.3). This is the single engineering change that moves
+`drive()` from "validated in dry-run" to "self-routes a *live* cycle."
+
+**What is the true MAW now (and what still isn't automatic — by design):**
+
+- ✅ **Self-routing between gates** — `drive()` dispatches each agent step and waits
+  for it, advancing `plan → build → CI → review` from GitHub state with no human
+  hand-routing.
+- 🔒 **The two human gates stay human, forever** — `await_approval` (+1) and
+  `await_merge` are structurally un-bypassable (the constitution). The "true MAW"
+  ceiling is **operator-as-gate-keeper, not operator-removed.** Don't try to
+  automate the +1/merge; that is a feature, not a gap.
+- 🧰 **Operator legs that remain** (outside the loop's code): for a fully hands-off
+  live run the **+1 must be authored by the human `BizEraERP`** (the identity gate),
+  and a real **backlog volume** is what justifies turning unattended driving on
+  (until then, the supervised `bst-maw-drive` kick per §8 is the operating mode).
+- 🔎 **Likely next live seam** (per #239): after poll-wait, watch that the dispatched
+  mission actually **lands in the pane** and the agent **picks it up** — the same
+  class of integration seam the #137 capstone surfaced (§6). Find it by *running it
+  live*, then file it as an issue (don't pre-build for it).

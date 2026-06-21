@@ -392,24 +392,24 @@ def _gate_notice(action: Action, issue: int, pr: int | None) -> str:
     return f"NOTICE: {action.kind} on #{issue}"
 
 
-def run_once(
-    state: MawState,
+def _dispatch_or_notice(
+    action: Action,
     *,
     dispatcher: Dispatcher,
     dry_run: bool,
     issue: int,
     pr: int | None,
-) -> Action:
-    """Decide and (maybe) dispatch the single next action for one issue.
+) -> None:
+    """Dispatch a routing *action* (unless ``dry_run``) or print its gate notice.
 
-    Delegates the decision entirely to :func:`next_action` — no branching logic
-    is re-implemented here. Mission text comes only from
-    ``render(template_for(...))``. Dispatch fires **only** when
+    The dispatch half of :func:`run_once`, factored out so :func:`drive` can
+    decide once (via :func:`next_action`) and dispatch **at most once** per
+    routing need — re-deciding inside the poll-wait would risk a second dispatch
+    to an agent that is still mid-work (#239). Dispatch fires **only** when
     ``action.kind in ROUTING_KINDS and not dry_run``; the gate/terminal kinds
-    take the ``else`` branch and emit a notice, so they have no path to the
-    dispatcher. Returns the :class:`Action` either way.
+    emit a notice, so they have no path to the dispatcher (the structural
+    human-gate guarantee).
     """
-    action = next_action(state)
     if action.kind in ROUTING_KINDS:
         role = role_of(action.agent)
         if dry_run:
@@ -425,6 +425,29 @@ def run_once(
             )
     else:
         print(_gate_notice(action, issue, pr))
+
+
+def run_once(
+    state: MawState,
+    *,
+    dispatcher: Dispatcher,
+    dry_run: bool,
+    issue: int,
+    pr: int | None,
+) -> Action:
+    """Decide and (maybe) dispatch the single next action for one issue.
+
+    Delegates the decision entirely to :func:`next_action` — no branching logic
+    is re-implemented here. Mission text comes only from
+    ``render(template_for(...))``. Dispatch fires **only** when
+    ``action.kind in ROUTING_KINDS and not dry_run``; the gate/terminal kinds
+    take the notice branch, so they have no path to the dispatcher. Returns the
+    :class:`Action` either way.
+    """
+    action = next_action(state)
+    _dispatch_or_notice(
+        action, dispatcher=dispatcher, dry_run=dry_run, issue=issue, pr=pr
+    )
     return action
 
 
@@ -436,7 +459,8 @@ def drive(
     max_iterations: int,
     dry_run: bool = True,
     halt_path: Path = HALT_PATH,
-    stall_limit: int = 3,
+    routing_poll_interval: float = 30.0,
+    max_routing_polls: int = 20,
     ci_poll_interval: float = 30.0,
     max_ci_polls: int = 20,
     sleep: Callable[[float], None] = time.sleep,
@@ -446,24 +470,34 @@ def drive(
     Each iteration, **in order**: (1) if ``halt_path`` exists -> stop cleanly
     (kill-switch checked at the iteration TOP, so a HALT dropped mid-run stops
     before any further dispatch); (2) ``build_state(reader.fetch(issue))``;
-    (3) :func:`run_once`; (4) dispatch via the controller's decision. The loop is
-    bounded by ``max_iterations`` (never ``while True``) and drives one issue at a
-    time (constitution).
+    (3) decide via :func:`next_action`; (4) dispatch a *new* routing need exactly
+    once, or poll-wait for an already-dispatched one. The loop is bounded by
+    ``max_iterations`` (never ``while True``) and drives one issue at a time
+    (constitution).
+
+    Routing poll-wait (#239) — a dispatched agent takes **minutes** to advance the
+    state. When the controller returns the **same** routing action over an
+    unchanged state, the dispatched agent is still mid-work: ``drive`` poll-waits
+    (``sleep(routing_poll_interval)``, injected, capped at ``max_routing_polls``)
+    and re-reads **without re-dispatching** — re-sending the mission to a busy pane
+    both disrupts the agent and false-stalls in seconds (the bug this closes). A
+    routing need is dispatched **once**; subsequent identical reads are polls, not
+    re-dispatches. Mirrors the ``await_ci`` poll.
 
     OS-2 (#234) hardening — the loop halts cleanly (never corrupts) on:
       - a **human gate** (``await_approval``/``await_merge``) or ``done`` — the
         existing behavior, now also surfaced as the :class:`DriveResult` halt reason;
       - **network** — ``reader.fetch`` raised (its own ``_with_retry`` exhausted) →
         no dispatch, no partial action, halt ``network`` (re-runnable);
-      - **stalled** — the same routing action repeats ``stall_limit`` times with no
-        state advance (the operator-push case: a build the bots can't push loops
-        ``route_build`` forever), or CI stays pending past ``max_ci_polls``;
-      - ``await_ci`` is a BOUNDED poll: ``sleep(ci_poll_interval)`` (injected) between
-        re-fetches, capped at ``max_ci_polls`` — no tight ``gh``-hammering loop.
+      - **stalled** — a dispatched routing action makes no state progress after
+        ``max_routing_polls`` polls (the operator-push case: a build the bots can't
+        push never advances), or CI stays pending past ``max_ci_polls``;
+      - ``await_ci`` / routing poll-waits are BOUNDED ``sleep`` (injected) between
+        re-fetches — no tight ``gh``-hammering loop.
     """
     actions: list[Action] = []
-    prev_state: MawState | None = None
-    repeats = 0
+    dispatched_state: MawState | None = None
+    routing_polls = 0
     ci_polls = 0
     last_pr: int | None = None
     for _ in range(max_iterations):
@@ -480,8 +514,31 @@ def drive(
         state = build_state(raw)
         pr = _pr_number(raw)
         last_pr = pr if pr is not None else last_pr
-        action = run_once(
-            state, dispatcher=dispatcher, dry_run=dry_run, issue=issue, pr=pr
+        action = next_action(state)
+
+        # #239 — a routing action over a state unchanged since we dispatched it:
+        # the dispatched agent is still working. Poll-wait (bounded), do NOT
+        # re-dispatch. This is the routing analogue of the await_ci poll.
+        if (
+            action.kind in ROUTING_KINDS
+            and dispatched_state is not None
+            and state == dispatched_state
+        ):
+            actions.append(action)
+            routing_polls += 1
+            if routing_polls > max_routing_polls:
+                print(
+                    f"HALT: stalled — {action.kind} on #{issue} made no progress "
+                    f"after {max_routing_polls} polls"
+                )
+                return DriveResult(actions, "stalled", last_pr)
+            sleep(routing_poll_interval)  # wait for the dispatched agent to advance
+            continue
+
+        # A new routing need, a human gate, await_ci, or done: decide + dispatch
+        # (a routing kind) or emit the notice (a gate/terminal kind) — exactly once.
+        _dispatch_or_notice(
+            action, dispatcher=dispatcher, dry_run=dry_run, issue=issue, pr=pr
         )
         actions.append(action)
 
@@ -500,15 +557,9 @@ def drive(
             sleep(ci_poll_interval)  # bounded poll — not a tight gh loop
             continue
 
-        # A routing action: stall-guard on no state advance (identical state across
-        # consecutive routing iterations → the operator-push / stuck case).
-        repeats = repeats + 1 if (prev_state is not None and state == prev_state) else 1
-        prev_state = state
-        if repeats >= stall_limit:
-            print(
-                f"HALT: stalled at {action.kind} on #{issue} ({stall_limit} no-advance cycles)"
-            )
-            return DriveResult(actions, "stalled", last_pr)
+        # A freshly-dispatched routing action — arm the poll-wait for its pickup.
+        dispatched_state = state
+        routing_polls = 0
 
     return DriveResult(actions, "exhausted", last_pr)
 
