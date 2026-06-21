@@ -1,0 +1,11 @@
+name: "refresh-manifests.py"
+description: "Operator-invoked utility that renews (re-signs) the L0 mission manifests (keys/manifest-agent*.json) in place — keeps actor + capabilities verbatim, refreshes issued_at/expires_at/nonce/signature, verifies against operator.pub.pem before writing, and archives the old file. Productizes the manual Jun-19 re-sign after the Jun-18 TTL-expiry loop stall (OS-1 manifest gap / #273). Deliberate human re-authorization checkpoint, NOT a cron."
+author: "bst-sa-engin"
+created_at: "2026-06-21T00:00:00Z"
+used_count: 0
+last_used: "2026-06-21T00:00:00Z"
+one_time_fix: false
+utility_classification: "monitoring"
+approved_by: ["architect"]
+has_tests: true
+security_reviewed: true
