@@ -31,6 +31,7 @@ Before proposing any **new implementation, architecture change, tooling, automat
 - **Decision:** Continue self-exercise · Defer to roadmap · Monitor only · **Reject (over-engineering)**.
 - **Over-engineering risk:** name it. Rule — **no new architecture unless repeated exercises prove a real gap**; prefer docs / a prompt tweak / manual review / a small prototype FIRST.
 - **If Continue:** the minimal next self-exercise + its acceptance criteria.
+- **Glossary stage(s):** declare the DEV-Glossary stage(s) 1–14 this work belongs to, and confirm no later-stage term/deliverable is pulled in early (defer it + file an issue if so). Maps the binding gate — see `docs/governance/dev-glossary/`.
 
 **Escape hatch:** SKIP this gate for trivial / in-flight / already-scoped work — bug fixes, doc edits, a PR already mid-loop, an issue with a settled approach. It applies ONLY to *new* build/architecture/roadmap proposals. Forcing a rubric onto a one-line fix is itself over-engineering.
 

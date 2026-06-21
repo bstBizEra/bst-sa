@@ -75,6 +75,15 @@ Full doctrine — the ladder, the invariants, the modes, the debt convention, an
 - Sub-agents return **structured summaries** (findings + raw refs), not raw context dumps.
 - Note token-heavy task-types as you hit them (the measurement seed). The future Context Compression Gateway is roadmapped in **[ADR-0002](docs/adr/0002-context-compression-gateway.md)** (not built).
 
+## DEV Glossary (regulation)
+
+DEV Glossary v1.0 is bstSA's controlled vocabulary (**knowledge**) and a binding stage gate (**readiness**) — for bstSA's own work **and** for every new repo bstSA builds. Full regulation: **[docs/governance/dev-glossary/regulation.md](docs/governance/dev-glossary/regulation.md)**; vocabulary: `glossary-source-v1.0.md`; gate: `stage-readiness-checklist.md`.
+
+- 🛑 **No stage advances** until the relevant glossary stage's terms, scope, out-of-scope, deliverables, risks, and acceptance criteria are reviewed and mapped.
+- **Architect** declares the task's glossary stage(s) in the plan (Stage-Gate); **Reviewer** rejects skipped stages, premature later-stage concepts, or invented vocabulary.
+- Two axes: glossary **Stage 1–14** = *scope* (what work); the Stage-Gate **0–7** = *maturity* (justified now?). Pulling in a later stage early → **defer**, file an issue.
+- Glossary is **extend-only, PR-gated** — reference terms, never silently redefine. Building a tool/RAG/DB for it without proven repeated need is the over-engineering it exists to prevent.
+
 ## Rule Promotion
 
 A learning lives in `memory.md` until it meets an **objective bar — ANY one of:**
@@ -151,7 +160,7 @@ Rule: **copy minimal + test.** Salvage a function, not a subsystem. Wholesale im
 
 ## Memory
 
-Keep a single `memory.md` with learnings from each task (added in Phase 2). The Architect reads it before planning the next task.
+Keep a single `memory.md` with learnings from each task (added in Phase 2). The Architect reads it before planning the next task. Each `rrr` records the task's **DEV Glossary stage(s)** and any **scope deferred** (see `docs/governance/dev-glossary/`).
 
 ## Definition of Done
 

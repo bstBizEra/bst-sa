@@ -49,6 +49,7 @@ You do NOT merge. You do NOT code. You REVIEW.
 [ ] No unrelated refactoring
 [ ] No wholesale legacy imports
 [ ] Code is readable (not cryptic)
+[ ] DEV Glossary: correct stage(s); no skipped stage; no premature later-stage concept; no invented vocabulary (docs/governance/dev-glossary/)
 ```
 
 **If all ✓, post: "Approved ✓" and human merges.**

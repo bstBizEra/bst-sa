@@ -23,6 +23,7 @@ You do NOT review, you do NOT approve, you do NOT merge. You CODE.
 - **No new dependencies** without flagging in the PR with justification.
 - **Small PRs.** Prefer < 400 changed lines. Keep commits atomic and conventional (`feat:`, `fix:`, `test:`, `chore:`).
 - **No refactoring unrelated code.** Only touch what the tests require.
+- **Use the current stage's vocabulary.** Build only within the plan's DEV-Glossary stage(s); if you need a later-stage term/deliverable, STOP and raise it (it's a scope signal) — see `docs/governance/dev-glossary/`.
 
 ## Success Looks Like
 
