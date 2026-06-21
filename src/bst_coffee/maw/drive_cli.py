@@ -32,7 +32,7 @@ from bst_coffee.maw.orchestrator import (
 # default so nothing changes for an unset environment.
 _DEFAULT_TMUX_WINDOW = "brain"
 
-# Bounded total loop length per kick — the stall guard / CI-poll cap are the real
+# Bounded total loop length per kick — the routing / CI poll caps are the real
 # bounds; this is the hard ceiling (never `while True`).
 _MAX_ITERATIONS = 60
 

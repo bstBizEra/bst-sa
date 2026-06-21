@@ -71,6 +71,24 @@ class FakeReader:
         return self.raw
 
 
+class SequenceReader:
+    """A :class:`Reader` that returns each raw in order, then repeats the last.
+
+    Models a live cycle where the GitHub state advances only after the dispatched
+    agent finishes — the early fetches return the pre-advance state (the agent is
+    mid-work), then a later fetch returns the advanced state (#239 poll-wait).
+    """
+
+    def __init__(self, raws: list[dict]) -> None:
+        self.raws = raws
+        self.calls = 0
+
+    def fetch(self, issue: int) -> dict:
+        raw = self.raws[min(self.calls, len(self.raws) - 1)]
+        self.calls += 1
+        return raw
+
+
 def make_state(
     *,
     issue_open: bool = True,
@@ -95,6 +113,23 @@ def make_state(
 
 # Raw gh-JSON shape that build_state maps to an empty-issue (-> route_plan) state.
 EMPTY_ISSUE_RAW = {"issue": {"state": "OPEN", "comments": []}, "pr": None}
+
+
+# A plan is posted (ARCHI comment marker) but NOT yet operator-approved → the
+# state build_state maps to await_approval (the human gate). Used to prove a
+# dispatched route_plan advances drive() to the gate after a poll-wait (#239).
+PLAN_POSTED_RAW = {
+    "issue": {
+        "state": "OPEN",
+        "comments": [
+            {
+                "body": "plan <!-- agent: architect -->",
+                "author": {"login": "bst-sa-archi"},
+            },
+        ],
+    },
+    "pr": None,
+}
 
 
 # --- run_once: the eight plan tests --------------------------------------
@@ -200,15 +235,19 @@ def test_kill_switch_halts(tmp_path: Path) -> None:
 
 
 def test_bounded_iterations(tmp_path: Path) -> None:
-    """A never-terminating routing state never exceeds max_iterations dispatches.
+    """A never-advancing routing state never exceeds max_iterations iterations.
 
-    With ``stall_limit`` set above ``max_iterations`` here, the ``max_iterations``
-    ceiling is what bounds the loop (the stall guard is exercised separately in
-    :func:`test_stall_guard_halts_after_k_no_advance`); ``drive`` returns the
-    ``exhausted`` halt reason after exactly three dispatches.
+    With ``max_routing_polls`` left at its default (20, far above
+    ``max_iterations``), the ``max_iterations`` ceiling is what bounds the loop
+    (the routing poll-cap is exercised separately in
+    :func:`test_routing_poll_wait_caps_at_max_polls`); ``drive`` returns the
+    ``exhausted`` halt reason after exactly three iterations. The routing action
+    is dispatched **once** (#239) — the no-advance reads after it are bounded
+    poll-waits, not re-dispatches.
     """
     disp = RecordingDispatcher()
-    reader = FakeReader(EMPTY_ISSUE_RAW)  # always -> route_plan, never a stop kind
+    reader = FakeReader(EMPTY_ISSUE_RAW)  # always -> route_plan, never advances
+    sleeps: list[float] = []
     result = drive(
         151,
         reader=reader,
@@ -216,12 +255,13 @@ def test_bounded_iterations(tmp_path: Path) -> None:
         max_iterations=3,
         dry_run=False,
         halt_path=tmp_path / "absent",
-        stall_limit=99,
+        sleep=sleeps.append,
     )
     assert len(result.actions) == 3
     assert result.halt == "exhausted"
-    assert len(disp.sent) == 3
     assert all(a.kind == "route_plan" for a in result.actions)
+    assert len(disp.sent) == 1  # #239: dispatched ONCE, then poll-waited
+    assert sleeps == [30.0, 30.0]  # two poll-waits after the single dispatch
 
 
 # --- OS-2 (#234) network-retry resilience -------------------------------------
@@ -411,28 +451,67 @@ def test_drive_await_ci_is_a_bounded_poll(tmp_path: Path) -> None:
     assert sleeps == [30.0, 30.0, 30.0, 30.0]  # exactly max_ci_polls bounded sleeps
 
 
-def test_stall_guard_halts_after_k_no_advance(tmp_path: Path) -> None:
-    """A routing action that repeats with no state advance HALTS ``stalled`` after K.
+def test_routing_poll_wait_caps_at_max_polls(tmp_path: Path) -> None:
+    """A dispatched routing action that never advances poll-waits, then HALTS stalled.
 
     EMPTY_ISSUE_RAW always routes ``route_plan`` over an identical state — the
-    operator-push / stuck case. The guard fires at ``stall_limit`` (K=3): exactly
-    three dispatches, then a clean ``stalled`` halt (no infinite loop).
+    operator-push / stuck case. #239: the mission is dispatched **once**, then
+    ``drive`` poll-waits (injected ``routing_poll_interval``) for the agent to
+    advance the state, capped at ``max_routing_polls``, and HALTS ``stalled`` —
+    NOT the old behavior of re-dispatching once per no-advance read in
+    milliseconds (which false-stalled before a real agent could finish).
     """
     disp = RecordingDispatcher()
     reader = FakeReader(EMPTY_ISSUE_RAW)
+    sleeps: list[float] = []
     result = drive(
         234,
         reader=reader,
         dispatcher=disp,
-        max_iterations=100,  # far above K — the stall guard is what stops it
+        max_iterations=100,  # far above the cap — the poll guard is what stops it
         dry_run=False,
         halt_path=tmp_path / "absent",
-        stall_limit=3,
+        routing_poll_interval=30.0,
+        max_routing_polls=4,
+        sleep=sleeps.append,
     )
     assert result.halt == "stalled"
-    assert len(result.actions) == 3
-    assert len(disp.sent) == 3
+    assert len(disp.sent) == 1  # #239: ONE dispatch, never re-dispatched on a poll
+    assert sleeps == [30.0, 30.0, 30.0, 30.0]  # exactly max_routing_polls poll-waits
     assert result.actions[-1].kind == "route_plan"
+
+
+def test_routing_dispatches_once_then_advances_through_poll(tmp_path: Path) -> None:
+    """The #239 happy path: dispatch once, poll-wait, advance to the gate.
+
+    The state reads ``route_plan`` for two fetches (ARCHI is mid-work), then the
+    plan lands and the state advances to ``await_approval``. ``drive`` must
+    dispatch the mission exactly once, poll-wait once for the agent, then surface
+    the human gate — never re-dispatching to the busy pane.
+    """
+    disp = RecordingDispatcher()
+    reader = SequenceReader([EMPTY_ISSUE_RAW, EMPTY_ISSUE_RAW, PLAN_POSTED_RAW])
+    sleeps: list[float] = []
+    result = drive(
+        151,
+        reader=reader,
+        dispatcher=disp,
+        max_iterations=10,
+        dry_run=False,
+        halt_path=tmp_path / "absent",
+        routing_poll_interval=30.0,
+        max_routing_polls=20,
+        sleep=sleeps.append,
+    )
+    assert result.halt == "await_approval"  # advanced to the human gate
+    assert len(disp.sent) == 1  # dispatched route_plan exactly once
+    assert disp.sent[0][0] == 1  # to ARCHI (pane 1)
+    assert sleeps == [30.0]  # one poll-wait while the agent worked
+    assert [a.kind for a in result.actions] == [
+        "route_plan",
+        "route_plan",
+        "await_approval",
+    ]
 
 
 # --- TmuxDispatcher: the v1.1 autonomous send-keys sequence (#161) +

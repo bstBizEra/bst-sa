@@ -3,6 +3,35 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.35.0] — 2026-06-21
+
+### Changed
+
+- **`drive()` routing poll-wait — the self-driving loop now waits for a dispatched
+  agent instead of false-stalling** ([#239]). A dispatched agent takes **minutes**
+  to advance the GitHub state; the old routing stall-guard re-read immediately and,
+  finding the state unchanged, **re-dispatched** the mission on every iteration —
+  firing it ~3× in milliseconds and halting `stalled` before a real agent could
+  finish. This was the last engineering gap between `drive()` "validated in dry-run"
+  (OS-2 / #234) and self-routing a **live** cycle.
+  - A routing need is now **dispatched exactly once**; while the state is unchanged
+    the loop **poll-waits** (`sleep(routing_poll_interval)`, injected, capped at
+    `max_routing_polls`) and re-reads **without re-dispatching** — the routing
+    analogue of the existing `await_ci` poll. A dispatched action that never advances
+    after `max_routing_polls` polls still HALTs `stalled` (the operator-push case).
+  - **API:** `drive()`'s `stall_limit` kwarg is replaced by `routing_poll_interval`
+    (default `30.0`) + `max_routing_polls` (default `20`), mirroring
+    `ci_poll_interval` / `max_ci_polls`. `bst-maw-drive` uses the defaults
+    (unchanged entrypoint). Pre-1.0, so this kwarg change ships at minor tier.
+  - **Refactor:** the dispatch half of `run_once` is factored into
+    `_dispatch_or_notice` so `drive()` decides once (via `next_action`) and never
+    risks a second dispatch to a busy pane. `run_once`'s contract is unchanged.
+  - **Human gates are untouched** — `await_approval` / `await_merge` remain the
+    structurally un-bypassable gates; this only changes how the loop waits between
+    them.
+
+[#239]: https://github.com/BizEraERP/bst-sa/issues/239
+
 ## [0.34.0] — 2026-06-16
 
 ### Added
