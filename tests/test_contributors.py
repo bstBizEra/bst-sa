@@ -100,6 +100,7 @@ def test_no_unrelated_modifications() -> None:
         # ci: #246 Phase 2 — ruff format reflow + format-check gate.
         ".github/workflows/ci.yml",
         "CHANGELOG.md",
+        "knowledge/playbooks/self-driving-loop-operations.md",  # #239 routing poll-wait
         "pyproject.toml",
         "scripts/gen-memory-index.py",
         "scripts/mint-manifest.py",
@@ -116,6 +117,7 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/l0/shim.py",
         "src/bst_coffee/l0/sink_client.py",
         "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/maw/drive_cli.py",
         "src/bst_coffee/maw/mailbox.py",
         "src/bst_coffee/maw/orchestrator.py",
         "src/bst_coffee/maw/status.py",
