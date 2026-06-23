@@ -1,20 +1,24 @@
-# Stages 17–19 — Optional Extensions (bstSA) — RECORD-AND-DEFER (none entered)
+# Optional Extensions beyond Stage 15 (bstSA) — RECORD-AND-DEFER (none entered)
 
-> **Status: PROPOSED / OPTIONAL — DEFERRED, NOT ENTERED (all three).** Decision: `DEC-STAGE-017-019`.
-> These are **optional extensions *beyond* the core 1–15 lifecycle** (`DEC-STAGE-001` …
-> `DEC-STAGE-015`) and **beyond** Stage 16 (`DEC-STAGE-016`) — **not** new lifecycle stages. The
-> operator **batched** Stages 17, 18, and 19 into this one document because all three share the same
-> verdict: their entry-triggers have **not fired** for bstSA, so each is **recorded as a portable-kit
-> standard and DEFER-ENTRY** (not built, not entered). Each is **gated behind** the prior optional
-> extension(s): **17 behind 16**, **18 behind 16/17**, **19 behind 16/17/18**. bstSA remains a
-> **single-project MAW OS** at **v0.35.0**. No scaling/assurance/partner/commercial infra is built;
-> the **`v0.17.0` / `v0.18.0` / `v0.19.0` tags are explicitly REJECTED** (fresh-repo artifacts that
-> would regress/mislead). **NO-BUMP docs.**
+> **Status: PROPOSED / OPTIONAL — DEFERRED, NOT ENTERED.** Decisions: `DEC-STAGE-017-019`,
+> `DEC-STAGE-020`. This is the **running register of optional extensions *beyond* the core 1–15
+> lifecycle** (`DEC-STAGE-001` … `DEC-STAGE-015`) — **not** new lifecycle stages. It collects the
+> **Stage 17+** optional extensions in one place; **Stage 16** (Institutionalization & Ecosystem
+> Scaling) lives in its **own** doc (`stage-16-institutionalization-scaling.md`,
+> `DEC-STAGE-016`) and is the first gate the rest sit behind. The operator **batches** the optional
+> post-15 extensions here because they share one verdict: their entry-triggers have **not fired** for
+> bstSA, so each is **recorded as a portable-kit standard and DEFER-ENTRY** (not built, not entered).
+> Each is **gated behind** the prior: **17 behind 16**, **18 behind 16/17**, **19 behind 16/17/18**,
+> **20 behind 16–19**. bstSA remains a **single-project MAW OS** at **v0.35.0**. No
+> scaling/assurance/partner/commercial/portfolio infra is built; the **`v0.17`–`v0.20` tags are
+> explicitly REJECTED** (fresh-repo artifacts that would regress/mislead). **NO-BUMP docs.**
 
-> **Why batched.** Stages 16–19 are the optional post-15 extension band. Their standards are worth
-> recording (the portable kit), but none is **entered**, and entering any requires Stage 16 to fire
-> first (real multi-project demand + a track record). One doc keeps the deferred band lean and avoids
-> three near-identical "recorded but not entered" files — `map-do-not-fork`.
+> **Why one doc (stage-agnostic name).** Stages 16–20 are the optional post-15 extension band. Their
+> standards are worth recording (the portable kit), but none is **entered**, and entering any requires
+> Stage 16 to fire first (real multi-project demand + a track record). This doc carries **Stage 17 and
+> up** under a **stage-agnostic filename** so future optional stages **append without renaming** —
+> `map-do-not-fork`. Each section below is a concise standard + a bstSA reality map + a DEFER-ENTRY
+> verdict.
 
 ---
 
@@ -109,45 +113,88 @@ by recording this stage. Options B–F are **FUTURE**. **Verdict: DEFER ENTRY**,
 
 ---
 
-## Shared gate, must-not-do, and reconciliation (all three)
+## Stage 20 — Strategic Portfolio Governance & Investment Control
+
+### Definition (concise)
+The phase a **multi-project** organization enters to govern its **portfolio** as an investment:
+an **executive portfolio dashboard** (the cross-project health/value view), an **investment-scoring
+model** (rank initiatives by value / risk / cost / strategic fit), **capital-allocation buckets**
+(e.g. run / grow / transform — how funding is split), and **roadmap governance** (a steering cadence
+that funds, holds, or kills initiatives on evidence).
+
+### The standard (portable kit)
+- **Executive portfolio dashboard:** a read-only roll-up of every project's stage / health / value /
+  spend — observe across the portfolio; decide where capital goes.
+- **Investment-scoring model:** score each initiative on **value × confidence ÷ cost** (or RICE-style)
+  with a **strategic-fit** weight; **fund the evidence-backed, defer the speculative**.
+- **Capital-allocation buckets:** split the budget across **run / grow / transform** (or horizons
+  1/2/3); cap speculative spend; protect the core.
+- **Roadmap governance:** a periodic **steering review** that re-scores the backlog, reallocates,
+  and **kills** initiatives that stop earning — the portfolio analog of the Stage-Gate.
+
+### bstSA reality + verdict
+bstSA is a **single-project internal tool**: there is **NO portfolio, NO board, NO capital
+allocation, and NO revenue** to govern. **But Stage 20's *intent* is already met in miniature** — its
+"portfolio / investment governance" **today** is the **roadmap + the Lean Gate (#253)** (the
+investment / over-engineering discipline: **"fund only evidence-backed work; reject speculative"** —
+exactly an investment-scoring rule), the **Stage-Gate (#263)** (the fund/hold/kill steering analog),
+and **`rrr` / `memory`** (the value-learning trail). So the **investment-scoring model maps to the
+Lean Gate**, and the **portfolio dashboard maps to the roadmap + the `status.py` board** — *do not
+fork new ones*. **DEFERRED:** the **executive / board / capital-allocation** layer (a real portfolio,
+funding decisions, a steering board) — **gated behind Stages 16–19**, all themselves deferred. There
+is nothing to allocate capital across. **Verdict: DEFER ENTRY**; map to the existing roadmap + Lean
+Gate; build no portfolio/board/capital infra.
+
+---
+
+## Shared gate, must-not-do, and reconciliation (all optional extensions 17–20)
 
 ### Entry gate (per stage)
 Each optional extension is **entered** only when its predecessor extension is entered **and** its own
 trigger fires: **17** needs Stage-16 scaling + an external-assurance demand; **18** needs 16/17 + a
-real partner; **19** needs 16/17/18 + genuine commercial demand. Until then: **DEFER ENTRY**. This is
-the Stage-Gate (#263) applied to the optional extensions themselves.
+real partner; **19** needs 16/17/18 + genuine commercial demand; **20** needs 16–19 + a real
+**multi-project portfolio** with capital to allocate. Until then: **DEFER ENTRY**. This is the
+Stage-Gate (#263) applied to the optional extensions themselves.
 
 ### Must NOT do
-- ❌ **Enter / build** any of 17–19 while its triggers are unmet (scaling/assuring/partnering/selling
-  an **assumption**).
+- ❌ **Enter / build** any of 17–20 while its triggers are unmet (scaling / assuring / partnering /
+  selling / allocating-capital on an **assumption**).
 - ❌ **Claim external certification** (no L4/L5 attestation exists — the honest claim is project-scope
   ~L2).
 - ❌ Build a **partner API / SDK / OAuth / webhook / marketplace** (no partner; `DEC-STAGE-006`).
 - ❌ Stand up **commercial / licensing / billing / SaaS** machinery (Option A; `DEC-STAGE-002`).
+- ❌ Build an **executive portfolio dashboard / steering board / capital-allocation** layer for a
+  single-project tool (Stage 20 — its intent is already met by the roadmap + the Lean Gate #253).
 - ❌ **Conflate** the BizEra ERP SaaS study with bstSA's own commercialization.
-- ❌ **REJECT the `v0.17.0` / `v0.18.0` / `v0.19.0` tags** — bstSA is **v0.35.0**; such tags are
-  fresh-repo artifacts that would **regress/mislead**. **NO-BUMP; no tags.**
-- ❌ **Fork new deferral markers** — reuse `DEC-STAGE-002` / `-005` / `-006`, the roadmap, #207,
-  `ADR-0002`, and `DEC-STAGE-016`.
+- ❌ **REJECT the `v0.17.0` / `v0.18.0` / `v0.19.0` / `v0.20.0` tags** — bstSA is **v0.35.0**; such
+  tags are fresh-repo artifacts that would **regress/mislead**. **NO-BUMP; no tags.**
+- ❌ **Fork new deferral markers** — reuse `DEC-STAGE-002` / `-005` / `-006`, the **roadmap + the Lean
+  Gate (#253)**, #207, `ADR-0002`, and `DEC-STAGE-016`.
 
 ### Folder reconciliation
-Reject the template's `docs/17_*` / `docs/18_*` / `docs/19_*` numbered trees and any top-level
-`evidence/` tree (fork / L0 `sink_server` collision). These three optional-extension standards live in
-**this one doc**; the decision is the single
-`docs/governance/decisions/DEC-STAGE-017-019-optional-extensions.md`. **No `v0.17/18/19` tags** —
-bstSA is at v0.35.0. **NO-BUMP docs.**
+Reject the template's `docs/17_*` / `docs/18_*` / `docs/19_*` / `docs/20_*` numbered trees and any
+top-level `evidence/` tree (fork / L0 `sink_server` collision). These Stage-17+ optional-extension
+standards live in **this one stage-agnostic doc** (`optional-extensions-beyond-stage-15.md` — future
+optional stages **append here without renaming**); the decisions are
+`docs/governance/decisions/DEC-STAGE-017-019-optional-extensions.md` and
+`docs/governance/decisions/DEC-STAGE-020-strategic-portfolio-governance.md`. **No `v0.17`–`v0.20`
+tags** — bstSA is at v0.35.0. **NO-BUMP docs.**
 
 ## Status & next
 
-- **Stages 17 / 18 / 19: PROPOSED / OPTIONAL — DEFERRED, NOT ENTERED.** Recorded as portable-kit
+- **Stages 17 / 18 / 19 / 20: PROPOSED / OPTIONAL — DEFERRED, NOT ENTERED.** Recorded as portable-kit
   standards in this one doc; **none entered**. bstSA reality: **Stage 17** — already ~**L2
   "Internal Audit Ready" at project scope** via existing controls (audit chain, +1/merge, #205,
   fence+App identities, ADR/DEC/rrr, REV + CHANGELOG/release), with **enterprise assurance + L4/L5
   certification deferred** (no external claim); **Stage 18** — **no partner API surface**
   (`DEC-STAGE-006`), partner ecosystem deferred; **Stage 19** — **internal tooling (Option A)**,
-  commercialization deferred (the BizEra ERP study is a **separate** track). All gated behind Stage 16
+  commercialization deferred (the BizEra ERP study is a **separate** track); **Stage 20** — **no
+  portfolio / board / capital / revenue**, but its intent is **already met in miniature** by the
+  **roadmap + the Lean Gate (#253)** (fund evidence, reject speculation) + the Stage-Gate (#263) +
+  `rrr`/memory; the **executive / capital-allocation layer is deferred**. All gated behind Stage 16
   (`DEC-STAGE-016`), itself **DEFER ENTRY**.
-- **Next:** **none required.** The core 1–15 lifecycle is complete; Stages 16–19 are the optional
+- **Next:** **none required.** The core 1–15 lifecycle is complete; Stages 16–20 are the optional
   post-15 extension band, all **recorded but not entered**, re-evaluated only when their entry-triggers
-  fire (multi-project demand → assurance demand → a real partner → commercial demand). **Formalize the
-  bar; do not scale, assure, partner, or sell on assumptions.**
+  fire (multi-project demand → assurance demand → a real partner → commercial demand → a real portfolio
+  to allocate capital across). **Formalize the bar; do not scale, assure, partner, sell, or
+  allocate-capital on assumptions.**
