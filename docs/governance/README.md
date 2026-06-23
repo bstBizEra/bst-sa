@@ -15,6 +15,10 @@ and restates no content; the linked documents are authoritative.
 - [BST-SA_MINIMALITY_POLICY.md](BST-SA_MINIMALITY_POLICY.md) — the Lean Engineering Gate doctrine: build the minimum that correctly solves the task, via the minimality ladder.
 - [lean-audit-procedure.md](lean-audit-procedure.md) — the repeatable phase-end bloat-scan procedure (and run log) that supplies evidence for the Lean Gate's deferred phases.
 
+## Procedures
+
+- [research-awareness-procedure.md](research-awareness-procedure.md) — the **Research & Awareness Knowledge** procedure (Adopted): the capture→summarize→stage-map→score→review→classify→evidence→store flow + the level model (Noted/Aware/Planned/Adopted/Rejected/Archived) + **"Awareness ≠ Adoption"**, mapped onto existing machinery (`docs/research/` + the deep-research workflow + the Stage-Gate #263 + the Lean Gate #253 + ADR/DEC/rrr); forks nothing (`DEC-RESEARCH-AWARENESS-001`).
+
 ## ARCHI stage-gate
 
 - [../../.claude/ARCHITECT.md](../../.claude/ARCHITECT.md) — the Architect role prompt: plan-not-build, post a plan, run the readiness gate, and wait for human approval before work proceeds.
@@ -55,6 +59,7 @@ Stage 17+ collect in one stage-agnostic doc (future optional stages **append wit
 Accepted decision records backing the regulation and stage standards.
 
 - [decisions/DEC-DEV-GLOSSARY-001-adopt-dev-glossary-as-bstsa-regulation.md](decisions/DEC-DEV-GLOSSARY-001-adopt-dev-glossary-as-bstsa-regulation.md) — adopt DEV Glossary v1.0 as a bstSA development governance regulation.
+- [decisions/DEC-RESEARCH-AWARENESS-001.md](decisions/DEC-RESEARCH-AWARENESS-001.md) — adopt the Research & Awareness Knowledge procedure (lean; map-don't-fork; "Awareness ≠ Adoption").
 - [decisions/DEC-STAGE-001-stage-1-foundation-readiness.md](decisions/DEC-STAGE-001-stage-1-foundation-readiness.md) — accept the Stage 1 Foundation & Repository Readiness standard.
 - [decisions/DEC-STAGE-002-product-scope.md](decisions/DEC-STAGE-002-product-scope.md) — accept the Stage 2 Product Scope & Module Definition.
 - [decisions/DEC-STAGE-003-requirement-mapping.md](decisions/DEC-STAGE-003-requirement-mapping.md) — accept the Stage 3 Requirement & User Story Mapping.
