@@ -39,6 +39,14 @@ The bstSA stage standards record each stage's bar and method. **Stages 1–15 ar
 - [stage-14-monitoring-support.md](stage-14-monitoring-support.md) — Stage 14: Monitoring & Support (record-and-defer); maps the live ops (RuntimeMonitor + sink hash-chain + status.py board + L0 halt + GitHub-issue intake + CI/scope-guard health + the cron/TTL jobs + rrr + the Pattern Bridge) and records the monitoring/support standard; hosted-app ops stays FUTURE/N-A, no v0.14.0 tag (`DEC-STAGE-014`).
 - [stage-15-continuous-improvement.md](stage-15-continuous-improvement.md) — Stage 15: Continuous Improvement (record-and-defer); maps the live CI loop (rrr retro + STM→KI promotion + the issue/roadmap backlog + the Pattern Bridge + the Lean Gate #253 + the Stage-Gate #263 + ADR/DEC + CHANGELOG + agent/skill evolution + memory/#207) and records the improvement standard; improvement tooling stays FUTURE/N-A, no v0.15.0 tag — **completes the 1–15 lifecycle** (`DEC-STAGE-015`).
 
+### Optional extension (beyond the core 1–15)
+
+Stage 16 is an **optional extension**, **not** a 16th lifecycle stage. Its entry-triggers are unmet
+for bstSA (single-project), so the stage-gate verdict is **DEFER ENTRY** — the standard is recorded;
+the stage is **not entered**.
+
+- [stage-16-institutionalization-scaling.md](stage-16-institutionalization-scaling.md) — Stage 16: Institutionalization & Ecosystem Scaling (**OPTIONAL EXTENSION — DEFERRED, not entered**); records the enterprise-rollout / multi-project-governance / portfolio / agent-&-automation-maturity / bstAH-activation-review standard and maps bstSA reality (single-project; triggers unmet). bstAH stays Option A; future items map to existing markers (`DEC-STAGE-002` + roadmap; `DEC-STAGE-005` + #207 + `ADR-0002`); no scaling infra, no v0.16.0 tag (`DEC-STAGE-016`).
+
 ## Decisions (DEC records)
 
 Accepted decision records backing the regulation and stage standards.
@@ -59,3 +67,4 @@ Accepted decision records backing the regulation and stage standards.
 - [decisions/DEC-STAGE-013-production-launch.md](decisions/DEC-STAGE-013-production-launch.md) — accept the Stage 13 Production Launch (record-and-defer) standard.
 - [decisions/DEC-STAGE-014-monitoring-support.md](decisions/DEC-STAGE-014-monitoring-support.md) — accept the Stage 14 Monitoring & Support (record-and-defer) standard.
 - [decisions/DEC-STAGE-015-continuous-improvement.md](decisions/DEC-STAGE-015-continuous-improvement.md) — accept the Stage 15 Continuous Improvement (record-and-defer) standard — completes the 1–15 lifecycle.
+- [decisions/DEC-STAGE-016-institutionalization-scaling.md](decisions/DEC-STAGE-016-institutionalization-scaling.md) — accept the Stage 16 Institutionalization & Ecosystem Scaling standard as an **optional extension** with verdict **DEFER ENTRY** (recorded, not entered).
