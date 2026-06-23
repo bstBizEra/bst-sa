@@ -10,7 +10,7 @@
 ## Decision
 
 Record **Stages 17, 18, and 19 in one batched standard** at
-`docs/governance/stage-17-19-optional-extensions.md`, each as an **optional extension** with the
+`docs/governance/optional-extensions-beyond-stage-15.md`, each as an **optional extension** with the
 explicit stage-gate **verdict: DEFER ENTRY** (recorded as a portable-kit standard; **not entered, not
 built**). The operator chose to batch the optional post-15 extensions because all three share the same
 deferred verdict and entry-gating, and one doc keeps the deferred band lean (`map-do-not-fork`).
@@ -67,7 +67,7 @@ fires (external-assurance demand → a real partner → commercial demand). No `
 
 ## Included
 
-- `docs/governance/stage-17-19-optional-extensions.md` (one batched doc: per-stage concise standard +
+- `docs/governance/optional-extensions-beyond-stage-15.md` (one batched doc: per-stage concise standard +
   bstSA reality map + DEFER-ENTRY verdict; Stage 17's project-scope ~L2 nuance with domains mapped to
   existing mechanisms; the shared entry gate + must-not-do (incl. the no-external-cert,
   no-BizEra-conflation, and `v0.17/18/19` rejections) + folder reconciliation).
