@@ -21,8 +21,7 @@ and restates no content; the linked documents are authoritative.
 
 ## Stage standards
 
-The bstSA stage standards record each stage's bar and method. Stages 1–6 are recorded;
-Stage 7 is **pending** (in flight, not yet written).
+The bstSA stage standards record each stage's bar and method. Stages 1–8 are recorded.
 
 - [stage-1-foundation-readiness.md](stage-1-foundation-readiness.md) — Stage 1: Foundation & Repository Readiness; the foundation bar and portable kit (`DEC-STAGE-001`).
 - [stage-2-product-scope.md](stage-2-product-scope.md) — Stage 2: Product Scope & Module Definition; scopes the product without building it (`DEC-STAGE-002`).
@@ -30,7 +29,8 @@ Stage 7 is **pending** (in flight, not yet written).
 - [stage-4-system-architecture.md](stage-4-system-architecture.md) — Stage 4: System Architecture Design; records the architecture bstSA already has, ADR-native (`DEC-STAGE-004`).
 - [stage-5-data-model.md](stage-5-data-model.md) — Stage 5: Database & Data Model; records the data model (no database — git + files + memory) (`DEC-STAGE-005`).
 - [stage-6-api-backend.md](stage-6-api-backend.md) — Stage 6: API & Backend Structure; maps the backend and records the API standard (no REST API) (`DEC-STAGE-006`).
-- _Stage 7 — **pending** (in flight; standard not yet recorded)._
+- [stage-7-ui-ux-frontend.md](stage-7-ui-ux-frontend.md) — Stage 7: UI/UX & Frontend; maps the real interface (CLI + maw-drive + status board + tmux + GitHub) and records the web-UI standard (no web UI) (`DEC-STAGE-007`).
+- [stage-8-auth-permission.md](stage-8-auth-permission.md) — Stage 8: Authentication & Permission; maps the real auth (GitHub-App identity + L0 fence + human +1/merge + audit hash-chain) and records the auth/RBAC standard (no app-user auth) (`DEC-STAGE-008`).
 
 ## Decisions (DEC records)
 
@@ -43,3 +43,5 @@ Accepted decision records backing the regulation and stage standards.
 - [decisions/DEC-STAGE-004-system-architecture.md](decisions/DEC-STAGE-004-system-architecture.md) — accept the Stage 4 System Architecture Design.
 - [decisions/DEC-STAGE-005-data-model.md](decisions/DEC-STAGE-005-data-model.md) — accept the Stage 5 Database & Data Model.
 - [decisions/DEC-STAGE-006-api-backend.md](decisions/DEC-STAGE-006-api-backend.md) — accept the Stage 6 API & Backend Structure.
+- [decisions/DEC-STAGE-007-ui-ux-frontend.md](decisions/DEC-STAGE-007-ui-ux-frontend.md) — accept the Stage 7 UI/UX & Frontend standard.
+- [decisions/DEC-STAGE-008-auth-permission.md](decisions/DEC-STAGE-008-auth-permission.md) — accept the Stage 8 Authentication & Permission standard.
