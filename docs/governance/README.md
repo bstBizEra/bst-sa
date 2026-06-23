@@ -39,13 +39,15 @@ The bstSA stage standards record each stage's bar and method. **Stages 1–15 ar
 - [stage-14-monitoring-support.md](stage-14-monitoring-support.md) — Stage 14: Monitoring & Support (record-and-defer); maps the live ops (RuntimeMonitor + sink hash-chain + status.py board + L0 halt + GitHub-issue intake + CI/scope-guard health + the cron/TTL jobs + rrr + the Pattern Bridge) and records the monitoring/support standard; hosted-app ops stays FUTURE/N-A, no v0.14.0 tag (`DEC-STAGE-014`).
 - [stage-15-continuous-improvement.md](stage-15-continuous-improvement.md) — Stage 15: Continuous Improvement (record-and-defer); maps the live CI loop (rrr retro + STM→KI promotion + the issue/roadmap backlog + the Pattern Bridge + the Lean Gate #253 + the Stage-Gate #263 + ADR/DEC + CHANGELOG + agent/skill evolution + memory/#207) and records the improvement standard; improvement tooling stays FUTURE/N-A, no v0.15.0 tag — **completes the 1–15 lifecycle** (`DEC-STAGE-015`).
 
-### Optional extension (beyond the core 1–15)
+### Optional extensions (beyond the core 1–15)
 
-Stage 16 is an **optional extension**, **not** a 16th lifecycle stage. Its entry-triggers are unmet
-for bstSA (single-project), so the stage-gate verdict is **DEFER ENTRY** — the standard is recorded;
-the stage is **not entered**.
+Stages 16–19 are **optional extensions**, **not** lifecycle stages. Their entry-triggers are unmet for
+bstSA (single-project, internal tooling), so each carries the stage-gate verdict **DEFER ENTRY** — the
+standards are recorded as a portable kit; the stages are **not entered**. Each is gated behind the
+prior (17 behind 16; 18 behind 16/17; 19 behind 16/17/18).
 
 - [stage-16-institutionalization-scaling.md](stage-16-institutionalization-scaling.md) — Stage 16: Institutionalization & Ecosystem Scaling (**OPTIONAL EXTENSION — DEFERRED, not entered**); records the enterprise-rollout / multi-project-governance / portfolio / agent-&-automation-maturity / bstAH-activation-review standard and maps bstSA reality (single-project; triggers unmet). bstAH stays Option A; future items map to existing markers (`DEC-STAGE-002` + roadmap; `DEC-STAGE-005` + #207 + `ADR-0002`); no scaling infra, no v0.16.0 tag (`DEC-STAGE-016`).
+- [stage-17-19-optional-extensions.md](stage-17-19-optional-extensions.md) — Stages 17–19 (batched, **OPTIONAL EXTENSIONS — DEFERRED, not entered**): **17** Enterprise Assurance & Governance Certification (records the L1–L5 assurance ladder + control domains; bstSA already ~L2 "Internal Audit Ready" at project scope via existing controls, enterprise + L4/L5 external cert deferred, **no external-cert claim**); **18** External Ecosystem & Partner Interoperability (records the partner access-tier + partner-API/OAuth/cert standard; bstSA has no partner API surface — `DEC-STAGE-006`); **19** Commercialization, Licensing & Platform Business Model (records the commercial options A–F + packaging/licensing/pricing; bstSA is internal tooling Option A — the BizEra ERP study in `docs/research/` is a separate track). No infra; no v0.17/18/19 tags (`DEC-STAGE-017-019`).
 
 ## Decisions (DEC records)
 
@@ -68,3 +70,4 @@ Accepted decision records backing the regulation and stage standards.
 - [decisions/DEC-STAGE-014-monitoring-support.md](decisions/DEC-STAGE-014-monitoring-support.md) — accept the Stage 14 Monitoring & Support (record-and-defer) standard.
 - [decisions/DEC-STAGE-015-continuous-improvement.md](decisions/DEC-STAGE-015-continuous-improvement.md) — accept the Stage 15 Continuous Improvement (record-and-defer) standard — completes the 1–15 lifecycle.
 - [decisions/DEC-STAGE-016-institutionalization-scaling.md](decisions/DEC-STAGE-016-institutionalization-scaling.md) — accept the Stage 16 Institutionalization & Ecosystem Scaling standard as an **optional extension** with verdict **DEFER ENTRY** (recorded, not entered).
+- [decisions/DEC-STAGE-017-019-optional-extensions.md](decisions/DEC-STAGE-017-019-optional-extensions.md) — accept the batched Stages 17–19 (Enterprise Assurance; External Ecosystem & Partner Interop; Commercialization & Licensing) as **optional extensions** with verdict **DEFER ENTRY** (recorded, none entered).
