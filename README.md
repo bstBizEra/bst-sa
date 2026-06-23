@@ -75,7 +75,7 @@ is an **authenticated download**, then `uvx`/`pip` from the local wheel:
 
 ```bash
 # 1) Authenticated download (works for the private repo):
-gh release download vX.Y.Z -R BizEraERP/bst-sa -p '*.whl'
+gh release download vX.Y.Z -R bstBizEra/bst-sa -p '*.whl'
 uvx --from ./bst_coffee-X.Y.Z-py3-none-any.whl bst-coffee report --in prices.csv --out out.csv
 #    or: pip install ./bst_coffee-X.Y.Z-py3-none-any.whl
 ```
@@ -117,5 +117,6 @@ Python · [`uv`](https://docs.astral.sh/uv/) · `pytest`. Run tests with `uv run
 
 ## Status
 
-**Phase 0 — Tool Ready.** First proof task (Phase 1): the Coffee Cost Calculator (ICO USD → LAK landed cost).
-See [roadmap.html](roadmap.html) for the full plan.
+**v0.35.0 — self-driving MAW OS.** The `bst-coffee` product is complete, and the three-agent
+loop now drives the workflow itself. The governance layer has shipped: the DEV Glossary
+regulation plus Stage standards 1–4. See [roadmap.html](roadmap.html) for the plan.
