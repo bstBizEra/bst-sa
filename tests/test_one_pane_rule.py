@@ -365,6 +365,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_index.py",
         "tests/test_one_pane_rule.py",
         "tests/test_pipeline_runner.py",
+        # docs: #285 refresh README + roadmap Status to current reality (NO-BUMP).
+        "roadmap.html",
     }
     if not files & expected:
         pytest.skip("not on the one-pane-rule PR branch (expected files not in diff)")
