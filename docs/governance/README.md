@@ -21,7 +21,7 @@ and restates no content; the linked documents are authoritative.
 
 ## Stage standards
 
-The bstSA stage standards record each stage's bar and method. Stages 1–8 are recorded.
+The bstSA stage standards record each stage's bar and method. Stages 1–9 are recorded.
 
 - [stage-1-foundation-readiness.md](stage-1-foundation-readiness.md) — Stage 1: Foundation & Repository Readiness; the foundation bar and portable kit (`DEC-STAGE-001`).
 - [stage-2-product-scope.md](stage-2-product-scope.md) — Stage 2: Product Scope & Module Definition; scopes the product without building it (`DEC-STAGE-002`).
@@ -31,6 +31,7 @@ The bstSA stage standards record each stage's bar and method. Stages 1–8 are r
 - [stage-6-api-backend.md](stage-6-api-backend.md) — Stage 6: API & Backend Structure; maps the backend and records the API standard (no REST API) (`DEC-STAGE-006`).
 - [stage-7-ui-ux-frontend.md](stage-7-ui-ux-frontend.md) — Stage 7: UI/UX & Frontend; maps the real interface (CLI + maw-drive + status board + tmux + GitHub) and records the web-UI standard (no web UI) (`DEC-STAGE-007`).
 - [stage-8-auth-permission.md](stage-8-auth-permission.md) — Stage 8: Authentication & Permission; maps the real auth (GitHub-App identity + L0 fence + human +1/merge + audit hash-chain) and records the auth/RBAC standard (no app-user auth) (`DEC-STAGE-008`).
+- [stage-9-core-feature-development.md](stage-9-core-feature-development.md) — Stage 9: Core Feature Development (record-and-defer); maps the already-built core (the MAW OS + the bst-coffee product, 603 tests) and records the feature-build standard; the 12-module app stays deferred (`DEC-STAGE-009`).
 
 ## Decisions (DEC records)
 
@@ -45,3 +46,4 @@ Accepted decision records backing the regulation and stage standards.
 - [decisions/DEC-STAGE-006-api-backend.md](decisions/DEC-STAGE-006-api-backend.md) — accept the Stage 6 API & Backend Structure.
 - [decisions/DEC-STAGE-007-ui-ux-frontend.md](decisions/DEC-STAGE-007-ui-ux-frontend.md) — accept the Stage 7 UI/UX & Frontend standard.
 - [decisions/DEC-STAGE-008-auth-permission.md](decisions/DEC-STAGE-008-auth-permission.md) — accept the Stage 8 Authentication & Permission standard.
+- [decisions/DEC-STAGE-009-core-feature-development.md](decisions/DEC-STAGE-009-core-feature-development.md) — accept the Stage 9 Core Feature Development (record-and-defer) standard.
