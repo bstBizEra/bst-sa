@@ -21,7 +21,7 @@ and restates no content; the linked documents are authoritative.
 
 ## Stage standards
 
-The bstSA stage standards record each stage's bar and method. Stages 1–14 are recorded.
+The bstSA stage standards record each stage's bar and method. **Stages 1–15 are recorded — the bstSA `DEC-STAGE` lifecycle is complete** (Foundation → Product → Requirements → Architecture → Data → API → UI → Auth → Core Features → Testing → Integration → Deployment → Production → Monitoring → Continuous Improvement).
 
 - [stage-1-foundation-readiness.md](stage-1-foundation-readiness.md) — Stage 1: Foundation & Repository Readiness; the foundation bar and portable kit (`DEC-STAGE-001`).
 - [stage-2-product-scope.md](stage-2-product-scope.md) — Stage 2: Product Scope & Module Definition; scopes the product without building it (`DEC-STAGE-002`).
@@ -37,6 +37,7 @@ The bstSA stage standards record each stage's bar and method. Stages 1–14 are 
 - [stage-12-deployment-preparation.md](stage-12-deployment-preparation.md) — Stage 12: Deployment Preparation (record-and-defer); maps the live release/deploy (release.yml tag→private GitHub Release of a wheel + SemVer + CHANGELOG + uvx/pip install + CI + rollback) and records the deployment standard; hosted-app infra stays FUTURE/N-A, no v0.12.0 tag (`DEC-STAGE-012`).
 - [stage-13-production-launch.md](stage-13-production-launch.md) — Stage 13: Production Launch (record-and-defer); maps the live fenced production (the loop under BST_L0_ENFORCE=1 + signed manifests + self-refreshing tokens + the sink hash-chain + the shipped pilots + v0.35.0 released; go-live = +1/merge, rollback = git revert+re-tag, watch = RuntimeMonitor + REV) and records the launch standard; hosted-app launch stays FUTURE/N-A, no v0.13.0 tag (`DEC-STAGE-013`).
 - [stage-14-monitoring-support.md](stage-14-monitoring-support.md) — Stage 14: Monitoring & Support (record-and-defer); maps the live ops (RuntimeMonitor + sink hash-chain + status.py board + L0 halt + GitHub-issue intake + CI/scope-guard health + the cron/TTL jobs + rrr + the Pattern Bridge) and records the monitoring/support standard; hosted-app ops stays FUTURE/N-A, no v0.14.0 tag (`DEC-STAGE-014`).
+- [stage-15-continuous-improvement.md](stage-15-continuous-improvement.md) — Stage 15: Continuous Improvement (record-and-defer); maps the live CI loop (rrr retro + STM→KI promotion + the issue/roadmap backlog + the Pattern Bridge + the Lean Gate #253 + the Stage-Gate #263 + ADR/DEC + CHANGELOG + agent/skill evolution + memory/#207) and records the improvement standard; improvement tooling stays FUTURE/N-A, no v0.15.0 tag — **completes the 1–15 lifecycle** (`DEC-STAGE-015`).
 
 ## Decisions (DEC records)
 
@@ -57,3 +58,4 @@ Accepted decision records backing the regulation and stage standards.
 - [decisions/DEC-STAGE-012-deployment-preparation.md](decisions/DEC-STAGE-012-deployment-preparation.md) — accept the Stage 12 Deployment Preparation (record-and-defer) standard.
 - [decisions/DEC-STAGE-013-production-launch.md](decisions/DEC-STAGE-013-production-launch.md) — accept the Stage 13 Production Launch (record-and-defer) standard.
 - [decisions/DEC-STAGE-014-monitoring-support.md](decisions/DEC-STAGE-014-monitoring-support.md) — accept the Stage 14 Monitoring & Support (record-and-defer) standard.
+- [decisions/DEC-STAGE-015-continuous-improvement.md](decisions/DEC-STAGE-015-continuous-improvement.md) — accept the Stage 15 Continuous Improvement (record-and-defer) standard — completes the 1–15 lifecycle.
