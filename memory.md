@@ -1503,3 +1503,75 @@ metadata:
 > The two biggest product corrections of the arc came from **validating assumptions with the operator / real data**, not from code. Session-close, 2026-06-16.
 
 **#228** (the export pivot) reversed the entire product direction — the #220 import landed-cost model was building the wrong thing; validating with the operator revealed he is an **exporter** (see [[rrr-228-export-pivot]]). **#244** (ICO-benchmark pricing) corrected the pricing basis — the cost-plus EXW/FOB was the wrong mechanism; the realized export price is **ICO-anchored** (ICO × 0.70), discovered by checking the model against real market data (~$2.49/kg realized vs ~$3.67/kg robusta benchmark) (see [[rrr-244-ico-benchmark-pricing]]). Both were invisible from inside the code — the engine was internally consistent and well-tested in both cases. **Lesson (evidence): the highest-leverage corrections come from validating ASSUMPTIONS with the domain expert / real data before and while building — direction (#228) and pricing mechanism (#244) are domain facts, not code properties. A perfectly-engineered solution to the wrong problem is still wrong: validate early, validate with the operator.**
+
+## rrr — DEV Glossary v1.0 adopted as bstSA knowledge + readiness regulation (2026-06-21)
+---
+name: rrr-dev-glossary-regulation
+description: "DEC-DEV-GLOSSARY-001: adopted DEV Glossary v1.0 as bstSA's controlled vocabulary (knowledge) + binding stage gate (readiness), doctrine-not-code on existing surfaces; REJECTED the proposed 12-file enterprise tree as premature/convention-forking."
+metadata:
+  node_type: memory
+  type: decision
+  title: "DEV Glossary adopted as regulation (knowledge + readiness)"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-21"
+  version: "0.35.0"
+  source_refs:
+    - "#230"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [governance, glossary, scope-control, anti-over-engineering]
+---
+
+> Operator: make DEV Glossary v1.0 bstSA's knowledge & readiness — and a portable kit to build new repos. Shipped PR #278 (DEC-DEV-GLOSSARY-001, NO-BUMP). 2026-06-21.
+
+Adopted the ~310-term, 14-stage bilingual glossary as `docs/governance/dev-glossary/` (glossary-source-v1.0.md = vocabulary; regulation.md = binding rule + the 14-scope vs 0–7-maturity axes + §10 new-repo portable guide; stage-readiness-checklist.md = the gate). Wired into AGENTS.md + `.claude/{ARCHITECT,ENGINEER,REVIEWER}.md` + the rrr fields. **REJECTED** the operator's proposed 12-file enterprise tree (`docs/NN_*`, `con_agents/`, top-level `evidence/` — the last collides with the L0 sink_server's "evidence") as premature and convention-forking. Key insight: **bstSA is itself a Stage-13 system** — its Stage-13 terms (Planner/Executor/Reviewer Agent, Human-in-the-Loop, MCP, Memory Lifecycle, Provenance) already describe it, so the regulation NAMES what exists rather than building anything. **Lesson: adopt the intent on EXISTING surfaces (doctrine-not-code), reject a parallel governance taxonomy — a glossary that prevents premature tooling must not itself be premature tooling. Carry vocabulary + gate into new repos (the portable kit); grow the rest on need.**
+
+## rrr — #239 routing poll-wait (drive() self-routes a live cycle) + the scope-guard-on-uncommitted-diff trap (2026-06-21)
+---
+name: rrr-239-routing-poll-wait
+description: "#239 (PR #276, v0.35.0): drive() poll-waits for a dispatched agent instead of re-dispatching+false-stalling — the last gap to a live self-driving cycle. Process trap: scope guards SKIP on an uncommitted diff, so a local 'green' run didn't exercise them and a red PR (#276) merged, fixed by #277."
+metadata:
+  node_type: memory
+  type: evidence
+  title: "#239 routing poll-wait + scope-guard-uncommitted-diff trap"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-21"
+  version: "0.35.0"
+  source_refs:
+    - "#239"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw-os, drive, scope-guards, process]
+---
+
+> The true-MAW capstone: drive() now self-routes a LIVE cycle. Two lessons — one engineering, one process. 2026-06-21.
+
+**Engineering:** drive() only poll-waited on `await_ci`; for a ROUTING action it re-read immediately, saw the unchanged state (agent still mid-work — agents take MINUTES), and re-dispatched the mission ~3× in milliseconds → false-`stalled`. Fix (mirror await_ci): dispatch ONCE, then poll-wait (`routing_poll_interval`, capped `max_routing_polls`) without re-dispatching; refactored run_once → `_dispatch_or_notice` so drive() decides once. Human gates untouched. **Process traps (two):** (1) the scope guards run `git diff origin/main HEAD` (COMMITTED only) — my local "584 green" ran on an UNCOMMITTED diff so every guard skipped, then PR #276's CI failed on `test_contributors` and I had already merged a red PR (fixed by #277). (2) #273 (manifest renewal) duplicated the fenced ENGIN bot's already-open PR #274 — I didn't `gh pr list` first. **Lesson: COMMIT before trusting a green scope-guard run (guards diff committed state, not the working tree); and `gh pr list` before building an open issue (fenced agents work async).**
+
+## rrr (strategic) — bstAH as Track-B exercise; multi-repo governance is the top OS-learning objective (2026-06-21)
+---
+name: rrr-bstah-track-b-exercise
+description: "Strategic: separate the OS track (the factory) from the Exercise track (real projects run through it to learn). bstAH is a real sibling MAW repo (own AGENTS.md/glossary/con_agents/Stage-1) — its highest learning value is the MULTI-REPO gap the single-repo coffee tool never exposed."
+metadata:
+  node_type: memory
+  type: decision
+  title: "bstAH = Track-B exercise; multi-repo is the top OS-learning objective"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-21"
+  version: "0.35.0"
+  source_refs:
+    - "#230"
+  supersedes: null
+  superseded_by: null
+  confidence: medium
+  tags: [strategy, tracks, bstah, multi-repo, self-learning]
+---
+
+> Separate the MAW-OS track from the Exercise track; position bstAH as the next (real) exercise. 2026-06-21.
+
+Two intertwined concerns should be tracked separately: **Track A — the MAW OS** (maw/, l0/, governance, glossary, drive(); governed by Stage-Gate 0–7 + Lean Gate) and **Track B — Exercises & Lessons** (real projects run through the OS; governed by the DEV Glossary 14 stages). The feedback loop — exercises → rrr → OS improvements — is the point (#273 came from a loop stall during the ERP spike; #239 from running real issues). **bstAH** is a substantial, already-self-governed sibling MAW repo (its own AGENTS.md, glossary, `con_agents/`, Stage-1 done, 28 PRs) — so it is NOT throwaway practice and NOT something bstSA's fenced agents can build (L0 halts cross-repo as `ambiguous_target`, a safety feature). Top learnings it would surface for the OS: (1) **multi-repo governance** (operate beyond one repo), (2) **portable-kit validation** (DEV Glossary §10's first real test), (3) **the full 14-stage span** (RAG/API/DB/integration vs coffee's 1,2,8,9), (4) **cross-repo standards authority** (reconcile bstAH's con_agents/glossary vs bstSA's). **Lesson: exercises mature the OS — carry the portable governance kit INTO a sibling repo and converge standards; do NOT build cross-repo fenced control speculatively (let the exercise prove the need). The multi-repo gap is the #1 OS-learning objective bstAH surfaces.**
