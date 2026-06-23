@@ -21,7 +21,7 @@ and restates no content; the linked documents are authoritative.
 
 ## Stage standards
 
-The bstSA stage standards record each stage's bar and method. Stages 1–10 are recorded.
+The bstSA stage standards record each stage's bar and method. Stages 1–11 are recorded.
 
 - [stage-1-foundation-readiness.md](stage-1-foundation-readiness.md) — Stage 1: Foundation & Repository Readiness; the foundation bar and portable kit (`DEC-STAGE-001`).
 - [stage-2-product-scope.md](stage-2-product-scope.md) — Stage 2: Product Scope & Module Definition; scopes the product without building it (`DEC-STAGE-002`).
@@ -33,6 +33,7 @@ The bstSA stage standards record each stage's bar and method. Stages 1–10 are 
 - [stage-8-auth-permission.md](stage-8-auth-permission.md) — Stage 8: Authentication & Permission; maps the real auth (GitHub-App identity + L0 fence + human +1/merge + audit hash-chain) and records the auth/RBAC standard (no app-user auth) (`DEC-STAGE-008`).
 - [stage-9-core-feature-development.md](stage-9-core-feature-development.md) — Stage 9: Core Feature Development (record-and-defer); maps the already-built core (the MAW OS + the bst-coffee product, 603 tests) and records the feature-build standard; the 12-module app stays deferred (`DEC-STAGE-009`).
 - [stage-10-testing-qa.md](stage-10-testing-qa.md) — Stage 10: Testing & QA (record-and-defer); maps the live QA (pytest + CI gates + scope guards + L0 enforcement tests + REV + rrr) and records the testing/QA standard; app test suites stay deferred (`DEC-STAGE-010`).
+- [stage-11-integration-automation.md](stage-11-integration-automation.md) — Stage 11: Integration & Automation (record-and-defer); maps the live engine (GitHub-native integration + the human-gated drive() automation + the MAW mailbox + the sink hash-chain + the token cron) and records the integration/automation standard; app connectors stay deferred (`DEC-STAGE-011`).
 
 ## Decisions (DEC records)
 
@@ -49,3 +50,4 @@ Accepted decision records backing the regulation and stage standards.
 - [decisions/DEC-STAGE-008-auth-permission.md](decisions/DEC-STAGE-008-auth-permission.md) — accept the Stage 8 Authentication & Permission standard.
 - [decisions/DEC-STAGE-009-core-feature-development.md](decisions/DEC-STAGE-009-core-feature-development.md) — accept the Stage 9 Core Feature Development (record-and-defer) standard.
 - [decisions/DEC-STAGE-010-testing-qa.md](decisions/DEC-STAGE-010-testing-qa.md) — accept the Stage 10 Testing & QA (record-and-defer) standard.
+- [decisions/DEC-STAGE-011-integration-automation.md](decisions/DEC-STAGE-011-integration-automation.md) — accept the Stage 11 Integration & Automation (record-and-defer) standard.
