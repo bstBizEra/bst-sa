@@ -21,7 +21,7 @@ and restates no content; the linked documents are authoritative.
 
 ## Stage standards
 
-The bstSA stage standards record each stage's bar and method. Stages 1–12 are recorded.
+The bstSA stage standards record each stage's bar and method. Stages 1–13 are recorded.
 
 - [stage-1-foundation-readiness.md](stage-1-foundation-readiness.md) — Stage 1: Foundation & Repository Readiness; the foundation bar and portable kit (`DEC-STAGE-001`).
 - [stage-2-product-scope.md](stage-2-product-scope.md) — Stage 2: Product Scope & Module Definition; scopes the product without building it (`DEC-STAGE-002`).
@@ -35,6 +35,7 @@ The bstSA stage standards record each stage's bar and method. Stages 1–12 are 
 - [stage-10-testing-qa.md](stage-10-testing-qa.md) — Stage 10: Testing & QA (record-and-defer); maps the live QA (pytest + CI gates + scope guards + L0 enforcement tests + REV + rrr) and records the testing/QA standard; app test suites stay deferred (`DEC-STAGE-010`).
 - [stage-11-integration-automation.md](stage-11-integration-automation.md) — Stage 11: Integration & Automation (record-and-defer); maps the live engine (GitHub-native integration + the human-gated drive() automation + the MAW mailbox + the sink hash-chain + the token cron) and records the integration/automation standard; app connectors stay deferred (`DEC-STAGE-011`).
 - [stage-12-deployment-preparation.md](stage-12-deployment-preparation.md) — Stage 12: Deployment Preparation (record-and-defer); maps the live release/deploy (release.yml tag→private GitHub Release of a wheel + SemVer + CHANGELOG + uvx/pip install + CI + rollback) and records the deployment standard; hosted-app infra stays FUTURE/N-A, no v0.12.0 tag (`DEC-STAGE-012`).
+- [stage-13-production-launch.md](stage-13-production-launch.md) — Stage 13: Production Launch (record-and-defer); maps the live fenced production (the loop under BST_L0_ENFORCE=1 + signed manifests + self-refreshing tokens + the sink hash-chain + the shipped pilots + v0.35.0 released; go-live = +1/merge, rollback = git revert+re-tag, watch = RuntimeMonitor + REV) and records the launch standard; hosted-app launch stays FUTURE/N-A, no v0.13.0 tag (`DEC-STAGE-013`).
 
 ## Decisions (DEC records)
 
@@ -53,3 +54,4 @@ Accepted decision records backing the regulation and stage standards.
 - [decisions/DEC-STAGE-010-testing-qa.md](decisions/DEC-STAGE-010-testing-qa.md) — accept the Stage 10 Testing & QA (record-and-defer) standard.
 - [decisions/DEC-STAGE-011-integration-automation.md](decisions/DEC-STAGE-011-integration-automation.md) — accept the Stage 11 Integration & Automation (record-and-defer) standard.
 - [decisions/DEC-STAGE-012-deployment-preparation.md](decisions/DEC-STAGE-012-deployment-preparation.md) — accept the Stage 12 Deployment Preparation (record-and-defer) standard.
+- [decisions/DEC-STAGE-013-production-launch.md](decisions/DEC-STAGE-013-production-launch.md) — accept the Stage 13 Production Launch (record-and-defer) standard.
