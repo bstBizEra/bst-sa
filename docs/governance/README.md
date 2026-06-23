@@ -1,0 +1,45 @@
+# bstSA Governance Suite — Index
+
+A navigable index of the bstSA governance documents. Each entry links the document
+and states its one-line purpose. This page is **navigation only** — it sets no policy
+and restates no content; the linked documents are authoritative.
+
+## Regulation — DEV Glossary
+
+- [dev-glossary/regulation.md](dev-glossary/regulation.md) — the DEV Glossary v1.0 regulation: bstSA's official controlled vocabulary and binding plan-time scope/stage gate.
+- [dev-glossary/glossary-source-v1.0.md](dev-glossary/glossary-source-v1.0.md) — the canonical, change-controlled vocabulary (source of truth): ~310 bilingual TH/EN terms across the glossary stages.
+- [dev-glossary/stage-readiness-checklist.md](dev-glossary/stage-readiness-checklist.md) — the binding stage-gate checklist run by ARCHI at plan time and REVIEWER at review time; any NO holds the stage.
+
+## Lean / Minimality policy
+
+- [BST-SA_MINIMALITY_POLICY.md](BST-SA_MINIMALITY_POLICY.md) — the Lean Engineering Gate doctrine: build the minimum that correctly solves the task, via the minimality ladder.
+- [lean-audit-procedure.md](lean-audit-procedure.md) — the repeatable phase-end bloat-scan procedure (and run log) that supplies evidence for the Lean Gate's deferred phases.
+
+## ARCHI stage-gate
+
+- [../../.claude/ARCHITECT.md](../../.claude/ARCHITECT.md) — the Architect role prompt: plan-not-build, post a plan, run the readiness gate, and wait for human approval before work proceeds.
+
+## Stage standards
+
+The bstSA stage standards record each stage's bar and method. Stages 1–6 are recorded;
+Stage 7 is **pending** (in flight, not yet written).
+
+- [stage-1-foundation-readiness.md](stage-1-foundation-readiness.md) — Stage 1: Foundation & Repository Readiness; the foundation bar and portable kit (`DEC-STAGE-001`).
+- [stage-2-product-scope.md](stage-2-product-scope.md) — Stage 2: Product Scope & Module Definition; scopes the product without building it (`DEC-STAGE-002`).
+- [stage-3-requirement-mapping.md](stage-3-requirement-mapping.md) — Stage 3: Requirement & User Story Mapping; records the requirement method and format (`DEC-STAGE-003`).
+- [stage-4-system-architecture.md](stage-4-system-architecture.md) — Stage 4: System Architecture Design; records the architecture bstSA already has, ADR-native (`DEC-STAGE-004`).
+- [stage-5-data-model.md](stage-5-data-model.md) — Stage 5: Database & Data Model; records the data model (no database — git + files + memory) (`DEC-STAGE-005`).
+- [stage-6-api-backend.md](stage-6-api-backend.md) — Stage 6: API & Backend Structure; maps the backend and records the API standard (no REST API) (`DEC-STAGE-006`).
+- _Stage 7 — **pending** (in flight; standard not yet recorded)._
+
+## Decisions (DEC records)
+
+Accepted decision records backing the regulation and stage standards.
+
+- [decisions/DEC-DEV-GLOSSARY-001-adopt-dev-glossary-as-bstsa-regulation.md](decisions/DEC-DEV-GLOSSARY-001-adopt-dev-glossary-as-bstsa-regulation.md) — adopt DEV Glossary v1.0 as a bstSA development governance regulation.
+- [decisions/DEC-STAGE-001-stage-1-foundation-readiness.md](decisions/DEC-STAGE-001-stage-1-foundation-readiness.md) — accept the Stage 1 Foundation & Repository Readiness standard.
+- [decisions/DEC-STAGE-002-product-scope.md](decisions/DEC-STAGE-002-product-scope.md) — accept the Stage 2 Product Scope & Module Definition.
+- [decisions/DEC-STAGE-003-requirement-mapping.md](decisions/DEC-STAGE-003-requirement-mapping.md) — accept the Stage 3 Requirement & User Story Mapping.
+- [decisions/DEC-STAGE-004-system-architecture.md](decisions/DEC-STAGE-004-system-architecture.md) — accept the Stage 4 System Architecture Design.
+- [decisions/DEC-STAGE-005-data-model.md](decisions/DEC-STAGE-005-data-model.md) — accept the Stage 5 Database & Data Model.
+- [decisions/DEC-STAGE-006-api-backend.md](decisions/DEC-STAGE-006-api-backend.md) — accept the Stage 6 API & Backend Structure.
