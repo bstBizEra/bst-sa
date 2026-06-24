@@ -3,6 +3,36 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.35.1] — 2026-06-24
+
+### Fixed
+
+- **Token self-heal — a suspended/missed refresh cron no longer strands git/gh
+  auth** ([#280]). The `*/30` role-token cron pauses during WSL/host suspend, so
+  on resume the broker token (`keys/.gh-token`) is stale past its ~1h GitHub-App
+  installation TTL until the next post-wake tick — any `git push` / `gh` call in
+  that window fails (`Password authentication is not supported`). OS-1 (#232)
+  killed the *manual hourly re-mint*; suspend reintroduced the same pain by a
+  different mechanism.
+  - `scripts/shim/broker-token` — the single resolver shared by the `gh` shim and
+    the `git-credential-broker` helper — now **refreshes-if-stale on demand**:
+    when the broker file is missing or older than `BST_GH_TOKEN_MAX_AGE` (default
+    3000s ≈ 50min, under the 1h TTL), it re-mints **once** by invoking the
+    existing `refresh-role-tokens.sh` wrapper before resolving. Because both git
+    and gh route through this one chokepoint, auth is now resilient to **any**
+    cron gap, not just suspend.
+  - **Reuses** the cron's own mint path — no new infra, no shortened interval (a
+    suspend pauses every tick regardless), no widened scope/TTL.
+  - **Security invariants held:** the re-mint's output is discarded (no token ever
+    printed/logged); the broker model and the fail-closed `exit 69` contract are
+    unchanged (a failed re-mint falls through to emit a still-present token or
+    fail closed — never worse than before); file perms stay 640; the re-mint runs
+    with `BST_TOKEN_SELF_HEAL=0` as a recursion guard. Covered by mocked-mint
+    tests in `tests/test_gh_shim.py` (stale/missing detection, refresh trigger,
+    recursion guard, no-leak, graceful fallback) — no live network.
+
+[#280]: https://github.com/BizEraERP/bst-sa/issues/280
+
 ## [0.35.0] — 2026-06-21
 
 ### Changed

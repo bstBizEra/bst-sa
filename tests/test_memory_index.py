@@ -431,6 +431,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_pipeline_runner.py",
         # docs: #285 refresh README + roadmap Status to current reality (NO-BUMP).
         "roadmap.html",
+        # fix(token): #280 broker-token self-heal (refresh-if-stale on demand).
+        "scripts/shim/broker-token",
     }
     if not files & expected:
         pytest.skip("not on the memory-index PR branch (expected files not in diff)")

@@ -92,13 +92,17 @@ def test_broker_token_prints_stripped_token(tmp_path: Path) -> None:
 
 
 def test_broker_token_missing_file_fails_closed(tmp_path: Path) -> None:
-    """Missing broker → exit 69, nothing on stdout, message on stderr."""
+    """Missing broker → exit 69, nothing on stdout, message on stderr.
+
+    Self-heal disabled (``BST_TOKEN_SELF_HEAL=0``) so this isolates the pure
+    fail-closed resolver path; the on-demand re-mint is covered separately below.
+    """
     f = _token_file(tmp_path, None)  # never created
     result = subprocess.run(
         [str(BROKER_TOKEN)],
         capture_output=True,
         text=True,
-        env={"BST_GH_TOKEN_FILE": str(f)},
+        env={"BST_GH_TOKEN_FILE": str(f), "BST_TOKEN_SELF_HEAL": "0"},
     )
     assert result.returncode == 69
     assert result.stdout == ""
@@ -106,13 +110,13 @@ def test_broker_token_missing_file_fails_closed(tmp_path: Path) -> None:
 
 
 def test_broker_token_empty_file_fails_closed(tmp_path: Path) -> None:
-    """Empty broker → exit 69, nothing on stdout."""
+    """Empty broker → exit 69, nothing on stdout (self-heal isolated out)."""
     f = _token_file(tmp_path, "")
     result = subprocess.run(
         [str(BROKER_TOKEN)],
         capture_output=True,
         text=True,
-        env={"BST_GH_TOKEN_FILE": str(f)},
+        env={"BST_GH_TOKEN_FILE": str(f), "BST_TOKEN_SELF_HEAL": "0"},
     )
     assert result.returncode == 69
     assert result.stdout == ""
@@ -129,6 +133,192 @@ def test_broker_token_whitespace_only_fails_closed(tmp_path: Path) -> None:
     )
     assert result.returncode == 69
     assert result.stdout == ""
+
+
+# --- broker-token self-heal (#280): refresh-if-stale on demand -------------
+#
+# A suspended/missed cron leaves the broker token stale past its ~1h TTL. The
+# resolver re-mints ON DEMAND (missing or older than BST_GH_TOKEN_MAX_AGE) by
+# invoking the EXISTING refresh wrapper, mocked here via BST_TOKEN_REFRESH_CMD —
+# no real mint, no network. The mock records that it ran (+ the env it saw) and
+# can rewrite the broker file to simulate a successful re-mint.
+
+# A mock re-mint command. Records its invocation (and the self-heal flag it saw,
+# to prove the recursion guard) to ARGV_FILE, emits NOISE on stdout+stderr (the
+# resolver must discard it — leak check), then optionally writes NEW_TOKEN to the
+# broker file (simulating a fresh mint) unless REFRESH_FAIL=1.
+_REFRESH_MOCK = (
+    "#!/bin/sh\n"
+    'printf "ran self_heal=%s\\n" "${BST_TOKEN_SELF_HEAL:-<unset>}" >> "$ARGV_FILE"\n'
+    'echo "REFRESH_STDOUT_NOISE"\n'
+    'echo "REFRESH_STDERR_NOISE" >&2\n'
+    '[ "${REFRESH_FAIL:-0}" = "1" ] && exit 1\n'
+    '[ -n "${NEW_TOKEN:-}" ] && printf "%s" "$NEW_TOKEN" > "$BROKER_FILE"\n'
+    "exit 0\n"
+)
+
+
+def _refresh_mock(tmp_path: Path) -> Path:
+    p = tmp_path / "refresh-mock.sh"
+    p.write_text(_REFRESH_MOCK)
+    p.chmod(0o755)
+    return p
+
+
+def _age_file(path: Path, seconds_old: int) -> None:
+    """Backdate a file's mtime by ``seconds_old`` (no Date.now in the script)."""
+    st = path.stat()
+    old = st.st_mtime - seconds_old
+    os.utime(path, (old, old))
+
+
+def test_self_heal_stale_token_triggers_refresh(tmp_path: Path) -> None:
+    """A token older than the threshold → the re-mint runs and the FRESH token wins."""
+    f = _token_file(tmp_path, STALE_TOKEN)
+    _age_file(f, 4000)  # > default 3000s threshold → stale
+    argv = tmp_path / "argv.txt"
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_TOKEN_REFRESH_CMD": str(_refresh_mock(tmp_path)),
+            "ARGV_FILE": str(argv),
+            "BROKER_FILE": str(f),
+            "NEW_TOKEN": FAKE_TOKEN,  # the mock re-mints this into the broker file
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == FAKE_TOKEN  # fresh token surfaced, not the stale one
+    assert STALE_TOKEN not in result.stdout
+    assert argv.exists() and "ran" in argv.read_text()  # the re-mint actually ran
+
+
+def test_self_heal_missing_token_triggers_refresh(tmp_path: Path) -> None:
+    """A missing broker → the re-mint runs and mints one, so the resolver succeeds."""
+    f = _token_file(tmp_path, None)  # absent
+    argv = tmp_path / "argv.txt"
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_TOKEN_REFRESH_CMD": str(_refresh_mock(tmp_path)),
+            "ARGV_FILE": str(argv),
+            "BROKER_FILE": str(f),
+            "NEW_TOKEN": FAKE_TOKEN,
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == FAKE_TOKEN
+    assert argv.exists()
+
+
+def test_self_heal_fresh_token_skips_refresh(tmp_path: Path) -> None:
+    """A within-threshold token → NO re-mint (the cron path is not invoked)."""
+    f = _token_file(tmp_path, FAKE_TOKEN)  # freshly written → age ~0
+    argv = tmp_path / "argv.txt"
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_TOKEN_REFRESH_CMD": str(_refresh_mock(tmp_path)),
+            "ARGV_FILE": str(argv),
+            "BROKER_FILE": str(f),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == FAKE_TOKEN
+    assert not argv.exists(), "fresh token must not trigger a re-mint"
+
+
+def test_self_heal_passes_recursion_guard(tmp_path: Path) -> None:
+    """The re-mint is invoked with BST_TOKEN_SELF_HEAL=0 (no self-heal recursion)."""
+    f = _token_file(tmp_path, STALE_TOKEN)
+    _age_file(f, 4000)
+    argv = tmp_path / "argv.txt"
+    subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_TOKEN_REFRESH_CMD": str(_refresh_mock(tmp_path)),
+            "ARGV_FILE": str(argv),
+            "BROKER_FILE": str(f),
+            "NEW_TOKEN": FAKE_TOKEN,
+        },
+    )
+    assert "self_heal=0" in argv.read_text(), "re-mint must disable self-heal (guard)"
+
+
+def test_self_heal_refresh_output_never_leaks(tmp_path: Path) -> None:
+    """The re-mint's stdout/stderr is discarded — only the token reaches stdout."""
+    f = _token_file(tmp_path, STALE_TOKEN)
+    _age_file(f, 4000)
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_TOKEN_REFRESH_CMD": str(_refresh_mock(tmp_path)),
+            "ARGV_FILE": str(tmp_path / "argv.txt"),
+            "BROKER_FILE": str(f),
+            "NEW_TOKEN": FAKE_TOKEN,
+        },
+    )
+    assert "REFRESH_STDOUT_NOISE" not in result.stdout
+    assert "REFRESH_STDOUT_NOISE" not in result.stderr
+    assert "REFRESH_STDERR_NOISE" not in result.stdout
+    assert "REFRESH_STDERR_NOISE" not in result.stderr
+    assert result.stdout == FAKE_TOKEN  # only the token, nothing else
+
+
+def test_self_heal_failed_remint_falls_back_to_existing_token(tmp_path: Path) -> None:
+    """Re-mint FAILS but a (stale) token is present → emit it (never worse than before)."""
+    f = _token_file(tmp_path, STALE_TOKEN)
+    _age_file(f, 4000)
+    argv = tmp_path / "argv.txt"
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_TOKEN_REFRESH_CMD": str(_refresh_mock(tmp_path)),
+            "ARGV_FILE": str(argv),
+            "BROKER_FILE": str(f),
+            "REFRESH_FAIL": "1",  # mint fails, writes nothing
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert argv.exists()  # the re-mint was attempted
+    assert result.stdout == STALE_TOKEN  # graceful fallback to the present token
+
+
+def test_self_heal_failed_remint_missing_token_fails_closed(tmp_path: Path) -> None:
+    """Re-mint FAILS and no token exists → still fail-closed (exit 69, no stdout)."""
+    f = _token_file(tmp_path, None)
+    result = subprocess.run(
+        [str(BROKER_TOKEN)],
+        capture_output=True,
+        text=True,
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_TOKEN_REFRESH_CMD": str(_refresh_mock(tmp_path)),
+            "ARGV_FILE": str(tmp_path / "argv.txt"),
+            "BROKER_FILE": str(f),
+            "REFRESH_FAIL": "1",
+        },
+    )
+    assert result.returncode == 69
+    assert result.stdout == ""
+    assert "fail-closed" in result.stderr
 
 
 # --- gh shim: per-call refresh + absolute exec + fail-closed ---------------
@@ -188,7 +378,11 @@ def test_gh_shim_missing_broker_fails_closed_without_invoking_gh(
         [str(GH_SHIM), "api", "user"],
         capture_output=True,
         text=True,
-        env={"BST_GH_TOKEN_FILE": str(f), "BST_GH_REAL": str(fake)},
+        env={
+            "BST_GH_TOKEN_FILE": str(f),
+            "BST_GH_REAL": str(fake),
+            "BST_TOKEN_SELF_HEAL": "0",  # isolate fail-closed from on-demand re-mint
+        },
     )
     assert result.returncode == 69
     assert not sentinel.exists(), (
@@ -237,7 +431,7 @@ def test_cred_broker_missing_broker_fails_closed(tmp_path: Path) -> None:
         input="protocol=https\nhost=github.com\n",
         capture_output=True,
         text=True,
-        env={"BST_GH_TOKEN_FILE": str(f)},
+        env={"BST_GH_TOKEN_FILE": str(f), "BST_TOKEN_SELF_HEAL": "0"},
     )
     assert result.returncode != 0
     assert "password=" not in result.stdout
