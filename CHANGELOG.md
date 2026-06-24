@@ -3,6 +3,23 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.36.1] — 2026-06-24
+
+### Changed
+
+- **ADR-0003 doc-only fix — ICO-differential default is a conservative floor, not a
+  market estimate** ([#309]). Three-file change, no behavior/API/value change:
+  - `src/bst_coffee/ico_pricing.py` — `DEFAULT_ICO_DIFFERENTIAL` comment rewritten to
+    label −0.30 as a conservative floor and point to the channel-range table.
+  - `src/bst_coffee/cli.py` — `--ico-differential` help text updated in both `quote` and
+    `export-cost`/`breakeven` to describe −0.30 as a floor, enumerate the real channel
+    ranges (+0.15→+2.20), and reference the cost-model doc.
+  - `docs/research/coffee-export-cost-model.md` — new § 7c *ICO-benchmark channel ranges*
+    with the validated RWAE 2023 + LCA 2025 table (commodity robusta Thailand +23%;
+    specialty arabica EU/Japan +81%–+217%; conservative floor −30%).
+
+[#309]: https://github.com/BizEraERP/bst-sa/issues/309
+
 ## [0.36.0] — 2026-06-24
 
 ### Added
