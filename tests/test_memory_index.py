@@ -113,9 +113,10 @@ def test_core_has_no_io() -> None:
     """Static guard: the module's top-level imports are pure (no IO modules).
 
     The only impure seam is ``main()``, which imports ``glob`` / ``pathlib``
-    *inside* the function — so the module top level (and therefore the pure core)
-    imports nothing but ``re`` / ``__future__``. We also scan each pure function's
-    source for IO/clock call tokens.
+    *inside* the function — so the module top level imports nothing but
+    ``__future__`` and the **factored pure parser** ``bst_coffee.memory.parse``
+    (#243; itself imports only ``re``). We also scan each pure function's source
+    for IO/clock call tokens.
     """
     source = SCRIPT.read_text(encoding="utf-8")
     # Only module-level (col_offset == 0) imports count as the core's surface;
@@ -132,7 +133,7 @@ def test_core_has_no_io() -> None:
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module and node.col_offset == 0
     }
-    assert core_imports <= {"__future__", "re"}, (
+    assert core_imports <= {"__future__", "re", "bst_coffee"}, (
         f"core imports IO: {sorted(core_imports)}"
     )
 
@@ -433,6 +434,11 @@ def test_no_unrelated_modifications() -> None:
         "roadmap.html",
         # fix(token): #280 broker-token self-heal (refresh-if-stale on demand).
         "scripts/shim/broker-token",
+        # feat(mem): #243 Phase-2.1 retrieval — factored parser + pure search core + CLI.
+        "src/bst_coffee/memory/parse.py",
+        "src/bst_coffee/memory/search.py",
+        "src/bst_coffee/memory/cli.py",
+        "tests/test_memory_search.py",
     }
     if not files & expected:
         pytest.skip("not on the memory-index PR branch (expected files not in diff)")

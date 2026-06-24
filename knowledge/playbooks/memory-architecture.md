@@ -55,6 +55,46 @@ Lifecycle-Aware memory has four properties. BST-SA is **strong on two, weak on t
    (forward-only adoption); the generator's prefer-front-matter-else-header rule
    makes mixed entries coexist with no special-casing.
 
+## Phase-2.1 retrieval — ranked search over the index (now built, #243)
+
+The index made memory **browsable**; Phase 2.1 makes it **actionable** — a ranked
+keyword search so an agent finds the relevant section instead of scanning the table.
+It is the *lightest* retrieval (pure stdlib, **no vector DB, no embeddings, no new
+deps**), per #207's own anti-over-engineering principle applied recursively.
+
+- **Shared parser** ([`src/bst_coffee/memory/parse.py`](../../src/bst_coffee/memory/parse.py)).
+  The section/front-matter parser was factored out of `scripts/gen-memory-index.py`
+  so the generator **and** search read entries from one parser. `parse_frontmatter`
+  also captures `role` / `created_at` / `tags` / `title` (the generator ignores
+  them, so `INDEX.md` is byte-identical; search uses them). `tags` is inline-flow
+  `[a, b, c]` in `memory.md`.
+- **Pure core** ([`src/bst_coffee/memory/search.py`](../../src/bst_coffee/memory/search.py)):
+  `search_memory(entries, query, *, now, type=None, role=None, tags=None, limit=10)`.
+  AND-filters first (`type` reconciles ADR-0001 legacy aliases, e.g.
+  `reference`↔`knowledge`; `role`; `tags` must all be present), then scores by
+  **keyword overlap + a bounded recency weight**. Recency only **tie-breaks** (its
+  max is < one keyword match), and `now` is **injected** — no wall-clock in the
+  core, so it is deterministic for a given `(entries, query, now)`. Missing
+  `created_at` → recency 0; header-only entries rank keyword-only and never crash.
+- **Thin CLI** — `bst-maw-memory search` (the only impure seam: reads `memory.md`
+  + any `memory/rrr-*.md`, stamps `now = datetime.now(UTC)`, prints ranked hits):
+
+  ```bash
+  uv run bst-maw-memory search "L0 hook fail-closed" --limit 3
+  uv run bst-maw-memory search "identity" --type decision --role architect --tag governance
+  ```
+
+  Each hit prints `score · name · type`, the one-line description, and the `link`
+  back into `memory.md` (bounded cost — read the index/hit, jump to the one section).
+
+### Phase-2.2 (vector/semantic) — still DEFERRED, own trigger
+
+Phase 2.2 (embeddings / hybrid vector+keyword, possibly adapting `bst_Intel_VC`
+STM/LTM) stays gated. **Trigger:** Phase-2.1 keyword search proves insufficient — a
+**concrete incident** where keyword retrieval missed a *semantically* relevant
+decision — **OR** the archive crosses **~2–3k lines**. Not before: that is the
+vector-stack over-engineering #207 warned against.
+
 ## The regenerate discipline (the rule, do not skip)
 
 > **Every change to `memory.md` must regenerate `memory/INDEX.md` in the same

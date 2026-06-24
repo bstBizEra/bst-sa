@@ -193,6 +193,12 @@ def test_no_unrelated_modifications() -> None:
         "roadmap.html",
         # fix(token): #280 broker-token self-heal (refresh-if-stale on demand).
         "scripts/shim/broker-token",
+        # feat(mem): #243 Phase-2.1 retrieval — factored parser + pure search core + CLI.
+        "src/bst_coffee/memory/parse.py",
+        "src/bst_coffee/memory/search.py",
+        "src/bst_coffee/memory/cli.py",
+        "tests/test_memory_search.py",
+        "knowledge/playbooks/memory-architecture.md",
     }
     if not files & expected:
         pytest.skip("not on the CONTRIBUTORS.md PR branch (expected files not in diff)")
