@@ -287,213 +287,190 @@
     <header>
       <h1>BST-SA Project Roadmap</h1>
       <p class="subtitle">
-        Multi-agent workflow. One shipped task at a time. 
-        <strong>Tool is the starting line, not the finish.</strong>
+        A shipped <strong>Multi-Agent Workflow OS</strong> — the fenced 3-agent loop, one task at a time, ~300 PRs in.
+        <strong>The tool was the starting line. Long since passed.</strong>
       </p>
     </header>
 
-    <!-- PHASE 0 -->
+    <!-- WHERE WE ARE NOW -->
     <div class="phase-section">
       <div class="phase-header">
-        <div class="phase-badge">PHASE 0</div>
-        <h2>Tool Ready</h2>
+        <div class="phase-badge phase1">NOW</div>
+        <h2>Shipped: a Multi-Agent Workflow OS · v0.35.0</h2>
       </div>
-      
+
       <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
-        Setup complete when <code>maw attach</code> works and you can <code>maw hey architect "..."</code>
+        bstSA is no longer "a tool getting ready" — it is a working OS that <strong>builds and ships itself</strong> under a hard fence. ~300 merged PRs.
       </p>
-      
+
       <div class="content-grid">
         <div class="card">
-          <h4>Installation</h4>
+          <h4>The OS</h4>
           <ul>
-            <li>maw installed via uvx in WSL2</li>
-            <li>3 agents configured in <code>.agents/agents.yaml</code></li>
-            <li>AGENTS.md at repo root</li>
-            <li>GitHub repo + branch protection</li>
-            <li>CI workflow active</li>
+            <li>Mature fenced 3-agent loop (ARCHI → ENGIN → REV)</li>
+            <li><code>drive()</code> orchestrator + <code>bst-maw-drive</code> + read-only status board</li>
+            <li>L0 fence: signed manifests, per-role GitHub App identities</li>
+            <li>Token broker + refresh cron; <code>sink_server</code> hash-chain audit</li>
+            <li>Human +1 / merge gates; no self-approval (#205)</li>
           </ul>
         </div>
-        
+
         <div class="card">
-          <h4>Done When</h4>
+          <h4>The Product</h4>
           <ul>
-            <li><code>tmux attach -t bst</code> shows 3 panes</li>
-            <li><code>maw attach</code> works</li>
-            <li>Claude Code opens in each pane</li>
-            <li>GitHub CI ready</li>
+            <li><code>bst-coffee</code> complete: export build-up, <code>quote</code>, <code>breakeven</code>, ICO pricing</li>
+            <li>FX + pipeline + private GitHub-Release distribution</li>
+            <li><strong>603 tests across 48 files</strong>, CI green-gated</li>
           </ul>
         </div>
-        
+
         <div class="card">
-          <h4>Time Est.</h4>
+          <h4>The Governance</h4>
           <ul>
-            <li>Installation: 30 min</li>
-            <li>Config: 20 min</li>
-            <li>Test: 10 min</li>
-            <li><strong>Total: ~1 hour</strong></li>
+            <li>DEV Glossary regulation (controlled vocabulary)</li>
+            <li>Core lifecycle Stages 1–15 recorded</li>
+            <li>Optional extensions 16–20 (all DEFER ENTRY)</li>
+            <li>Lean Gate #253 + Stage-Gate #263</li>
+            <li>Research &amp; Awareness procedure</li>
           </ul>
         </div>
       </div>
     </div>
 
-    <!-- PHASE 1 -->
+    <!-- ORIGIN MILESTONES -->
     <div class="phase-section">
       <div class="phase-header">
-        <div class="phase-badge phase1">PHASE 1</div>
-        <h2>First Shipped Task (The Proof)</h2>
+        <div class="phase-badge phase1">✓ DONE</div>
+        <h2>Origin Milestones (Phases 0–3) — Complete</h2>
       </div>
-      
+
       <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
-        <strong>This is the real "next step."</strong> Ship one complete task through the full loop.
+        The "birth" roadmap is kept here as history. Every phase is <strong>achieved and surpassed</strong> — what each became is noted.
       </p>
 
-      <h3>Example Task: Coffee Cost Calculator</h3>
-      <div class="detail-section">
-        <p><strong>Goal:</strong> Function that computes LAK cost from ICO price</p>
-        <p><strong>Input:</strong> ICO price (USD) | <strong>Output:</strong> LAK landed cost</p>
-        <p><strong>Why:</strong> Pure function, testable, real business value, low risk</p>
-      </div>
-
-      <h3>The Loop (Step by Step)</h3>
       <div class="timeline">
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>1. Create Issue #1</strong>
-            <p>Write GitHub issue with acceptance criteria + test list. Link to coffee calc task.</p>
+            <strong>✓ Phase 0 — Tool Ready</strong>
+            <p>maw installed, 3 agents configured, CI active. <em>Became:</em> a hardened L0-fenced runtime (<code>BST_L0_ENFORCE=1</code>, signed manifests, token broker + cron).</p>
           </div>
         </div>
-        
+
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>2. Architect Plans</strong>
-            <p>Read issue → comment plan + test list. You approve.</p>
+            <strong>✓ Phase 1 — First Shipped Task (the coffee-calc proof)</strong>
+            <p>The milestone the birth roadmap said BST-SA "never reached" — reached, then far exceeded. <em>Became:</em> the complete <code>bst-coffee</code> product (export / quote / breakeven / ICO, 603 tests).</p>
           </div>
         </div>
-        
+
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>3. Engineer Implements</strong>
-            <p>Code + tests on worktree branch <code>feat/coffee-calc</code> → open PR.</p>
+            <strong>✓ Phase 2 — Establish Rhythm (tasks 2–5)</strong>
+            <p>The loop became boring and reliable. <em>Became:</em> ~300 merged PRs and a lightweight <code>memory.md</code> + the <code>rrr</code> retro discipline, now formalized.</p>
           </div>
         </div>
-        
+
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>4. CI Runs Tests</strong>
-            <p>Fitness function: tests green or red? (No opinion needed.)</p>
-          </div>
-        </div>
-        
-        <div class="timeline-item">
-          <div class="timeline-dot"></div>
-          <div class="timeline-content">
-            <strong>5. Reviewer Checks</strong>
-            <p>Diff vs acceptance criteria. CI must be green → approve or request changes.</p>
-          </div>
-        </div>
-        
-        <div class="timeline-item">
-          <div class="timeline-dot"></div>
-          <div class="timeline-content">
-            <strong>6. You Merge</strong>
-            <p>Issue closed. Live change.</p>
-          </div>
-        </div>
-        
-        <div class="timeline-item">
-          <div class="timeline-dot"></div>
-          <div class="timeline-content">
-            <strong>7. Retrospective (rrr)</strong>
-            <p>What worked? What broke? → Update AGENTS.md if rules drifted.</p>
+            <strong>✓ Phase 3 — Scale (gated behind proof)</strong>
+            <p>Entered on evidence, not hype. <em>Became:</em> the self-driving loop + the Memory MCP (<code>bst-memory</code>) + the recorded governance lifecycle. Scaling beyond one project = the optional extensions 16–20, all <strong>DEFER ENTRY</strong>.</p>
           </div>
         </div>
       </div>
 
       <div class="key-insight">
-        <strong>✓ Phase 1 Complete:</strong> One real merged change that a user can use. 
-        <br><strong>This is the milestone BST-SA never reached.</strong>
-      </div>
-
-      <h3>Time Est.</h3>
-      <p style="color: var(--text-secondary);">
-        Issue write-up: 30 min | Architect plan: 20 min | Engineer code+test: 90 min | Review+merge: 20 min | rrr: 20 min
-        <br><strong>Total per task: ~3 hours</strong>
-      </p>
-    </div>
-
-    <!-- PHASE 2 -->
-    <div class="phase-section">
-      <div class="phase-header">
-        <div class="phase-badge phase2">PHASE 2</div>
-        <h2>Establish Rhythm (Tasks 2–5)</h2>
-      </div>
-      
-      <div class="content-grid">
-        <div class="card">
-          <h4>What</h4>
-          <p>Run 3–5 more small tasks through the same loop</p>
-        </div>
-        
-        <div class="card">
-          <h4>Cadence</h4>
-          <p>1–2 tasks per week. Build momentum without rushing.</p>
-        </div>
-        
-        <div class="card">
-          <h4>Refinement</h4>
-          <p>After each: rrr → tighten AGENTS.md where agents drifted.</p>
-        </div>
-      </div>
-
-      <h3>Milestone</h3>
-      <p style="color: var(--text-secondary); margin-top: 1.5rem;">
-        Loop is boring and reliable. Agents rarely drift. Time per task trending down.
-      </p>
-
-      <h3>Memory (Lightweight)</h3>
-      <div class="detail-section">
-        <p>Keep a single <code>memory.md</code> file with learnings from each task:</p>
-        <p style="margin-top: 0.8rem; color: var(--text-primary);">
-          <code>## Coffee Calc Learnings</code><br>
-          - API timeout → treat as price=0<br>
-          - Always mock in tests, not live API
-        </p>
-        <p style="margin-top: 0.8rem;">Architect reads this file before planning task #2.</p>
+        <strong>✓ The proof was delivered.</strong> "Tool ≠ Done" held: one real merged change came first, then hundreds. The discipline that got here is now the operating doctrine below.
       </div>
     </div>
 
-    <!-- PHASE 3 -->
+    <!-- GOVERNANCE LIFECYCLE -->
     <div class="phase-section">
       <div class="phase-header">
-        <div class="phase-badge phase3">PHASE 3</div>
-        <h2>Scale (Gated Behind Proof)</h2>
+        <div class="phase-badge phase1">✓ RECORDED</div>
+        <h2>The Governance Lifecycle</h2>
       </div>
-      
-      <h3>Gate: Only Enter When</h3>
-      <p style="color: var(--text-secondary); margin-top: 1rem; margin-bottom: 1.5rem;">
-        You've shipped ~5–10 merged tasks reliably. Loop is solid.
+
+      <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
+        The DEV-Glossary-mapped lifecycle is recorded end-to-end — each stage's bar mapped to what bstSA <strong>already does</strong> (map-don't-fork), with later/optional stages explicitly deferred.
       </p>
 
       <div class="content-grid">
         <div class="card">
-          <h4>Then Consider</h4>
+          <h4>Core lifecycle (1–15) — recorded</h4>
           <ul>
-            <li>More agents (beyond 3)</li>
-            <li>Web UI (maw-js)</li>
-            <li>Memory MCP (Oracle-style)</li>
-            <li>Salvage from bst-sa-legacy-parts</li>
+            <li>Foundation → Product → Requirements → Architecture</li>
+            <li>Data → API → UI → Auth → Core Features</li>
+            <li>Testing → Integration → Deployment → Production</li>
+            <li>Monitoring → Continuous Improvement</li>
           </ul>
         </div>
-        
+
         <div class="card">
-          <h4>Rule</h4>
-          <p>Add something ONLY when a real task is blocked without it.</p>
+          <h4>Optional extensions (16–20) — DEFER ENTRY</h4>
+          <ul>
+            <li>16 Institutionalization &amp; Scaling</li>
+            <li>17 Enterprise Assurance (~L2 at project scope)</li>
+            <li>18 Partner Interoperability (no partner API)</li>
+            <li>19 Commercialization (internal tooling, Option A)</li>
+            <li>20 Portfolio Governance (= Lean Gate + roadmap)</li>
+          </ul>
         </div>
+
+        <div class="card">
+          <h4>Regulation &amp; gates</h4>
+          <ul>
+            <li>DEV Glossary — controlled vocabulary</li>
+            <li>Lean Gate #253 — minimum that works</li>
+            <li>Stage-Gate #263 — right work, right stage</li>
+            <li>Research &amp; Awareness — "Awareness ≠ Adoption"</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- LIVE FORWARD ROADMAP -->
+    <div class="phase-section">
+      <div class="phase-header">
+        <div class="phase-badge">LIVE</div>
+        <h2>Forward Roadmap — the Issue-Native Backlog</h2>
+      </div>
+
+      <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
+        The real forward plan is not a phase chart — it is the open GitHub issues, each <strong>trigger-gated</strong> (built only when a real need fires). Four open, today:
+      </p>
+
+      <div class="timeline">
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>#280 — Token-cron resilience <span style="color: var(--warning);">(IN FLIGHT)</span></strong>
+            <p>OS-1: the token cron pauses during WSL / host suspend → a stale token blocks git auth until the next tick. Hardening the broker / refresh against suspend.</p>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>#230 — Mature the MAW OS</strong>
+            <p>Auto-tokens, self-driving graduation, broker scope-down (the post-training pivot) — the OS-maturity umbrella.</p>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>#207 / #243 — Lifecycle-Aware Memory</strong>
+            <p>#207 the umbrella (PaperGuru-inspired; foundation now, heavy layers trigger-gated); #243 the lightest slice — keyword + metadata + recency retrieval over the memory index. No vector DB / RAG until a real trigger (<code>DEC-STAGE-005</code> + <code>ADR-0002</code>).</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="key-insight">
+        <strong>Trigger-gated by design.</strong> Nothing here is built on a schedule — each ships only when a real workload makes it necessary. The backlog is small on purpose.
       </div>
     </div>
 
@@ -577,17 +554,19 @@
     <div class="phase-section" style="background: linear-gradient(135deg, rgba(0, 217, 255, 0.05), rgba(255, 107, 107, 0.02)); border: 1px solid rgba(0, 217, 255, 0.2);">
       <h2 style="text-align: center; margin-bottom: 1.5rem;">The One Thing</h2>
       <p style="text-align: center; font-size: 1.1rem; color: var(--text-primary);">
-        <strong>Tool ≠ Done.</strong>
+        <strong>Shipped ≠ Finished.</strong>
         <br>
-        Ship one real task through the loop and merge it.
+        The proof was delivered — hundreds of merged tasks, a working OS, a complete product.
         <br>
-        <strong>That's the proof.</strong> Everything else is gated behind it.
+        Every new capability still earns its place the same way: one gated, tested, merged task.
+        <br>
+        <strong>That discipline is the product.</strong>
       </p>
     </div>
 
     <footer class="footer">
-      <p>BST-SA Project Roadmap • Multi-Agent Workflow Kit (maw)</p>
-      <p style="margin-top: 0.5rem; font-size: 0.9rem;">v0.35.0 • Phases 0–1 shipped — self-driving MAW OS, coffee product complete, DEV Glossary + Stage standards 1–4 governance live</p>
+      <p>BST-SA Project Roadmap • Multi-Agent Workflow OS (maw)</p>
+      <p style="margin-top: 0.5rem; font-size: 0.9rem;">v0.35.0 • ~300 PRs • self-driving fenced 3-agent loop • bst-coffee complete (603 tests) • governance lifecycle 1–15 recorded, 16–20 deferred • forward plan = the issue-native backlog</p>
     </footer>
 
   </div>
