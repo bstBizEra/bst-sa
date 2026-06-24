@@ -3,6 +3,40 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.36.0] — 2026-06-24
+
+### Added
+
+- **Lightest memory retrieval — `bst-maw-memory search` over the git-native memory**
+  ([#243], Phase 2.1 of #207). A ranked keyword search that makes the bounded-cost
+  index (#210) *actionable* (rank, not just browse). **Pure stdlib — no vector DB,
+  no embeddings, no new deps**; Phase 2.2 (vector/semantic) stays deferred with its
+  own trigger (a concrete keyword-miss incident, or the archive past ~2–3k lines).
+  - **Shared parser** (`src/bst_coffee/memory/parse.py`) — the section/front-matter
+    parser is factored out of `scripts/gen-memory-index.py` so the index generator
+    and search read from **one** parser. `parse_frontmatter` additionally captures
+    `metadata.role` / `created_at` / `tags` / `title` (inline-flow `[a, b, c]` tags);
+    the generator ignores the new fields, so `memory/INDEX.md` renders byte-identical
+    (the freshness drift-guard stays green).
+  - **Pure core** (`src/bst_coffee/memory/search.py`):
+    `search_memory(entries, query, *, now, type=None, role=None, tags=None, limit=10)`.
+    AND-filters (`type` reconciles ADR-0001 legacy aliases like `reference`↔`knowledge`;
+    `role`; `tags` all-present), then scores by **keyword overlap + a bounded recency
+    weight** that only **tie-breaks** (never dominates relevance). `now` is injected —
+    no IO / clock / network in the core, so it is deterministic for a given
+    `(entries, query, now)`; missing `created_at` → recency 0.
+  - **Thin CLI** (`src/bst_coffee/memory/cli.py`, console entry `bst-maw-memory`) —
+    the only impure seam: reads `memory.md` (+ any `memory/rrr-*.md`) via the shared
+    parser, stamps `now = datetime.now(UTC)`, prints ranked hits (`score · name ·
+    type`, description, link). Flags: `search "<query>" [--type --role --tag(repeatable)
+    --limit]`.
+  - Unit-tested pure (`tests/test_memory_search.py`): determinism with injected `now`,
+    recency tie-break vs overlap dominance, multi-field/case-insensitive overlap,
+    type/role/tags filters (incl. legacy alias), limit, empty/no-match, header-only
+    no-crash, and inline-flow tag parsing — no live IO.
+
+[#243]: https://github.com/BizEraERP/bst-sa/issues/243
+
 ## [0.35.1] — 2026-06-24
 
 ### Fixed

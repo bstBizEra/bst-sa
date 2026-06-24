@@ -1,6 +1,6 @@
 [project]
 name = "bst_coffee"
-version = "0.35.1"
+version = "0.36.0"
 description = "BST-SA multi-agent shipped tasks."
 requires-python = ">=3.12"
 dependencies = [
@@ -12,6 +12,7 @@ dependencies = [
 bst-pipeline = "bst_coffee.__main__:main"
 bst-coffee = "bst_coffee.cli:main"
 bst-maw-drive = "bst_coffee.maw.drive_cli:main"
+bst-maw-memory = "bst_coffee.memory.cli:main"
 
 [dependency-groups]
 dev = [
@@ -91,6 +92,7 @@ files = [
     "src/bst_coffee/maw/mission.py",
     "src/bst_coffee/maw/templates.py",
     "src/bst_coffee/maw/mailbox.py",
+    "src/bst_coffee/memory/search.py",
 ]
 ignore_missing_imports = true       # fastmcp / cryptography ship no stubs
 disallow_untyped_defs = true        # the cores are annotated

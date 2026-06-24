@@ -650,6 +650,11 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_pipeline_runner.py",
         # docs: #285 refresh README + roadmap Status to current reality (NO-BUMP).
         "roadmap.html",
+        # feat(mem): #243 Phase-2.1 retrieval — factored parser + pure search core + CLI.
+        "src/bst_coffee/memory/parse.py",
+        "src/bst_coffee/memory/search.py",
+        "src/bst_coffee/memory/cli.py",
+        "tests/test_memory_search.py",
     }
     if not files & expected:
         pytest.skip(
