@@ -200,6 +200,8 @@ def test_no_unrelated_modifications() -> None:
         # docs(adr): #271 context-compression-gateway — roadmap ADR + token rule.
         "docs/adr/0002-context-compression-gateway.md",
         "docs/adr/README.md",
+        # docs(adr): #309 ICO-differential default calibration — ADR-0003 doc-only.
+        "docs/adr/0003-ico-differential-default.md",
         # spike: #269 BizEra-ERP GL kernel — Stage-4 prototype.
         "spikes/bizera-erp-gl/README.md",
         "spikes/bizera-erp-gl/coffee_demo.py",
