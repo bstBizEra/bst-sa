@@ -96,9 +96,77 @@ the FOB price a given buyer supports.
 - [kpl.gov.la](https://kpl.gov.la) — Geisha specialty auction report
 - [blog.deepbeez.com/laos-coffee-industry](https://blog.deepbeez.com/laos-coffee-industry) — industry summary
 
+## Value-chain prices + bst-coffee validation (RWAE 2023)
+
+```
+Source: Research on World Agricultural Economy, Vol 4 Issue 4, December 2023
+        "Mapping the Coffee Value Chain in Lao PDR"
+        https://doi.org/10.36956/rwae.v4i4.938
+FX assumption used in study: 15,000 LAK/USD
+Processing basis: wash processing; green export price = Thailand market
+Captured: 2026-06-24
+Level: Aware (data only; no build authorised)
+```
+
+### Value-chain table (output value / net value-add, USD/kg)
+
+| Actor | Product | Output value (USD/kg) | Net value-add (USD/kg) | LAK reference |
+|---|---|---|---|---|
+| Farmer | Red cherry | 0.67 | 0.27 | ~10,000 LAK/kg cherry |
+| Farmer | Dry parchment | 4.00 | 2.18 | ~60,000 LAK/kg |
+| Collector | Cherry | 0.69 | 0.02 | — |
+| Collector | Parchment | 4.33 | 0.31 | — |
+| Exporter | Green coffee | 6.00 | 1.13 | — |
+| Processor | Roasted | 18.67 | 2.67 | — |
+| Coffee shop | Espresso | 51.92 | 22.87 | — |
+
+### Export-tax classification
+
+Lao green-coffee export carries **0% or 10% VAT** depending on customs classification:
+- **0%** — VAT-exempt unprocessed agricultural product.
+- **10% VAT** — if classified as a natural resource that is not a finished good.
+
+The `bst-coffee` model's 0 / 10% toggle is **correctly calibrated** for this ambiguity.
+Classification must be confirmed with Lao Customs for any live shipment.
+
+### bst-coffee model validation (cherry/robusta, 10,000 LAK/kg, FX 21,700 LAK/USD)
+
+Two scenarios were run against the RWAE study figures:
+
+| Scenario | Green price | EXW margin | FOB margin | DAP margin | Breakeven ceiling |
+|---|---|---|---|---|---|
+| Model default (−30% ICO differential) | USD 3.40/kg | thin 2–8% | thin 2–8% | thin 2–8% | 6,308 LAK/kg |
+| RWAE study (real Thailand-channel green) | USD 6.00/kg | 48% | 45% | 44% | 13,569 LAK/kg |
+
+**Finding:** the model arithmetic is mechanically correct. The **−30% ICO-differential
+default is miscalibrated** for the commodity-robusta-to-Thailand channel: the real
+Thailand price (~USD 6.00/kg green per RWAE) sits at **par-to-premium** vs the robusta
+global reference (USD 4.86/kg, ICO 2025), not at a 30% discount.
+
+Context for the full price range:
+- **Commodity robusta → Vietnam/Thailand:** real green ~USD 6.00/kg (RWAE, Thailand market).
+- **Specialty arabica → EU/Japan FOB:** USD 8.80–15.40/kg (see Section 4 above).
+
+### Stage-Gate candidate flag
+
+> **FLAG — STAGE-GATE CANDIDATE (code change, do NOT action here):**
+> The `−30%` ICO-differential default in `bst_coffee` is miscalibrated for the
+> commodity-robusta-to-Thailand channel. Real price is ~par-to-premium vs robusta
+> global, not −30%.
+>
+> **Options for ARCHI verdict:**
+> 1. Change the default to 0% (or +5%) for robusta/Thailand channel.
+> 2. Keep −30% as a conservative floor and document per-channel ranges in the model.
+>
+> **This note does NOT authorise the change.** Requires an Accepted ADR / `DEC-*` per
+> `DEC-RESEARCH-AWARENESS-001` before any code edit.
+
 ## Next action
 
 **AWARE / reference only.** The **farm-gate price remains the operator input gap** for a
 live P&L — it is **not published** in any of the sources above and must be supplied by the
 operator. **No build** is authorized by this note; promoting any of this to work requires
 an Accepted ADR / `DEC-*` per `DEC-RESEARCH-AWARENESS-001`.
+
+The **−30% differential default** is additionally flagged as a Stage-Gate candidate (see
+above section); it also requires an Accepted ADR before any code change.
