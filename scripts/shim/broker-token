@@ -8,11 +8,53 @@
 # fails CLOSED (a clean 401-shaped stop) instead of emitting an empty/anonymous
 # token. Both the gh shim and the git credential helper share this guard.
 #
+# Self-heal (#280): the */30 refresh cron pauses during WSL/host suspend, so on
+# resume the broker token can be stale past its ~1h App-installation TTL — git/gh
+# auth then fails until the next post-wake tick. Before resolving, if the file is
+# MISSING or OLDER than BST_GH_TOKEN_MAX_AGE seconds (default 3000 ≈ 50min, < the
+# 1h TTL), re-mint ONCE on demand by invoking the EXISTING refresh wrapper
+# (refresh-role-tokens.sh) — reusing the cron's own mint path, no new infra. This
+# makes git/gh auth resilient to ANY cron gap (suspend, missed tick), since both
+# the gh shim and the git credential helper route through here.
+#   - Best-effort: a failed/partial re-mint NEVER aborts — control falls through
+#     to the same fail-closed guards below, so behaviour is never worse than the
+#     pre-#280 resolver (a still-present stale token is still emitted; only a
+#     missing/empty one fails closed).
+#   - Recursion-safe: the re-mint runs with BST_TOKEN_SELF_HEAL=0, so any nested
+#     broker-token call inside the mint subtree skips self-heal (no loop).
+#   - Knobs (test seams, default to production): BST_GH_TOKEN_MAX_AGE (staleness
+#     threshold), BST_TOKEN_REFRESH_CMD (the re-mint command),
+#     BST_TOKEN_SELF_HEAL=0 (disable; also the recursion guard).
+#
 # Secrets discipline (#136): never echoes the token to stderr or a log, no
-# `set -x`; the token transits stdout only into its immediate consumer.
+# `set -x`; the token transits stdout only into its immediate consumer. The
+# re-mint's own stdout/stderr is discarded here so nothing it prints can leak.
 set -eu
 
 f="${BST_GH_TOKEN_FILE:-/opt/bst-sa/keys/.gh-token}"
+
+# --- self-heal: re-mint on demand when missing/stale (skipped when off) -----
+if [ "${BST_TOKEN_SELF_HEAL:-1}" != "0" ]; then
+    max_age="${BST_GH_TOKEN_MAX_AGE:-3000}"
+    stale=1
+    if [ -s "$f" ]; then
+        mtime="$(stat -c %Y "$f" 2>/dev/null || echo 0)"
+        now="$(date +%s 2>/dev/null || echo 0)"
+        # Fresh only when both stamps read AND age is within the threshold; any
+        # uncertainty (unreadable stamp, future mtime handled as fresh) errs safe.
+        if [ "$mtime" -gt 0 ] && [ "$now" -gt 0 ] && [ "$((now - mtime))" -le "$max_age" ]; then
+            stale=0
+        fi
+    fi
+    if [ "$stale" = 1 ]; then
+        refresh="${BST_TOKEN_REFRESH_CMD:-$(dirname "$0")/../refresh-role-tokens.sh}"
+        # Re-mint via the cron's own wrapper; discard its output (no leak), never
+        # abort on failure, and disable self-heal in the subtree (recursion guard).
+        BST_TOKEN_SELF_HEAL=0 "$refresh" >/dev/null 2>&1 || true
+    fi
+fi
+
+# --- fail-closed resolve (unchanged contract) -------------------------------
 [ -s "$f" ] || { echo "broker-token: '$f' missing/empty; refusing (fail-closed)" >&2; exit 69; }
 t="$(tr -d '[:space:]' < "$f")"
 [ -n "$t" ] || { echo "broker-token: '$f' whitespace-only; refusing" >&2; exit 69; }

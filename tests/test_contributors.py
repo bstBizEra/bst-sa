@@ -191,6 +191,8 @@ def test_no_unrelated_modifications() -> None:
         # docs: #285 refresh README + roadmap Status to current reality (NO-BUMP).
         "README.md",
         "roadmap.html",
+        # fix(token): #280 broker-token self-heal (refresh-if-stale on demand).
+        "scripts/shim/broker-token",
     }
     if not files & expected:
         pytest.skip("not on the CONTRIBUTORS.md PR branch (expected files not in diff)")
