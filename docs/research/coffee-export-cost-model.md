@@ -201,6 +201,26 @@ realized price (USD/kg) = ICO_reference_usd_per_kg × (1 + differential)
   MARGIN** block (and adds the columns to `--out`); without `--ico-price` the output is
   unchanged.
 
+## 7c. ICO-benchmark channel ranges (ADR-0003 — RWAE 2023 + LCA 2025)
+
+`DEFAULT_ICO_DIFFERENTIAL = -0.30` is a **conservative floor, NOT a market estimate.**
+Real Lao export channels span a wide range; the operator's actual buyer agreement is
+the only authoritative input. The table below (sources: RWAE 2023, LCA 2025, ICO 2025
+global robusta ref ~USD 4.86/kg) is the normative reference for `--ico-differential`.
+
+| Channel | Typical realized green price | vs ICO robusta ref (4.86) | Suggested differential |
+|---|---|---|---|
+| Commodity robusta → Vietnam / Thailand | ~6.00 USD/kg | **+23%** | +0.15 to +0.25 |
+| Commodity robusta → domestic / regional low | ~4.50–5.00 USD/kg | −8% to +3% | −0.10 to +0.03 |
+| Specialty arabica → Thailand / China | ~8.80–10.00 USD/kg | +81% to +106% | +0.80 to +1.05 |
+| Specialty arabica → EU / Japan FOB | ~10.00–15.40 USD/kg | +106% to +217% | +1.05 to +2.20 |
+| **Conservative floor (current default)** | ~3.40 USD/kg at 4.86 ref | −30% | **−0.30** |
+| **Best practice: operator's buyer agreement** | n/a — operator-supplied | n/a | `--ico-differential <value>` |
+
+Pass the appropriate value via `--ico-differential` or `[export].ico_differential` in
+your config file. Sources: RWAE 2023 (<https://doi.org/10.36956/rwae.v4i4.938>);
+`docs/research/lao-coffee-market-intel.md`.
+
 ## 8. Out of scope (v1)
 
 - FCA / CFR / CIF incoterms (EXW + FOB + DAP-bonded only).

@@ -338,8 +338,12 @@ def _add_quote_parser(sub: argparse._SubParsersAction) -> None:
         dest="ico_differential",
         type=float,
         default=None,
-        help="Lao-origin price differential vs the ICO benchmark, [(-1, ∞)] "
-        "(default -0.30 → ICO × 0.70); flag > [export].ico_differential > -0.30",
+        help="Lao-origin price differential vs the ICO benchmark, [(-1, ∞)]. "
+        "-0.30 is a conservative floor, NOT a market estimate — real channels range from "
+        "+0.15 to +2.20 (commodity robusta Thailand +23%%; specialty arabica EU/Japan "
+        "+81%%–+217%%). See docs/research/coffee-export-cost-model.md § ICO-benchmark "
+        "channel ranges; confirm with your buyer. "
+        "flag > [export].ico_differential > -0.30",
     )
     quote.add_argument(
         "--compare",
@@ -510,8 +514,12 @@ def _add_export_cost_flags(
         dest="ico_differential",
         type=float,
         default=None,
-        help="Lao-origin price differential vs the ICO benchmark "
-        "(default -0.30 → ICO × 0.70); flag > [export].ico_differential > -0.30",
+        help="Lao-origin price differential vs the ICO benchmark. "
+        "-0.30 is a conservative floor, NOT a market estimate — real channels range from "
+        "+0.15 to +2.20 (commodity robusta Thailand +23%%; specialty arabica EU/Japan "
+        "+81%%–+217%%). See docs/research/coffee-export-cost-model.md § ICO-benchmark "
+        "channel ranges; confirm with your buyer. "
+        "flag > [export].ico_differential > -0.30",
     )
 
 

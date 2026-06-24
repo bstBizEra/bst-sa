@@ -16,8 +16,10 @@ from __future__ import annotations
 
 from bst_coffee.ico_normalizer import cents_per_lb_to_usd_per_kg
 
-# Lao-origin discount: realized price ≈ 30% below the ICO benchmark. A labeled,
-# overridable estimate with the "⚠ confirm with your buyer" posture of export_levy.
+# Conservative floor — NOT a market estimate. Real Lao channels range from −30% to
+# +200%+ (commodity robusta Thailand ~+23%; specialty arabica EU/Japan ~+81%–+217%).
+# Confirm with your buyer. See docs/research/coffee-export-cost-model.md § ICO-benchmark
+# channel ranges (ADR-0003) for the validated channel-range table.
 DEFAULT_ICO_DIFFERENTIAL: float = -0.30
 
 # Accepted ICO benchmark units (native per type).

@@ -201,6 +201,9 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/memory/cli.py",
         "tests/test_memory_search.py",
         "knowledge/playbooks/memory-architecture.md",
+        # feat(adr-0003): #309 impl — ico_pricing comment + cli help + cost-model channel table.
+        "src/bst_coffee/ico_pricing.py",
+        "docs/research/coffee-export-cost-model.md",
     }
     if not files & expected:
         pytest.skip("not on the CONTRIBUTORS.md PR branch (expected files not in diff)")
