@@ -8,3 +8,4 @@ for the format. Status vocabulary: Proposed / Accepted / Superseded by ADR-NNNN.
 |---|---|---|
 | [0001](0001-memory-metadata-schema.md) | Memory Metadata Schema | Accepted |
 | [0002](0002-context-compression-gateway.md) | Context Compression Gateway | Proposed |
+| [0003](0003-ico-differential-default.md) | ICO-Differential Default Calibration | Proposed |
