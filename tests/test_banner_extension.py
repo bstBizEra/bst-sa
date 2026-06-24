@@ -283,6 +283,8 @@ def test_no_unrelated_modifications() -> None:
         # docs(adr): ADR-0001 memory metadata schema (Phase 1 of #207).
         "docs/adr/0001-memory-metadata-schema.md",
         "docs/adr/README.md",
+        # docs(adr): #309 ICO-differential default calibration — ADR-0003 doc-only.
+        "docs/adr/0003-ico-differential-default.md",
         # feat/memory-index-210 (#210): bounded-cost index + generator + sidecar + tests.
         "scripts/gen-memory-index.py",
         "scripts/gen-memory-index.meta.yaml",
