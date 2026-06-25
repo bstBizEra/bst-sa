@@ -193,6 +193,8 @@ def test_no_unrelated_modifications() -> None:
         "uv.lock",
     }
     if not files & expected:
-        pytest.skip("not on the P2 mission-templates PR branch (expected files not in diff)")
+        pytest.skip(
+            "not on the P2 mission-templates PR branch (expected files not in diff)"
+        )
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
