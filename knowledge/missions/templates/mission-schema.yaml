@@ -1,0 +1,29 @@
+# Mission schema — required fields for all mission YAML front-matter.
+#
+# Every mission document (archi-plan, engin-build, rev-review) must carry
+# these fields in its YAML front-matter block.  test_maw_mission_schema.py
+# validates the three template files against this list at test time.
+
+required:
+  - id           # Format: M<number>-<KIND>-<short-desc>  e.g. M001-ARCHI-plan-p2
+  - kind         # One of: plan | build | review
+  - agent_seat   # One of: archi | engin | rev
+  - title        # One-line human title
+  - scope_fence  # Non-empty list of ALLOWED actions (explicit whitelist)
+  - out_of_scope # Non-empty list of DENIED actions (explicit blacklist)
+  - deliverables # List of expected outputs (files, comments, PRs)
+
+field_rules:
+  id:
+    pattern: "^M\\d{3}-[A-Z]+-[a-z0-9-]+$"
+    example: "M001-ARCHI-plan-p2"
+  kind:
+    enum: [plan, build, review]
+  agent_seat:
+    enum: [archi, engin, rev]
+  scope_fence:
+    min_items: 1
+  out_of_scope:
+    min_items: 1
+  deliverables:
+    min_items: 1

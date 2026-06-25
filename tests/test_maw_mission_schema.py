@@ -1,0 +1,198 @@
+"""Validate all three mission YAML templates against the mission schema (#339).
+
+Checks: required fields present, scope_fence / out_of_scope non-empty,
+rev-review.md out_of_scope contains the pane-inspection denial keywords,
+and one-pass scope guard for the P2 templates PR.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TEMPLATES_DIR = REPO_ROOT / "knowledge" / "missions" / "templates"
+
+REQUIRED_FIELDS = [
+    "id",
+    "kind",
+    "agent_seat",
+    "title",
+    "scope_fence",
+    "out_of_scope",
+    "deliverables",
+]
+
+TEMPLATE_FILES = [
+    "archi-plan.md",
+    "engin-build.md",
+    "rev-review.md",
+]
+
+KIND_VALUES = {"plan", "build", "review"}
+SEAT_VALUES = {"archi", "engin", "rev"}
+
+
+def _parse_frontmatter(path: Path) -> dict:
+    """Extract YAML front-matter fields from a markdown file.
+
+    Reads the block delimited by ``---`` lines at the top of the file and
+    returns the parsed key-value pairs.  Only simple scalar and list values
+    are supported — enough for the schema fields.
+    """
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+
+    fm_lines: list[str] = []
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        fm_lines.append(line)
+
+    result: dict = {}
+    current_key: str | None = None
+    current_list: list[str] | None = None
+
+    for line in fm_lines:
+        if line.startswith("  - ") and current_list is not None:
+            current_list.append(line[4:].strip())
+        elif ": " in line and not line.startswith(" "):
+            if current_key and current_list is not None:
+                result[current_key] = current_list
+            key, _, value = line.partition(": ")
+            current_key = key.strip()
+            value = value.strip()
+            if value:
+                result[current_key] = value
+                current_key = None
+                current_list = None
+            else:
+                current_list = []
+        elif line.rstrip() == line.split(":")[0] + ":" and ":" in line:
+            if current_key and current_list is not None:
+                result[current_key] = current_list
+            current_key = line.rstrip().rstrip(":").strip()
+            current_list = []
+
+    if current_key and current_list is not None:
+        result[current_key] = current_list
+
+    return result
+
+
+@pytest.mark.parametrize("template", TEMPLATE_FILES)
+def test_required_fields_present(template: str) -> None:
+    """Every template must carry all required schema fields in its front-matter."""
+    path = TEMPLATES_DIR / template
+    assert path.exists(), f"{template} not found at {path}"
+    fm = _parse_frontmatter(path)
+    missing = [f for f in REQUIRED_FIELDS if f not in fm]
+    assert not missing, f"{template} missing required fields: {missing}"
+
+
+@pytest.mark.parametrize("template", TEMPLATE_FILES)
+def test_scope_fence_non_empty(template: str) -> None:
+    """scope_fence must be a non-empty list (explicit whitelist of allowed actions)."""
+    fm = _parse_frontmatter(TEMPLATES_DIR / template)
+    scope = fm.get("scope_fence", [])
+    assert isinstance(scope, list), f"{template}: scope_fence must be a list"
+    assert len(scope) >= 1, f"{template}: scope_fence must not be empty"
+
+
+@pytest.mark.parametrize("template", TEMPLATE_FILES)
+def test_out_of_scope_non_empty(template: str) -> None:
+    """out_of_scope must be a non-empty list (explicit blacklist of denied actions)."""
+    fm = _parse_frontmatter(TEMPLATES_DIR / template)
+    oos = fm.get("out_of_scope", [])
+    assert isinstance(oos, list), f"{template}: out_of_scope must be a list"
+    assert len(oos) >= 1, f"{template}: out_of_scope must not be empty"
+
+
+def test_rev_review_out_of_scope_covers_pane_inspection() -> None:
+    """rev-review.md must explicitly deny tmux/pane inspection in out_of_scope.
+
+    The P1 pilot identified REV curiosity-drift (wandering into tmux probing) as
+    a fence violation.  The template must encode the denial so future REV missions
+    carry it structurally.
+    """
+    path = TEMPLATES_DIR / "rev-review.md"
+    fm = _parse_frontmatter(path)
+    oos = fm.get("out_of_scope", [])
+    oos_text = " ".join(oos).lower()
+
+    assert "tmux" in oos_text, "rev-review.md out_of_scope must mention tmux"
+    assert "pane" in oos_text, "rev-review.md out_of_scope must mention pane inspection"
+
+
+@pytest.mark.parametrize("template", TEMPLATE_FILES)
+def test_kind_value_valid(template: str) -> None:
+    """kind must be one of: plan | build | review."""
+    fm = _parse_frontmatter(TEMPLATES_DIR / template)
+    kind = fm.get("kind", "")
+    assert kind in KIND_VALUES, f"{template}: kind '{kind}' not in {KIND_VALUES}"
+
+
+@pytest.mark.parametrize("template", TEMPLATE_FILES)
+def test_agent_seat_value_valid(template: str) -> None:
+    """agent_seat must be one of: archi | engin | rev."""
+    fm = _parse_frontmatter(TEMPLATES_DIR / template)
+    seat = fm.get("agent_seat", "")
+    assert seat in SEAT_VALUES, f"{template}: agent_seat '{seat}' not in {SEAT_VALUES}"
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs main only touches the P2 mission templates surface (#339).
+
+    Skips when origin/main is unavailable (shallow checkout); the PR-review
+    surface verifies the same property in that case.
+    """
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main...HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # P2 mission templates (#339): schema + 3 role templates + test
+        "knowledge/missions/templates/mission-schema.yaml",
+        "knowledge/missions/templates/archi-plan.md",
+        "knowledge/missions/templates/engin-build.md",
+        "knowledge/missions/templates/rev-review.md",
+        "tests/test_maw_mission_schema.py",
+        # Scope guard whitelist updates (18 test files)
+        "tests/test_banner_extension.py",
+        "tests/test_contributors.py",
+        "tests/test_drive_cli.py",
+        "tests/test_gh_shim.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_hook_wrapper.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
+        # Standard rebased files
+        "memory/INDEX.md",
+        "uv.lock",
+    }
+    if not files & expected:
+        pytest.skip("not on the P2 mission-templates PR branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"

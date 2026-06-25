@@ -1359,6 +1359,12 @@ def test_no_unrelated_modifications() -> None:
         # knowledge(sarchi): #329 Fail-to-Skill SK-001+SK-002 playbooks.
         "knowledge/playbooks/pre-pr-branch-verification.md",
         "knowledge/playbooks/scope-guard-pr-diff-notation.md",
+        # P2 mission templates (#339): schema + 3 role templates + test
+        "knowledge/missions/templates/mission-schema.yaml",
+        "knowledge/missions/templates/archi-plan.md",
+        "knowledge/missions/templates/engin-build.md",
+        "knowledge/missions/templates/rev-review.md",
+        "tests/test_maw_mission_schema.py",
         # feat(coffee): #259 breakeven — breakeven subcommand.
         "tests/test_breakeven_cli.py",
         # docs(governance): #255 lean-audit procedure — phase-4 lean audit doc.

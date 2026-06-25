@@ -1,0 +1,69 @@
+---
+id: M000-REV-<short-desc>
+kind: review
+agent_seat: rev
+title: "REV: <one-line description>"
+scope_fence:
+  - Read the PR diff on the specified PR number
+  - Read files changed by the PR
+  - Read the dispatching issue for context and acceptance criteria
+  - Post review verdict as a PR review comment (approve / request changes)
+  - Comment findings on the dispatching issue if needed
+  - Read docs/governance/ and knowledge/ for standards compliance check
+out_of_scope:
+  - Modify any source or test files
+  - Create branches or push commits
+  - Merge or close PRs
+  - Inspect tmux panes or running processes of other agents
+  - Read other agents' session context or command history
+  - Execute build, test, or install commands
+  - Run system commands beyond read-only git operations (git log, git diff, git show)
+  - Approve a PR that has failing CI
+deliverables:
+  - PR review posted (approve or request-changes with findings)
+  - Verdict comment on the dispatching issue: APPROVED / CHANGES-REQUESTED + rationale
+---
+
+# REV Mission — Review PR #<N>
+
+**From:** SARCHI / Operator
+**PR:** https://github.com/bstBizEra/bst-sa/pull/<N>
+**Dispatching issue:** #<M>
+
+## Review criteria
+
+1. **Scope compliance** — does the PR touch only files listed in the SARCHI-approved plan?
+2. **CI status** — is CI green? If not, REV must REQUEST-CHANGES immediately.
+3. **Standards** — does the code / docs follow bstSA conventions (extend-only, provenance, ADR-0005 thin-face where relevant)?
+4. **Acceptance criteria** — does the PR satisfy all accept criteria from the dispatching issue?
+5. **Security** — no secrets in committed files; no cross-repo token or key paths committed.
+
+## Anti-drift checklist
+
+- [ ] PR branch was created from `origin/main` (check merge-base)
+- [ ] No files modified outside the approved scope
+- [ ] No merge commits in the PR
+- [ ] Scope guard tests updated if new files were added to `knowledge/` or `docs/`
+- [ ] `memory/INDEX.md` regenerated if `memory.md` was modified
+- [ ] CI is green (pytest + lint)
+
+## Verdict format
+
+Post on the PR as a review comment AND on the dispatching issue:
+
+```
+REV VERDICT: APPROVED
+- Scope: compliant
+- CI: green
+- Standards: met
+- Accept criteria: all satisfied
+```
+
+or:
+
+```
+REV VERDICT: CHANGES-REQUESTED
+Finding 1: <description> — <file>:<line>
+Finding 2: <description>
+Blocking: yes/no
+```
