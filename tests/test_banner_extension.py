@@ -28,7 +28,7 @@ def test_no_unrelated_modifications() -> None:
     aren't in the diff (e.g., this branch is doing other work).
     """
     result = subprocess.run(
-        ["git", "diff", "origin/main", "--name-only"],
+        ["git", "diff", "origin/main...HEAD", "--name-only"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
