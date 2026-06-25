@@ -1,0 +1,143 @@
+"""Smoke tests for P3 Environment Hardening scripts (#341).
+
+Checks: respawn-agent.sh is executable with the correct PATH export and exec
+clause; probe-token.sh is executable and references the broker token path;
+both meta.yaml sidecars exist; fenced-pane-operations.md references the
+respawn wrapper.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = REPO_ROOT / "scripts"
+PLAYBOOK = REPO_ROOT / "knowledge" / "playbooks" / "fenced-pane-operations.md"
+
+
+def test_respawn_agent_is_executable() -> None:
+    """scripts/respawn-agent.sh must exist and have execute permission."""
+    path = SCRIPTS / "respawn-agent.sh"
+    assert path.exists(), "respawn-agent.sh not found"
+    assert path.stat().st_mode & 0o111, "respawn-agent.sh is not executable"
+
+
+def test_respawn_agent_sets_venv_path() -> None:
+    """respawn-agent.sh must export the bst_Intel_VC venv PATH."""
+    text = (SCRIPTS / "respawn-agent.sh").read_text()
+    assert "/opt/bst_Intel_VC/.venv_hub/bin" in text, (
+        "respawn-agent.sh must set PATH to include venv_hub/bin"
+    )
+
+
+def test_respawn_agent_execs_claude() -> None:
+    """respawn-agent.sh must use exec claude --continue to hand off."""
+    text = (SCRIPTS / "respawn-agent.sh").read_text()
+    assert "exec claude --continue" in text, (
+        "respawn-agent.sh must exec claude --continue"
+    )
+
+
+def test_probe_token_is_executable() -> None:
+    """scripts/probe-token.sh must exist and have execute permission."""
+    path = SCRIPTS / "probe-token.sh"
+    assert path.exists(), "probe-token.sh not found"
+    assert path.stat().st_mode & 0o111, "probe-token.sh is not executable"
+
+
+def test_probe_token_references_broker_file() -> None:
+    """probe-token.sh must read from the canonical broker token path."""
+    text = (SCRIPTS / "probe-token.sh").read_text()
+    assert "keys/.gh-token" in text, (
+        "probe-token.sh must reference keys/.gh-token (the broker token file)"
+    )
+
+
+def test_probe_token_exits_1_on_missing_file(tmp_path) -> None:
+    """probe-token.sh exits 1 when the broker token file is absent.
+
+    Uses BST_REPO_ROOT override so the script looks in tmp_path/keys/.gh-token
+    (which doesn't exist) rather than the real repo root.
+    """
+    result = subprocess.run(
+        ["bash", str(SCRIPTS / "probe-token.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"BST_REPO_ROOT": str(tmp_path), "PATH": "/usr/local/bin:/usr/bin:/bin"},
+    )
+    assert result.returncode == 1, (
+        "probe-token.sh must exit 1 when .gh-token is missing"
+    )
+
+
+def test_respawn_meta_yaml_exists() -> None:
+    """scripts/respawn-agent.meta.yaml (Rule-13 sidecar) must exist."""
+    assert (SCRIPTS / "respawn-agent.meta.yaml").exists()
+
+
+def test_probe_token_meta_yaml_exists() -> None:
+    """scripts/probe-token.meta.yaml (Rule-13 sidecar) must exist."""
+    assert (SCRIPTS / "probe-token.meta.yaml").exists()
+
+
+def test_playbook_references_respawn_script() -> None:
+    """fenced-pane-operations.md must reference scripts/respawn-agent.sh."""
+    text = PLAYBOOK.read_text()
+    assert "respawn-agent.sh" in text, (
+        "fenced-pane-operations.md must reference scripts/respawn-agent.sh"
+    )
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs main only touches the P3 env-hardening surface (#341)."""
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main...HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # P3 env hardening (#341)
+        "scripts/respawn-agent.sh",
+        "scripts/probe-token.sh",
+        "scripts/respawn-agent.meta.yaml",
+        "scripts/probe-token.meta.yaml",
+        "knowledge/playbooks/fenced-pane-operations.md",
+        "tests/test_p3_env_hardening.py",
+        # Scope guard whitelist updates
+        "tests/test_banner_extension.py",
+        "tests/test_contributors.py",
+        "tests/test_drive_cli.py",
+        "tests/test_gh_shim.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_hook_wrapper.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
+        # Standard rebase files
+        "memory/INDEX.md",
+        "uv.lock",
+    }
+    if not files & expected:
+        pytest.skip("not on the P3 env-hardening branch (expected files not in diff)")
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"

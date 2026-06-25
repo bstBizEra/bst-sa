@@ -1,0 +1,11 @@
+name: "respawn-agent.sh"
+description: "Canonical pane respawn wrapper — sets bst_Intel_VC venv PATH then exec claude --continue"
+author: "sarchi"
+created_at: "2026-06-26T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "monitoring"
+approved_by: ["sarchi"]
+has_tests: true
+security_reviewed: true
