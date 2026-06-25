@@ -173,7 +173,8 @@ def test_no_unrelated_modifications() -> None:
     import pytest
 
     result = subprocess.run(
-        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        # 3-dot merge-base diff: only files this PR changed (mirrors test_contributors fix).
+        ["git", "diff", "--name-only", "origin/main...HEAD"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
