@@ -1631,3 +1631,19 @@ metadata:
 **SARCHI decision protocol — 1-minute rule:** operator directive 2026-06-25. SARCHI must surface and commit to a decision within 1 minute of receiving a task. No extended deliberation loops. Act, then correct if wrong.
 
 **Pre-PR checklist addition:** run `git ls-remote origin <branch>` before `gh pr create` — confirms GitHub has the branch (prevents "No commits between main and branch" error).
+
+---
+
+## rrr — SARCHI Track B continuation: SK-001 + HTTP Face verified 2026-06-25/26
+
+**Session:** Continuation after context compaction. Operator: "Continue."
+
+**DEC-STAGE-007 through DEC-STAGE-014 already on main:** SARCHI issued ARCHI mission (issue #330) to draft DEC-STAGE-007 (Architecture Baseline). Discovered via `git ls-files docs/governance/decisions/` that bstSA already has ALL records DEC-STAGE-001 through DEC-STAGE-014 committed (PR #289 onwards). Issue #330 closed immediately. **Lesson:** always check `git ls-files` on main before opening governance authoring missions — the chain may be further ahead than open PRs suggest.
+
+**SK-001 v1.1 — third scope guard file found:** `tests/test_banner_extension.py` had the same 2-point diff bug (`origin/main HEAD` instead of `origin/main...HEAD`). All three files now fixed (PR #327). SK-001 updated with this finding. **Pattern rule:** when fixing a scope guard bug, grep ALL test files for the same pattern before closing the fix PR.
+
+**Scope guard expected-set maintenance pattern:** PR #329 (SK-001+SK-002 playbooks) failed CI because 18 of 20 scope guard tests fired on the new `knowledge/playbooks/*.md` files (not in any expected set). Root cause: every PR that ADDS new files must add those paths to all scope guard expected sets. Fix: patched 18 test files in one commit. Two tests (`test_l0_m6_adversarial.py`, `test_watcher_md.py`) have micro expected sets (own file only) — they skip automatically and need no update.
+
+**bstAH HTTP Face live (PR #91 SARCHI approved):** `services/api/app/` FastAPI server verified on Windows via `python run_api.py --port 8000`. All 10 GET endpoints 200 with real filesystem data. Dashboard connected via `.env.local NEXT_PUBLIC_API_URL=http://localhost:8000`. Operator confirmed: "It's working now." ADR-0005 thin-face guarantee: unset `NEXT_PUBLIC_API_URL` → mocks (Vitest passes); set → HTTP calls. Mock shapes mirror MCP tool shapes 1:1.
+
+**ENGIN standby issue #331 updated:** rebase sequence for PRs #314/#321/#328/#329 confirmed (exact `git rebase` commands on issue). ENGIN should execute after operator merges #327.
