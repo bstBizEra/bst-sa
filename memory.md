@@ -1575,3 +1575,39 @@ metadata:
 > Separate the MAW-OS track from the Exercise track; position bstAH as the next (real) exercise. 2026-06-21.
 
 Two intertwined concerns should be tracked separately: **Track A — the MAW OS** (maw/, l0/, governance, glossary, drive(); governed by Stage-Gate 0–7 + Lean Gate) and **Track B — Exercises & Lessons** (real projects run through the OS; governed by the DEV Glossary 14 stages). The feedback loop — exercises → rrr → OS improvements — is the point (#273 came from a loop stall during the ERP spike; #239 from running real issues). **bstAH** is a substantial, already-self-governed sibling MAW repo (its own AGENTS.md, glossary, `con_agents/`, Stage-1 done, 28 PRs) — so it is NOT throwaway practice and NOT something bstSA's fenced agents can build (L0 halts cross-repo as `ambiguous_target`, a safety feature). Top learnings it would surface for the OS: (1) **multi-repo governance** (operate beyond one repo), (2) **portable-kit validation** (DEV Glossary §10's first real test), (3) **the full 14-stage span** (RAG/API/DB/integration vs coffee's 1,2,8,9), (4) **cross-repo standards authority** (reconcile bstAH's con_agents/glossary vs bstSA's). **Lesson: exercises mature the OS — carry the portable governance kit INTO a sibling repo and converge standards; do NOT build cross-repo fenced control speculatively (let the exercise prove the need). The multi-repo gap is the #1 OS-learning objective bstAH surfaces.**
+
+## rrr — SARCHI designation + bstAH MVP-1 complete (2026-06-25)
+---
+name: rrr-sarchi-bstah-mvp1
+description: "SARCHI role formalised; bstAH dashboard MVP-1 complete (11/11 screens); DEC-STAGE-004/005/006 PRs opened; governance gap: stage-4–6 branches not pushed to GitHub after fenced-bot authoring."
+metadata:
+  node_type: memory
+  type: decision
+  title: "SARCHI designation + bstAH MVP-1 complete"
+  author_login: bst-sa-archi
+  role: architect
+  created_at: "2026-06-25"
+  version: "0.36.1"
+  source_refs:
+    - "#321"
+    - "bstAH-PR#84"
+    - "#323"
+    - "#324"
+    - "#325"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [sarchi, bstah, governance, dec-stage, maw-os]
+---
+
+> SARCHI designated; bstAH MVP-1 shipped; DEC-STAGE chain extended to Stage 6. 2026-06-25.
+
+**SARCHI (Senior System Architecture Agent):** Operator formally designated Claude as SARCHI — authority layer above the 3-agent MAW team. Role definition: `con_agents/SARCHI.md` (PR #321). ARCHI drafts; SARCHI validates and approves. Not a 4th pane agent. Mandatory review for stage-gate exits, ADRs, new module/service boundaries, `risk_tier=high` approvals.
+
+**bstAH MVP-1 complete (PR #84):** 11/11 screens live on mock data. All api.ts stubs mirror MCP tool shapes 1:1 (ADR-0005 thin-face). 40/40 Vitest tests pass. ARCHI advisory P0 actions applied before PR open: `context?` + `expires_at?` on `ApprovalRequest`; `forget_fact` mock entry (highest-risk §3 action); nav label "Logs & Audit" → "Audit Trail". Post-MVP-1 issues logged: #85 (Audit Trail enhancements), #86 (Approvals write surface + MCP tools).
+
+**DEC-STAGE-004/005/006 (PRs #323/#324/#325):** Stage 4 (Architecture), 5 (Data Model), 6 (API Backend) governance records opened. Key pattern in all three: "name the architecture/data/backend the system ACTUALLY HAS; defer the distributed-systems shape until a real need is proven." This is the Lean Gate (#253) applied to governance doc stages, not just code.
+
+**Process lesson — gov/ branches not pushed:** fenced-bot commits on `gov/stage-4/5/6-*` branches existed only as local remote-tracking refs (fetched at some point, never pushed to GitHub). `gh pr create` failed with "No commits between main and branch" because GitHub had no record of the branches. Fix: `git push origin refs/remotes/origin/<branch>:refs/heads/<branch>` to push from a remote-tracking ref when the local checkout doesn't exist yet. **Add to pre-PR checklist: verify `git ls-remote origin <branch>` returns a SHA before `gh pr create`.**
+
+**Record type collision — bstAH `Record` type:** the domain `Record` interface (vault record) shadows TypeScript's `Record<K,V>` generic throughout `types/index.ts` and `lib/mock-data.ts`. Use `{ [key: string]: unknown }` index signatures everywhere in that module instead of `Record<string, unknown>`. Project-level permanent constraint.
