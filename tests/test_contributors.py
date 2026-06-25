@@ -51,7 +51,9 @@ def test_no_unrelated_modifications() -> None:
     PR-review surface verifies the same property manually in that case.
     """
     result = subprocess.run(
-        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        # 3-dot merge-base diff: only files this PR changed, not everything main
+        # has that the branch hasn't rebased yet (avoids false-positive on docs PRs).
+        ["git", "diff", "--name-only", "origin/main...HEAD"],
         capture_output=True,
         text=True,
         cwd=str(CONTRIBUTORS.parent),
@@ -168,6 +170,8 @@ def test_no_unrelated_modifications() -> None:
         ".claude/ARCHITECT.md",
         ".claude/ENGINEER.md",
         ".claude/REVIEWER.md",
+        # feat(governance): #321 SARCHI role — Senior System Architecture Agent.
+        "con_agents/SARCHI.md",
         "docs/governance/dev-glossary/glossary-source-v1.0.md",
         "docs/governance/dev-glossary/regulation.md",
         "docs/governance/dev-glossary/stage-readiness-checklist.md",
