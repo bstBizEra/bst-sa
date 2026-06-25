@@ -1611,3 +1611,38 @@ metadata:
 **Process lesson — gov/ branches not pushed:** fenced-bot commits on `gov/stage-4/5/6-*` branches existed only as local remote-tracking refs (fetched at some point, never pushed to GitHub). `gh pr create` failed with "No commits between main and branch" because GitHub had no record of the branches. Fix: `git push origin refs/remotes/origin/<branch>:refs/heads/<branch>` to push from a remote-tracking ref when the local checkout doesn't exist yet. **Add to pre-PR checklist: verify `git ls-remote origin <branch>` returns a SHA before `gh pr create`.**
 
 **Record type collision — bstAH `Record` type:** the domain `Record` interface (vault record) shadows TypeScript's `Record<K,V>` generic throughout `types/index.ts` and `lib/mock-data.ts`. Use `{ [key: string]: unknown }` index signatures everywhere in that module instead of `Record<string, unknown>`. Project-level permanent constraint.
+
+## rrr — INDEX staleness root cause + P2 templates + P3/P4 plans (2026-06-26)
+---
+name: rrr-index-staleness-p2p3p4-plans
+description: "Root cause: direct push to main added rrr entry to memory.md without INDEX regen → all PR merge-commit CI failed test_index_is_fresh. Fix: rebase all PRs onto main then regen INDEX. P2 mission templates built (PR #340). P3/P4 ARCHI plans posted on issues #336/#337."
+metadata:
+  node_type: memory
+  type: decision
+  title: "INDEX staleness bug + P2/P3/P4 MAW OS advancement"
+  author_login: bstBizEra
+  role: sarchi
+  created_at: "2026-06-26"
+  version: "0.36.1"
+  source_refs:
+    - "#339"
+    - "#340"
+    - "#336"
+    - "#337"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [maw-os, ci, index-staleness, p2-mission-templates, p3-env-hardening, p4-status-board]
+---
+
+> Root cause and fix for the INDEX staleness CI failure; P2/P3/P4 MAW OS delivery. 2026-06-26.
+
+**INDEX staleness root cause:** Commit `24d4eea` on `main` appended `rrr-sarchi-bstah-mvp1` to `memory.md` but did NOT regenerate `memory/INDEX.md`. Because CI runs on the MERGE COMMIT (PR branch + main), any branch whose committed `memory/INDEX.md` didn't include the new row would fail `test_index_is_fresh`. Branches created AFTER `24d4eea` (e.g., PR #329 `knowledge/sarchi-fail-to-skill`) auto-passed because they regenerated INDEX when they were created. Branches created BEFORE (PRs #314, #321, #323, #324, #325) all failed. **Fix:** rebase each branch onto current `main`, run `uv run python scripts/gen-memory-index.py`, commit `memory/INDEX.md` + `uv.lock`, force-push with `--force-with-lease`. The `test_no_unrelated_modifications` scope guard used the CI merge-commit check — branches only need the row in their committed INDEX, not a matching `memory.md` section.
+
+**Prevention pattern:** Before pushing any `[NO-BUMP]` commit to main that modifies `memory.md`, always run `uv run python scripts/gen-memory-index.py` and include `memory/INDEX.md` in the same commit.
+
+**P2 Mission Templates (PR #340):** `knowledge/missions/templates/` — schema YAML + 3 role templates (archi-plan.md, engin-build.md, rev-review.md) + `tests/test_maw_mission_schema.py` (16 tests). rev-review.md `out_of_scope` explicitly encodes the tmux/pane inspection denial (P1 REV curiosity-drift lesson). 18 scope guard expected sets patched.
+
+**P3 ARCHI Plan (issue #336):** respawn-agent.sh wrapper (canonical uv PATH source) + symlink one-time setup + probe-token.sh (token health check at pane startup) + fail-closed mid-session signal (post GH comment, then stop). SARCHI-approved; ENGIN to execute when panes respawn.
+
+**P4 ARCHI Plan (issue #337):** `bst-coffee status` CLI subcommand — reads `gh issue list` (missions) + `gh pr list` (PR gate) + `memory/INDEX.md` row count (knowledge health). ~120 lines + 50-line test, no new deps. SARCHI-approved; ENGIN to execute after P2 merges.
