@@ -3,6 +3,21 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+
+## [0.38.1] — 2026-06-26
+
+### Fixed
+
+- **REV bugs (c)+(e): templates test skip-masking + empty-sig contract** (REV audit).
+  Bug (c): `test_step0_recipe_runs_under_uv_run_python` silently skipped recipe
+  failures when `returncode != 0` and no `"ok "` in stdout — replaced with
+  `assert returncode == 0` so broken recipes surface as failures. Bug (e): ADR-0005
+  §3 incorrectly stated that `render_signed` omits Step-0 when `sig=''`; the
+  actual implementation always emits Step-0 (fail-closed). Corrected §3 wording
+  and added two new tests: `test_render_signed_empty_sig_includes_step0_block`
+  (Step-0 IS present with empty sig) and `test_render_signed_empty_sig_fails_verification`
+  (recipe returns `ok False` — fail-closed).
+
 ## [0.38.0] — 2026-06-26
 
 ### Added
