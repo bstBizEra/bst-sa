@@ -313,6 +313,9 @@ def test_no_unrelated_modifications() -> None:
         # feat(governance): #321 SARCHI senior architect role + AGENTS.md update.
         "AGENTS.md",
         "con_agents/SARCHI.md",
+        # knowledge(sarchi): #329 Fail-to-Skill SK-001+SK-002 playbooks.
+        "knowledge/playbooks/pre-pr-branch-verification.md",
+        "knowledge/playbooks/scope-guard-pr-diff-notation.md",
         # feat(coffee): #259 breakeven — breakeven subcommand.
         "tests/test_breakeven_cli.py",
         # docs(governance): #255 lean-audit procedure — phase-4 lean audit doc.
