@@ -397,11 +397,53 @@ def test_step0_recipe_runs_under_uv_run_python(tmp_path) -> None:
         )
     except FileNotFoundError:
         pytest.skip("uv not available in this environment")
-    if result.returncode != 0 and "ok " not in result.stdout:
-        pytest.skip(
-            f"uv run could not launch the recipe: {result.stderr.strip()[:200]}"
-        )
+    assert result.returncode == 0, (
+        f"uv run failed (rc={result.returncode}):\n{result.stderr.strip()[:400]}"
+    )
     assert "ok True" in result.stdout
+
+
+def test_render_signed_empty_sig_includes_step0_block() -> None:
+    """render_signed with sig='' still emits the Step-0 verify block (fail-closed).
+
+    ADR-0005 §3 (corrected): the Step-0 block is NOT omitted when sig is empty;
+    it is always present so that verification runs and returns ok False, preventing
+    silent acceptance of an unsigned mission.
+    """
+    env = MissionEnvelope(
+        issue=42,
+        agent=2,
+        steps="PLAN BODY",
+        ts="2026-06-26T00:00:00+00:00",
+        nonce="cafebabe",
+        sig="",
+    )
+    out = render_signed(env)
+    assert "Step 0" in out, "Step-0 block must be present even for empty sig"
+    assert "MAW-SIGNED" in out
+    assert "verify_mission" in out
+
+
+def test_render_signed_empty_sig_fails_verification(tmp_path, monkeypatch) -> None:
+    """render_signed with sig='' produces 'ok False' when the Step-0 recipe runs.
+
+    Confirms the fail-closed contract: an empty signature triggers the verify
+    block, and verification fails rather than silently succeeding.
+    """
+    _, public_pem = _make_keys()
+    pub_path = tmp_path / "operator.pub.pem"
+    pub_path.write_bytes(public_pem)
+    monkeypatch.chdir(tmp_path)
+    env = MissionEnvelope(
+        issue=42,
+        agent=_TEST_SEAT,
+        steps="PLAN BODY",
+        ts="2026-06-26T00:00:00+00:00",
+        nonce="cafebabe",
+        sig="",
+    )
+    mission_text = render_signed(env)
+    assert _run_recipe(mission_text, pub_path) == "ok False"
 
 
 def test_render_is_pure() -> None:
@@ -800,6 +842,12 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_search.py",
         # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
         "tests/test_scope_guard_anchors.py",
+        # fix(test): REV bugs (c)+(e) — skip-masking + empty-sig contract tests + ADR-0005 §3.
+        "tests/test_maw_templates.py",
+        "docs/adr/0005-p7-step0-agent-verify.md",
+        "tests/test_contributors.py",
+        "CHANGELOG.md",
+        "pyproject.toml",
     }
     anchor = frozenset({"src/bst_coffee/maw/templates.py"})
     if not files & anchor:
