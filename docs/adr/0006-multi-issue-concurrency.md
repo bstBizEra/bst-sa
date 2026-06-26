@@ -54,7 +54,7 @@ this coupling — each issue drives independently to its terminal state.
 | `Reader.fetch(issue)` | Stateless shell-out per call | Yes — no shared mutable state |
 | `MawState` | Pure frozen dataclass, per `run_once` call | Yes — isolated by call stack |
 | `drive()` local vars | Local per call | Yes — isolated by call stack |
-| `.maw/HALT` sentinel | Global (intentional kill-switch) | Yes — global halt is a feature |
+| `.maw/HALT` sentinel | Global (intentional kill-switch) | Yes — global halt is a design feature; see note below |
 | GitHub API rate limit | Shared | Soft limit; `Reader` respects it; no structural change needed |
 | `Dispatcher.dispatch(pane, ...)` | **Pane channel is shared** | **No — the real isolation boundary** |
 
@@ -62,6 +62,14 @@ this coupling — each issue drives independently to its terminal state.
 calls dispatching to the same pane simultaneously interleave `tmux send-keys`
 sequences — garbled commands, catastrophic state corruption. Everything else is
 already safe for concurrent use without modification.
+
+**HALT kill-switch under concurrency:** When `.maw/HALT` exists on disk, every
+concurrent `drive()` thread reads it at its next poll boundary and terminates with
+`halt='halted'`. This is intentional — the operator halt is a global signal that must
+stop ALL in-flight drives, not just the one that happens to check first. Serial HALT
+semantics are preserved under `drive_many`: the ThreadPoolExecutor does not cancel
+futures when another completes with `'halted'`, but every other thread will reach the
+same sentinel at its next poll and halt independently.
 
 ---
 
@@ -153,27 +161,26 @@ def drive_many(
     pane_gates: dict[int, PaneGate] = {1: PaneGate(), 2: PaneGate(), 3: PaneGate()}
     gated = GatedDispatcher(dispatcher, pane_gates)
 
-    with ThreadPoolExecutor(max_workers=effective_workers) as pool:
-        futures = [
-            pool.submit(
-                drive, issue,
+    def _run_one(issue: int) -> DriveResult:
+        """Capture exceptions inside the worker thread — fut.result() never raises."""
+        try:
+            return drive(
+                issue,
                 reader=reader,
                 dispatcher=gated,
                 max_iterations=max_iterations,
                 dry_run=dry_run,
             )
-            for issue in issues
-        ]
-    # All futures complete before pool.__exit__ returns — exception isolation is
-    # structural (ThreadPoolExecutor captures each thread's exception in its Future;
-    # one thread raising never cancels others). Collect results in issue order.
-    results: list[DriveResult] = []
-    for fut in futures:
-        try:
-            results.append(fut.result())
-        except Exception:
-            results.append(DriveResult([], "error", None))
-    return results
+        except Exception:  # noqa: BLE001
+            return DriveResult(actions=[], halt="error", pr=None)
+
+    results: dict[int, DriveResult] = {}
+    with ThreadPoolExecutor(max_workers=effective_workers) as pool:
+        future_to_issue = {pool.submit(_run_one, issue): issue for issue in issues}
+        for future in as_completed(future_to_issue):
+            results[future_to_issue[future]] = future.result()
+    # Pool.__exit__ ensures all futures complete before we collect — order by input.
+    return [results[issue] for issue in issues]
 ```
 
 #### `dry_run` propagation
@@ -192,6 +199,14 @@ Each thread's `drive()` runs in dry-run mode or live mode independently.
   regardless of how many threads are waiting; a 4th thread for 3 panes would only
   queue behind an existing pane holder, adding context-switch overhead with
   negligible parallelism gain.
+
+#### `_run_one` pattern — exception capture inside worker thread
+
+Exception isolation is structural: `_run_one` catches all exceptions **inside** the
+worker thread and returns `DriveResult(halt='error')`. This means `future.result()`
+in the collector loop never raises — no try/except needed at the call site. A raised
+exception from within `drive()` (programming fault or severe env failure) becomes a
+`'error'` halt in the result list; other issues proceed unaffected.
 
 #### Return type
 
@@ -225,6 +240,7 @@ CHANGELOG and the `DriveResult` docstring.
 | `tests/test_maw_concurrency.py` | Add: `test_drive_many_returns_results_in_issue_order`, `test_drive_many_isolates_per_issue_failure`, `test_drive_many_propagates_dry_run`, `test_gated_dispatcher_acquires_per_pane_gate` |
 | `tests/test_contributors.py` | Scope guard update |
 | `CHANGELOG.md` / `pyproject.toml` | Minor bump — new public API (`drive_many`, `GatedDispatcher`); document `halt='error'` in DriveResult vocab |
+| `src/bst_coffee/maw/orchestrator.py` | Add `'error'` to `DriveResult.halt` docstring — new vocabulary joining `await_approval`, `await_merge`, `done`, `network`, `stalled`, `halted`, `exhausted` |
 
 ---
 
