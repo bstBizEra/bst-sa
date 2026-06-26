@@ -1,0 +1,11 @@
+name: "pre-push-gate.sh"
+description: "3-check pre-push gate: W2 stale-rebase-state (.git/rebase-merge|apply), W4 INDEX-freshness (memory.md staged → INDEX.md must also be staged), W3 mergeability-API (--pr N flag, mergeable_state=clean)"
+author: "sarchi"
+created_at: "2026-06-26T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "validation"
+approved_by: ["sarchi"]
+has_tests: true
+security_reviewed: true
