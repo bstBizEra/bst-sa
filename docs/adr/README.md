@@ -12,3 +12,4 @@ for the format. Status vocabulary: Proposed / Accepted / Superseded by ADR-NNNN.
 | [0004](0004-mission-dispatch-signing.md) | Mission Dispatch Signing | Accepted |
 | [0005](0005-p7-step0-agent-verify.md) | P7 — Agent-Side Step-0 HMAC Verify | Proposed |
 | [0006](0006-multi-issue-concurrency.md) | Multi-issue Concurrency Isolation | Proposed |
+| [0007](0007-platform-gitea-vs-github.md) | Platform — Stay on GitHub vs Migrate to Gitea | Proposed |
