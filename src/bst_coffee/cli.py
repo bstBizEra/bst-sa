@@ -144,6 +144,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     _add_quote_parser(sub)
     _add_breakeven_parser(sub)
+    _add_status_parser(sub)
     return parser
 
 
@@ -990,6 +991,164 @@ def _run_breakeven(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
     return 0
 
 
+def _add_status_parser(sub: argparse._SubParsersAction) -> None:
+    """P4 status board subcommand (#337): print a one-pane ops summary."""
+    sp = sub.add_parser("status", help="print bstSA ops status board")
+    sp.add_argument(
+        "--json", action="store_true", help="emit raw JSON instead of the board"
+    )
+    sp.add_argument(
+        "--repo",
+        default="BizEraERP/bst-coffee",
+        help="GitHub repo slug (default: BizEraERP/bst-coffee)",
+    )
+
+
+def _status_ci_label(rollup: list[dict]) -> str:
+    """Map a PR's statusCheckRollup list to a short CI label."""
+    if not rollup:
+        return "CI ?"
+    states = {r.get("state", "") for r in rollup}
+    if "FAILURE" in states or "ERROR" in states:
+        return "CI ✗"
+    if "PENDING" in states or "QUEUED" in states or "IN_PROGRESS" in states:
+        return "CI …"
+    if states <= {"SUCCESS"}:
+        return "CI ✓"
+    return "CI ?"
+
+
+def _count_rrr_rows(index_path: str) -> int:
+    """Count '| rrr-' prefix rows in INDEX.md; -1 on error."""
+    try:
+        with open(index_path, encoding="utf-8") as fh:
+            return sum(1 for line in fh if line.lstrip().startswith("| rrr-"))
+    except OSError:
+        return -1
+
+
+def _render_status_board(
+    missions: list[dict],
+    prs: list[dict],
+    rrr_count: int,
+    last_commit: str,
+) -> str:
+    """Render the ops status board as a plain-text string."""
+    lines: list[str] = ["=== bstSA Status Board ===", ""]
+
+    lines.append("--- Open Missions ---")
+    if not missions:
+        lines.append("  (no open missions)")
+    else:
+        for m in missions:
+            lines.append(f"  #{m['number']:>4}  {m['title']}")
+
+    lines.append("")
+    lines.append("--- Open PRs ---")
+    if not prs:
+        lines.append("  (no open PRs)")
+    else:
+        for pr in prs:
+            ci = _status_ci_label(pr.get("statusCheckRollup") or [])
+            rd = pr.get("reviewDecision") or "—"
+            lines.append(f"  #{pr['number']:>4}  {ci}  {rd}  {pr['title']}")
+
+    lines.append("")
+    lines.append("--- Knowledge Health ---")
+    lines.append(f"  INDEX rrr rows: {rrr_count}")
+
+    lines.append("")
+    lines.append("--- Last Commit ---")
+    lines.append(f"  {last_commit}")
+
+    return "\n".join(lines)
+
+
+def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Fetch GitHub state and render the ops status board."""
+    import json
+    import subprocess
+
+    repo = args.repo
+
+    def _gh(extra: list[str]) -> list[dict]:
+        cmd = [
+            "gh",
+            "api",
+            "--paginate",
+            "-H",
+            "Accept: application/vnd.github+json",
+        ] + extra
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            return []
+        try:
+            data = json.loads(res.stdout)
+            return data if isinstance(data, list) else []
+        except json.JSONDecodeError:
+            return []
+
+    missions = _gh([f"/repos/{repo}/issues?labels=mission&state=open&per_page=100"])
+    pr_raw = subprocess.run(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            repo,
+            "--state",
+            "open",
+            "--limit",
+            "50",
+            "--json",
+            "number,title,statusCheckRollup,reviewDecision",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    prs: list[dict] = []
+    if pr_raw.returncode == 0:
+        try:
+            prs = json.loads(pr_raw.stdout) or []
+        except json.JSONDecodeError:
+            prs = []
+
+    repo_root = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
+    index_path = os.path.join(repo_root, "memory", "INDEX.md")
+    rrr_count = _count_rrr_rows(index_path)
+
+    last_res = subprocess.run(
+        ["git", "log", "-1", "--oneline"],
+        capture_output=True,
+        text=True,
+        cwd=repo_root,
+    )
+    last_commit = (
+        last_res.stdout.strip() if last_res.returncode == 0 else "(unavailable)"
+    )
+
+    if getattr(args, "json", False):
+        import json as _json
+
+        print(
+            _json.dumps(
+                {
+                    "missions": missions,
+                    "prs": prs,
+                    "rrr_count": rrr_count,
+                    "last_commit": last_commit,
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    print(_render_status_board(missions, prs, rrr_count, last_commit))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
@@ -997,6 +1156,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_quote(args, parser)
     if args.command == "breakeven":
         return _run_breakeven(args, parser)
+    if args.command == "status":
+        return _run_status(args, parser)
     return _run_report(args, parser)
 
 
