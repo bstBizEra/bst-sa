@@ -38,8 +38,8 @@ from bst_coffee.maw.orchestrator import (
     drive,
     run_once,
 )
-from bst_coffee.maw.status import IssueStatus, render_board, summarize
 from bst_coffee.maw.signing import sign_dispatch, verify_dispatch
+from bst_coffee.maw.status import IssueStatus, render_board, summarize
 from bst_coffee.maw.templates import (
     ROLES,
     MissionSpec,
