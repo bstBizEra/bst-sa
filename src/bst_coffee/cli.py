@@ -1052,11 +1052,11 @@ def _render_status_board(
             lines.append(f"  #{pr['number']:>4}  {ci}  {rd}  {pr['title']}")
 
     lines.append("")
-    lines.append(f"--- Knowledge Health ---")
+    lines.append("--- Knowledge Health ---")
     lines.append(f"  INDEX rrr rows: {rrr_count}")
 
     lines.append("")
-    lines.append(f"--- Last Commit ---")
+    lines.append("--- Last Commit ---")
     lines.append(f"  {last_commit}")
 
     return "\n".join(lines)
