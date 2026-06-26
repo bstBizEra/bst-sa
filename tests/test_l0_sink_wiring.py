@@ -335,6 +335,9 @@ def test_no_unrelated_modifications() -> None:
         "docs/research/bizera-erp-erpnext-study.md",
         # docs(governance): #261 broker scope-down — least-privilege playbook.
         "knowledge/playbooks/broker-scope-down.md",
+        # docs(governance): #314 DEC-STAGE-000 Research & Awareness + Stage-0 companion.
+        "docs/governance/decisions/DEC-STAGE-000-research-awareness-methodology.md",
+        "docs/governance/stage-0-research-awareness.md",
         # feat(coffee): #259 breakeven — breakeven subcommand.
         "tests/test_breakeven_cli.py",
         # docs(governance): #255 lean-audit procedure — phase-4 lean audit doc.
