@@ -11,3 +11,4 @@ for the format. Status vocabulary: Proposed / Accepted / Superseded by ADR-NNNN.
 | [0003](0003-ico-differential-default.md) | ICO-Differential Default Calibration | Proposed |
 | [0004](0004-mission-dispatch-signing.md) | Mission Dispatch Signing | Accepted |
 | [0005](0005-p7-step0-agent-verify.md) | P7 — Agent-Side Step-0 HMAC Verify | Proposed |
+| [0006](0006-multi-issue-concurrency.md) | Multi-issue Concurrency Isolation | Proposed |
