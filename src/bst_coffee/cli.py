@@ -994,7 +994,9 @@ def _run_breakeven(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
 def _add_status_parser(sub: argparse._SubParsersAction) -> None:
     """P4 status board subcommand (#337): print a one-pane ops summary."""
     sp = sub.add_parser("status", help="print bstSA ops status board")
-    sp.add_argument("--json", action="store_true", help="emit raw JSON instead of the board")
+    sp.add_argument(
+        "--json", action="store_true", help="emit raw JSON instead of the board"
+    )
     sp.add_argument(
         "--repo",
         default="BizEraERP/bst-coffee",
@@ -1070,7 +1072,13 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
     repo = args.repo
 
     def _gh(extra: list[str]) -> list[dict]:
-        cmd = ["gh", "api", "--paginate", "-H", "Accept: application/vnd.github+json"] + extra
+        cmd = [
+            "gh",
+            "api",
+            "--paginate",
+            "-H",
+            "Accept: application/vnd.github+json",
+        ] + extra
         res = subprocess.run(cmd, capture_output=True, text=True)
         if res.returncode != 0:
             return []
@@ -1083,9 +1091,17 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
     missions = _gh([f"/repos/{repo}/issues?labels=mission&state=open&per_page=100"])
     pr_raw = subprocess.run(
         [
-            "gh", "pr", "list", "--repo", repo,
-            "--state", "open", "--limit", "50",
-            "--json", "number,title,statusCheckRollup,reviewDecision",
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            repo,
+            "--state",
+            "open",
+            "--limit",
+            "50",
+            "--json",
+            "number,title,statusCheckRollup,reviewDecision",
         ],
         capture_output=True,
         text=True,
@@ -1097,7 +1113,9 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         except json.JSONDecodeError:
             prs = []
 
-    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    repo_root = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
     index_path = os.path.join(repo_root, "memory", "INDEX.md")
     rrr_count = _count_rrr_rows(index_path)
 
@@ -1107,11 +1125,24 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         text=True,
         cwd=repo_root,
     )
-    last_commit = last_res.stdout.strip() if last_res.returncode == 0 else "(unavailable)"
+    last_commit = (
+        last_res.stdout.strip() if last_res.returncode == 0 else "(unavailable)"
+    )
 
     if getattr(args, "json", False):
         import json as _json
-        print(_json.dumps({"missions": missions, "prs": prs, "rrr_count": rrr_count, "last_commit": last_commit}, indent=2))
+
+        print(
+            _json.dumps(
+                {
+                    "missions": missions,
+                    "prs": prs,
+                    "rrr_count": rrr_count,
+                    "last_commit": last_commit,
+                },
+                indent=2,
+            )
+        )
         return 0
 
     print(_render_status_board(missions, prs, rrr_count, last_commit))
