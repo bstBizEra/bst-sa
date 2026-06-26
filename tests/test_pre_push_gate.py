@@ -55,6 +55,17 @@ def test_w2_fails_on_rebase_merge_dir(tmp_path: Path) -> None:
     assert "W2" in result.stderr and "FAIL" in result.stderr
 
 
+def test_w2_fails_on_rebase_apply_dir(tmp_path: Path) -> None:
+    """W2: exit 1 when .git/rebase-apply/ is present (non-interactive rebase)."""
+    fake_git = tmp_path / "fake_git"
+    (fake_git / "rebase-apply").mkdir(parents=True)
+    result = _run(
+        env_extra={"BST_GIT_DIR": str(fake_git), "BST_STAGED_FILES": ""},
+    )
+    assert result.returncode == 1
+    assert "W2" in result.stderr and "FAIL" in result.stderr
+
+
 def test_w4_fails_when_memory_staged_without_index(tmp_path: Path) -> None:
     """W4: exit 1 when memory.md is staged but memory/INDEX.md is not."""
     result = _run(
