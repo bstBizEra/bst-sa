@@ -56,7 +56,11 @@ def _extract_anchor_from_source(src: str) -> set[str] | None:
                 if not (isinstance(target, ast.Name) and target.id == "anchor"):
                     continue
                 val = stmt.value
-                if not (isinstance(val, ast.Call) and isinstance(val.func, ast.Name) and val.func.id == "frozenset"):
+                if not (
+                    isinstance(val, ast.Call)
+                    and isinstance(val.func, ast.Name)
+                    and val.func.id == "frozenset"
+                ):
                     continue
                 if not val.args:
                     continue
@@ -127,6 +131,8 @@ def test_no_unrelated_modifications() -> None:
     }
     anchor = frozenset({"tests/test_scope_guard_anchors.py"})
     if not files & anchor:
-        pytest.skip("not on the scope-guard-anchors PR branch (anchor files not in diff)")
+        pytest.skip(
+            "not on the scope-guard-anchors PR branch (anchor files not in diff)"
+        )
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
