@@ -252,6 +252,23 @@ def test_no_unrelated_modifications() -> None:
         "docs/adr/0004-mission-dispatch-signing.md",
         "CHANGELOG.md",
         "pyproject.toml",
+        # feat(maw): P7 PaneGate + drive_many skeleton — ADR-0005/ADR-0006 prereq.
+        "src/bst_coffee/maw/concurrency.py",
+        "tests/test_maw_concurrency.py",
+        # feat(maw): P7 drive_many implementation (ADR-0006 prereq, v0.38.1).
+        "tests/test_contributors.py",
+        # feat(maw): ADR-0006 PaneGate + GatedDispatcher + drive_many (v0.39.0).
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_contributors.py",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        # fix(test): REV bugs (c)+(e) — skip-masking + empty-sig contract + ADR-0005 §3.
+        "tests/test_maw_templates.py",
+        "docs/adr/0005-p7-step0-agent-verify.md",
+        "tests/test_contributors.py",
+        "CHANGELOG.md",
+        "pyproject.toml",
     }
     anchor = frozenset({"CONTRIBUTORS.md"})
     if not files & anchor:
