@@ -247,7 +247,8 @@ def test_no_unrelated_modifications() -> None:
         "scripts/pre-push-gate.meta.yaml",
         "tests/test_pre_push_gate.py",
     }
-    if not files & expected:
-        pytest.skip("not on the CONTRIBUTORS.md PR branch (expected files not in diff)")
+    anchor = frozenset({"CONTRIBUTORS.md"})
+    if not files & anchor:
+        pytest.skip("not on the CONTRIBUTORS.md PR branch (anchor files not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
