@@ -3,6 +3,20 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.38.0] — 2026-06-26
+
+### Added
+
+- **P6 dispatch-signing wiring — X-BST-Sig HMAC-SHA256 header** ([#346]).
+  Wires `sign_dispatch` from `signing.py` into `TmuxDispatcher.dispatch()` as a
+  second, independent authentication layer alongside the existing Ed25519 path.
+  A new `X-BST-Sig: <hex>` header line is prepended to every dispatched mission
+  body when `BST_OPERATOR_KEY` names a readable secret file. If the key is
+  absent or unreadable the dispatch proceeds unsigned with a WARNING log
+  (graceful degradation — never blocks). The HMAC covers
+  `canonical_bytes(unsigned)` — the same five-field payload as Ed25519. ADR-0004
+  status updated from Proposed → Accepted with an Implementation section.
+
 ## [0.37.0] — 2026-06-26
 
 ### Added

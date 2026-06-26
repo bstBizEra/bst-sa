@@ -11,7 +11,7 @@ self-documenting format spec for ADR-0002+; the index lives in README.md.
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -95,6 +95,45 @@ the stronger primitive.
 
 **Option C — Defer, no new signing primitive:** Rejected. The gap is real —
 CI/bootstrap environments have no good path to Ed25519 key material today.
+
+## Implementation — P6 (#346)
+
+`sign_dispatch` is wired into `TmuxDispatcher.dispatch()` in
+`src/bst_coffee/maw/orchestrator.py` as a second, independent authentication
+layer alongside the existing Ed25519 path.
+
+**Wire-in point:** between `render_signed(self.signer(unsigned))` (Ed25519) and
+the tmux send-keys sequence. A single block reads the HMAC secret, prepends the
+`X-BST-Sig` header if the secret is available, and falls through to the existing
+dispatch sequence unchanged.
+
+**Key loading:** `BST_OPERATOR_KEY` env var holds the path to a file containing
+raw HMAC secret bytes (any length). Distinct from `BST_OPERATOR_KEY_PATH` (the
+Ed25519 PEM path). The loader is injectable via
+`TmuxDispatcher(hmac_secret_loader=...)` for tests — mirrors the `signer`
+injection pattern.
+
+**Graceful degradation:** if `BST_OPERATOR_KEY` is absent or the file is
+unreadable, `_load_hmac_secret()` returns `None`, a WARNING is logged, and
+dispatch proceeds without the header. Dispatch is never blocked.
+
+**Signed bytes:** `canonical_bytes(unsigned)` — the same five-field payload
+(issue, agent, steps, ts, nonce; sig excluded) as the Ed25519 layer. Both
+algorithms authenticate the same payload bytes independently.
+
+**`X-BST-Sig` format:** the first line of the dispatched body, before the
+`MAW-SIGNED` envelope:
+
+```
+X-BST-Sig: <64-char lowercase hex>
+--- MAW-SIGNED ---
+...
+```
+
+**Receiving-agent verification (v3 scope):** automated Step-0 verification of
+`X-BST-Sig` by the receiving agent is deferred until per-role identities are
+fully hardened. The header is an audit trail in v2; manual verification is
+possible using `verify_dispatch(env, secret)` from `signing.py`.
 
 ## Consequences
 
