@@ -464,7 +464,9 @@ def test_no_unrelated_modifications() -> None:
         # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
         "tests/test_scope_guard_anchors.py",
     }
-    anchor = frozenset({"scripts/gen-memory-index.py", "scripts/gen-memory-index.meta.yaml"})
+    anchor = frozenset(
+        {"scripts/gen-memory-index.py", "scripts/gen-memory-index.meta.yaml"}
+    )
     if not files & anchor:
         pytest.skip("not on the memory-index PR branch (anchor files not in diff)")
     extra = files - expected

@@ -828,11 +828,13 @@ def test_no_unrelated_modifications() -> None:
         # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
         "tests/test_scope_guard_anchors.py",
     }
-    anchor = frozenset({
-        "scripts/shim/gh",
-        "scripts/shim/broker-token",
-        "scripts/install-token-cron.sh",
-    })
+    anchor = frozenset(
+        {
+            "scripts/shim/gh",
+            "scripts/shim/broker-token",
+            "scripts/install-token-cron.sh",
+        }
+    )
     if not files & anchor:
         pytest.skip("not on the token-shim PR branch (anchor files not in diff)")
     extra = files - expected

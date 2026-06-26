@@ -782,7 +782,9 @@ def test_no_unrelated_modifications() -> None:
         # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
         "tests/test_scope_guard_anchors.py",
     }
-    anchor = frozenset({"src/bst_coffee/l0/hook_gate.py", "scripts/bst-pre-tool-use.sh"})
+    anchor = frozenset(
+        {"src/bst_coffee/l0/hook_gate.py", "scripts/bst-pre-tool-use.sh"}
+    )
     if not files & anchor:
         pytest.skip(
             "not on the feat/l0-m0-g1-hook-wiring PR branch (anchor files not in diff)"

@@ -444,6 +444,8 @@ def test_no_unrelated_modifications() -> None:
     }
     anchor = frozenset({"src/bst_coffee/maw/drive_cli.py"})
     if not files & anchor:
-        pytest.skip("not on the os2-drive-hardening PR branch (anchor files not in diff)")
+        pytest.skip(
+            "not on the os2-drive-hardening PR branch (anchor files not in diff)"
+        )
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"

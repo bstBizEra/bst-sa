@@ -655,7 +655,9 @@ def test_no_unrelated_modifications() -> None:
         # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
         "tests/test_scope_guard_anchors.py",
     }
-    anchor = frozenset({"src/bst_coffee/l0/sink_server.py", "src/bst_coffee/l0/sink_client.py"})
+    anchor = frozenset(
+        {"src/bst_coffee/l0/sink_server.py", "src/bst_coffee/l0/sink_client.py"}
+    )
     if not files & anchor:
         pytest.skip("not on the feat/l0-g5-sink PR branch (anchor files not in diff)")
     extra = files - expected
