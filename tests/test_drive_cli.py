@@ -439,8 +439,13 @@ def test_no_unrelated_modifications() -> None:
         "scripts/probe-token.meta.yaml",
         "knowledge/playbooks/fenced-pane-operations.md",
         "tests/test_p3_env_hardening.py",
+        # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
+        "tests/test_scope_guard_anchors.py",
     }
-    if not files & expected:
-        pytest.skip("not on the os2-drive-hardening PR branch (expected files absent)")
+    anchor = frozenset({"src/bst_coffee/maw/drive_cli.py"})
+    if not files & anchor:
+        pytest.skip(
+            "not on the os2-drive-hardening PR branch (anchor files not in diff)"
+        )
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"

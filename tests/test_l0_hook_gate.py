@@ -779,10 +779,15 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/memory/search.py",
         "src/bst_coffee/memory/cli.py",
         "tests/test_memory_search.py",
+        # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
+        "tests/test_scope_guard_anchors.py",
     }
-    if not files & expected:
+    anchor = frozenset(
+        {"src/bst_coffee/l0/hook_gate.py", "scripts/bst-pre-tool-use.sh"}
+    )
+    if not files & anchor:
         pytest.skip(
-            "not on the feat/l0-m0-g1-hook-wiring PR branch (expected files not in diff)"
+            "not on the feat/l0-m0-g1-hook-wiring PR branch (anchor files not in diff)"
         )
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"

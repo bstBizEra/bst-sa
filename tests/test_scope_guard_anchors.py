@@ -1,0 +1,138 @@
+"""Meta-test: assert every test_no_unrelated_modifications scope guard uses a PR-unique anchor.
+
+Rule (AGENTS.md line 62): the anchor set must contain only files unique to that PR's
+deliverables — never files shared across branches (e.g., the 18 scope-guard test files
+themselves), because any branch that patches those shared files will trip a guard it doesn't own.
+
+This test parses each guard's anchor frozenset literal and asserts none of its members are
+among the 18 "shared" scope-guard test files.
+"""
+
+from __future__ import annotations
+
+import ast
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = REPO_ROOT / "tests"
+
+SHARED_GUARD_FILES = {
+    "tests/test_banner_extension.py",
+    "tests/test_contributors.py",
+    "tests/test_drive_cli.py",
+    "tests/test_gh_shim.py",
+    "tests/test_l0_halt.py",
+    "tests/test_l0_hook_gate.py",
+    "tests/test_l0_lease.py",
+    "tests/test_l0_shim.py",
+    "tests/test_l0_sink.py",
+    "tests/test_l0_sink_wiring.py",
+    "tests/test_maw_controller.py",
+    "tests/test_maw_mailbox.py",
+    "tests/test_maw_orchestrator.py",
+    "tests/test_maw_status.py",
+    "tests/test_maw_templates.py",
+    "tests/test_memory_index.py",
+    "tests/test_one_pane_rule.py",
+    "tests/test_pipeline_runner.py",
+}
+
+
+def _extract_anchor_from_source(src: str) -> set[str] | None:
+    """Return the anchor frozenset literal contents from a scope guard source, or None."""
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        if node.name != "test_no_unrelated_modifications":
+            continue
+        for stmt in ast.walk(node):
+            if not isinstance(stmt, ast.Assign):
+                continue
+            for target in stmt.targets:
+                if not (isinstance(target, ast.Name) and target.id == "anchor"):
+                    continue
+                val = stmt.value
+                if not (
+                    isinstance(val, ast.Call)
+                    and isinstance(val.func, ast.Name)
+                    and val.func.id == "frozenset"
+                ):
+                    continue
+                if not val.args:
+                    continue
+                set_node = val.args[0]
+                if not isinstance(set_node, ast.Set):
+                    continue
+                members: set[str] = set()
+                for elt in set_node.elts:
+                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                        members.add(elt.value)
+                return members
+    return None
+
+
+@pytest.mark.parametrize("guard_file", sorted(SHARED_GUARD_FILES))
+def test_anchor_does_not_use_shared_guard_files(guard_file: str) -> None:
+    """Anchor for each scope guard must not contain any of the 18 shared test files."""
+    path = REPO_ROOT / guard_file
+    assert path.exists(), f"{guard_file} not found"
+    src = path.read_text(encoding="utf-8")
+    anchor = _extract_anchor_from_source(src)
+    assert anchor is not None, (
+        f"{guard_file}: could not find 'anchor = frozenset({{...}})' in "
+        "test_no_unrelated_modifications — PR-unique anchor is required (AGENTS.md rule)"
+    )
+    bad = anchor & SHARED_GUARD_FILES
+    assert not bad, (
+        f"{guard_file}: anchor references shared scope-guard files {sorted(bad)}. "
+        "Use PR-unique files only (AGENTS.md § Scope guard skip-anchor)."
+    )
+
+
+def test_no_unrelated_modifications() -> None:
+    """Branch diff vs origin/main only touches the #352 scope-guard anchor fix surface."""
+    result = subprocess.run(
+        ["git", "diff", "origin/main...HEAD", "--name-only"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    expected = {
+        # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
+        "tests/test_scope_guard_anchors.py",
+        "tests/test_maw_mission_schema.py",
+        "tests/test_banner_extension.py",
+        "tests/test_contributors.py",
+        "tests/test_drive_cli.py",
+        "tests/test_gh_shim.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_memory_index.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_pipeline_runner.py",
+        "memory/INDEX.md",
+    }
+    anchor = frozenset({"tests/test_scope_guard_anchors.py"})
+    if not files & anchor:
+        pytest.skip(
+            "not on the scope-guard-anchors PR branch (anchor files not in diff)"
+        )
+    extra = files - expected
+    assert not extra, f"unexpected files in diff: {sorted(extra)}"

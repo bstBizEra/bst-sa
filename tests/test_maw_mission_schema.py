@@ -167,7 +167,8 @@ def test_no_unrelated_modifications() -> None:
         "knowledge/missions/templates/engin-build.md",
         "knowledge/missions/templates/rev-review.md",
         "tests/test_maw_mission_schema.py",
-        # Scope guard whitelist updates (18 test files)
+        # Scope guard anchor fix (#352): meta-test + all 18 refactored guards
+        "tests/test_scope_guard_anchors.py",
         "tests/test_banner_extension.py",
         "tests/test_contributors.py",
         "tests/test_drive_cli.py",
@@ -192,9 +193,18 @@ def test_no_unrelated_modifications() -> None:
         "memory/INDEX.md",
         "uv.lock",
     }
-    if not files & expected:
+    # Anchor on P2-unique deliverables only — shared scope-guard test files appear
+    # in every branch's diff and are not a reliable skip discriminator (AGENTS.md rule).
+    _p2_anchor = {
+        "knowledge/missions/templates/mission-schema.yaml",
+        "knowledge/missions/templates/archi-plan.md",
+        "knowledge/missions/templates/engin-build.md",
+        "knowledge/missions/templates/rev-review.md",
+        "tests/test_maw_mission_schema.py",
+    }
+    if not files & _p2_anchor:
         pytest.skip(
-            "not on the P2 mission-templates PR branch (expected files not in diff)"
+            "not on the P2 mission-templates PR branch (P2 anchor files not in diff)"
         )
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"

@@ -379,8 +379,11 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_search.py",
         # feat(adr-0003): #309 impl — ico_pricing comment + cli help + cost-model channel table.
         "docs/research/coffee-export-cost-model.md",
+        # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
+        "tests/test_scope_guard_anchors.py",
     }
-    if not files & expected:
-        pytest.skip("not on the banner-ext branch (expected files not in diff)")
+    anchor = frozenset({"AGENTS.md"})
+    if not files & anchor:
+        pytest.skip("not on the banner-ext branch (anchor files not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
