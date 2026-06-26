@@ -1320,6 +1320,78 @@ def test_build_state_injects_identities() -> None:
     assert state_default.human_approved is False
 
 
+# --- P6 (#346): HMAC-SHA256 X-BST-Sig header --------------------------------
+
+
+def test_p6_hmac_header_present_when_secret_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When hmac_secret_loader returns bytes, dispatched body starts with X-BST-Sig."""
+    calls: list[tuple[list[str], dict]] = []
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess,
+        "run",
+        lambda argv, **k: calls.append((list(argv), k)),
+    )
+    TmuxDispatcher(
+        clear_settle=0,
+        signer=lambda env: dataclasses.replace(env, sig="aa" * 32),
+        hmac_secret_loader=lambda: b"p6-test-secret",
+    ).dispatch(1, "PLAN-BODY", issue=346)
+    body = _mission_text(calls)
+    assert body.startswith("X-BST-Sig: "), f"expected X-BST-Sig header, got: {body[:60]!r}"
+    assert "MAW-SIGNED" in body
+
+
+def test_p6_hmac_absent_dispatches_without_header(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """When hmac_secret_loader returns None, dispatch proceeds and X-BST-Sig is absent."""
+    import logging
+
+    calls: list[tuple[list[str], dict]] = []
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess,
+        "run",
+        lambda argv, **k: calls.append((list(argv), k)),
+    )
+    with caplog.at_level(logging.WARNING, logger="bst_coffee.maw.orchestrator"):
+        TmuxDispatcher(
+            clear_settle=0,
+            signer=lambda env: dataclasses.replace(env, sig="bb" * 32),
+            hmac_secret_loader=lambda: None,
+        ).dispatch(1, "PLAN-BODY", issue=346)
+    body = _mission_text(calls)
+    assert "X-BST-Sig" not in body
+    assert "MAW-SIGNED" in body
+    assert any("BST_OPERATOR_KEY" in r.message for r in caplog.records)
+
+
+def test_p6_hmac_header_format(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X-BST-Sig value is exactly 64 lowercase hex chars (HMAC-SHA256 digest)."""
+    import re as _re
+
+    calls: list[tuple[list[str], dict]] = []
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess,
+        "run",
+        lambda argv, **k: calls.append((list(argv), k)),
+    )
+    TmuxDispatcher(
+        clear_settle=0,
+        signer=lambda env: dataclasses.replace(env, sig="cc" * 32),
+        hmac_secret_loader=lambda: b"any-secret-bytes",
+    ).dispatch(1, "FORMAT-CHECK", issue=346)
+    body = _mission_text(calls)
+    first_line = body.split("\n", 1)[0]
+    assert _re.fullmatch(r"X-BST-Sig: [0-9a-f]{64}", first_line), (
+        f"malformed X-BST-Sig line: {first_line!r}"
+    )
+
+
 def test_no_unrelated_modifications() -> None:
     """Branch diff vs main only touches the orchestrator surface (#151).
 
@@ -1661,6 +1733,13 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_search.py",
         # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
         "tests/test_scope_guard_anchors.py",
+        # feat(security): #346 P6 dispatch-signing wiring — X-BST-Sig HMAC header.
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
+        "docs/adr/0004-mission-dispatch-signing.md",
+        "tests/test_contributors.py",
+        "CHANGELOG.md",
+        "pyproject.toml",
     }
     anchor = frozenset({"src/bst_coffee/maw/orchestrator.py"})
     if not files & anchor:

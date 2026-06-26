@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# pre-push-gate.sh — 3-check gate before pushing or opening a PR.
+#
+# Checks (all independent; all failures reported before exit):
+#   W2  stale-rebase-state   .git/rebase-merge or .git/rebase-apply must not exist
+#   W4  INDEX-freshness      memory.md staged → memory/INDEX.md must also be staged
+#   W3  mergeability-API     --pr N: gh api repos/.../pulls/N mergeable_state=clean
+#
+# Usage: bash scripts/pre-push-gate.sh [--pr <PR_NUMBER>]
+# Exit:  0 = all enabled checks pass.  1 = one or more checks failed.
+#
+# Test injection overrides (env vars):
+#   BST_REPO_ROOT    repo root (default: dirname of this script /..)
+#   BST_GIT_DIR      .git directory for W2 rebase detection (default: REPO_ROOT/.git)
+#   BST_STAGED_FILES newline-sep staged filenames for W4 (overrides git diff --cached)
+#   BST_MERGEABLE    mergeable_state string for W3 (overrides gh api call)
+#   BST_REPO         owner/repo slug for W3 (default: bstBizEra/bst-sa)
+set -u
+
+REPO_ROOT="${BST_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+GIT_DIR_PATH="${BST_GIT_DIR:-$REPO_ROOT/.git}"
+REPO="${BST_REPO:-bstBizEra/bst-sa}"
+PR_NUM=""
+FAILED=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --pr) PR_NUM="$2"; shift 2 ;;
+        *) printf 'BST-GATE: unknown flag: %s\nUsage: %s [--pr <PR_NUMBER>]\n' "$1" "$0" >&2
+           exit 2 ;;
+    esac
+done
+
+# ── W2: stale-rebase-state ─────────────────────────────────────────────────────
+if [ -d "$GIT_DIR_PATH/rebase-merge" ] || [ -d "$GIT_DIR_PATH/rebase-apply" ]; then
+    printf 'BST-GATE [FAIL] W2: stale rebase state in %s — abort or complete before pushing\n' \
+        "$GIT_DIR_PATH" >&2
+    FAILED=1
+else
+    printf 'BST-GATE [OK]   W2: no stale rebase state\n'
+fi
+
+# ── W4: INDEX-freshness ─────────────────────────────────────────────────────────
+if [ -n "${BST_STAGED_FILES+x}" ]; then
+    STAGED="$BST_STAGED_FILES"
+else
+    STAGED="$(git -C "$REPO_ROOT" diff --name-only --cached 2>/dev/null)" || STAGED=""
+fi
+
+memory_staged=false
+index_staged=false
+while IFS= read -r f; do
+    [ "$f" = "memory.md" ]       && memory_staged=true
+    [ "$f" = "memory/INDEX.md" ] && index_staged=true
+done <<< "$STAGED"
+
+if $memory_staged; then
+    if $index_staged; then
+        printf 'BST-GATE [OK]   W4: memory/INDEX.md staged alongside memory.md\n'
+    else
+        printf 'BST-GATE [FAIL] W4: memory.md staged but memory/INDEX.md is not — regen: uv run python scripts/gen-memory-index.py . memory.md\n' >&2
+        FAILED=1
+    fi
+else
+    printf 'BST-GATE [SKIP] W4: memory.md not staged — INDEX freshness skipped\n'
+fi
+
+# ── W3: mergeability-API ────────────────────────────────────────────────────────
+if [ -n "$PR_NUM" ]; then
+    if [ -n "${BST_MERGEABLE+x}" ]; then
+        MERGEABLE="$BST_MERGEABLE"
+    else
+        MERGEABLE="$(gh api "repos/$REPO/pulls/$PR_NUM" --jq '.mergeable_state' 2>/dev/null)" \
+            || MERGEABLE="unknown"
+    fi
+    if [ "$MERGEABLE" = "clean" ]; then
+        printf 'BST-GATE [OK]   W3: PR #%s mergeable_state=clean\n' "$PR_NUM"
+    else
+        printf 'BST-GATE [FAIL] W3: PR #%s mergeable_state=%s (need: clean)\n' \
+            "$PR_NUM" "$MERGEABLE" >&2
+        FAILED=1
+    fi
+else
+    printf 'BST-GATE [SKIP] W3: --pr not supplied — mergeability check skipped\n'
+fi
+
+exit "$FAILED"

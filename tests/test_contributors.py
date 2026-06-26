@@ -234,6 +234,24 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_scope_guard_anchors.py",
         # docs(maw): #349 W5 loop breadcrumb protocol — session checkpoints + stall-detection.
         "knowledge/playbooks/autonomous-loop-breadcrumb.md",
+        # feat(security): #346 P5 dispatch signing — HMAC-SHA256 sign/verify stubs + ADR-0004.
+        "docs/adr/0004-mission-dispatch-signing.md",
+        "docs/adr/README.md",
+        "src/bst_coffee/maw/signing.py",
+        "src/bst_coffee/maw/__init__.py",
+        "tests/test_maw_signing.py",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        # feat: #350 pre-push-gate — W2/W3/W4 gate script + tests + Rule-13 sidecar.
+        "scripts/pre-push-gate.sh",
+        "scripts/pre-push-gate.meta.yaml",
+        "tests/test_pre_push_gate.py",
+        # feat(security): #346 P6 dispatch-signing wiring — X-BST-Sig HMAC header.
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
+        "docs/adr/0004-mission-dispatch-signing.md",
+        "CHANGELOG.md",
+        "pyproject.toml",
     }
     anchor = frozenset({"CONTRIBUTORS.md"})
     if not files & anchor:
