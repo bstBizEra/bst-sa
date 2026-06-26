@@ -104,6 +104,7 @@ def test_no_unrelated_modifications() -> None:
     expected = {
         # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
         "tests/test_scope_guard_anchors.py",
+        "tests/test_maw_mission_schema.py",
         "tests/test_banner_extension.py",
         "tests/test_contributors.py",
         "tests/test_drive_cli.py",
