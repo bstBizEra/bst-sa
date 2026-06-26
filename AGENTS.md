@@ -18,6 +18,14 @@ Success = one real, merged change a user can actually use — shipped through th
 
 A **human** is always the approver: approves the plan, and merges the PR.
 
+### Governance Authority (above the MAW team)
+
+| Agent      | Level                          | Responsibility                                                                                                                              | Role definition                               |
+|------------|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------|
+| **SARCHI** | Senior System Architecture Agent | Final architecture validation, stage-gate review, ADR approval, anti-over-engineering control, agent governance, traceability enforcement | [con_agents/SARCHI.md](con_agents/SARCHI.md) |
+
+SARCHI is not a 4th pane agent — it is the senior governance authority that operates above the 3-agent MAW team. ARCHI drafts; SARCHI validates and approves. SARCHI review is mandatory for stage-gate exits, ADR changes, new module/service boundaries, and `risk_tier=high` approval requests. Routine tasks (bug fix, doc update, minor feature) proceed through the standard ARCHI → ENGIN → REV loop without SARCHI review.
+
 ## The Loop (every task follows this, in order)
 
 1. **Issue** — Human writes a GitHub issue with acceptance criteria + test list.
