@@ -108,6 +108,60 @@ Within the existing MAW loop (Issue → ARCHI plan → human approval → ENGIN 
 
 ---
 
+## SARCHI Pre-Push Execution Checklist
+
+> Derived from session 2026-06-26 self-review. These are personal enforcement gates for recurring failure modes — not covered by AGENTS.md rules at the time they were violated.
+
+Before pushing any branch (including rebased branches):
+
+### 1. Scope guard anchor check (W1)
+
+For every new `test_no_unrelated_modifications` guard SARCHI writes, verify the skip anchor contains **only PR-unique files**, not shared scope-guard test files:
+
+```bash
+# Anchor should be 2-4 of the PR's core deliverable files
+# NOT: tests/test_banner_extension.py (shared across every branch)
+# YES: scripts/respawn-agent.sh, tests/test_p3_env_hardening.py (P3-unique)
+```
+
+Ask: "If another branch also patches the 18 scope guard test files, would this anchor falsely trigger?" If yes — wrong anchor.
+
+### 2. INDEX regen same-commit check (W4)
+
+Rule already in `memory-architecture.md` and enforced by `test_index_is_fresh` — but SARCHI violated it by adding trailing `[NO-BUMP] regen INDEX` commits that compounded rebase conflicts.
+
+```bash
+# Correct: regen INDEX in the SAME commit as the content change
+git add memory.md memory/INDEX.md && git commit -m "feat: ... (includes INDEX regen)"
+# Wrong: separate trailing commit that conflicts on every rebase
+```
+
+### 3. Hotfix systemic check (W6)
+
+Before merging a hotfix, ask: "Does this same flaw exist in other locations?"
+
+- Run `grep -rn '<pattern-fixed>'` across all similar files before committing
+- If the flaw is structural (affects a class of files, not one file), open a GitHub issue for the systemic sweep before marking the PR done
+- Per AGENTS.md "Review notes become issues": the systemic finding goes into a named issue, not silently left
+
+### 4. Rebase hygiene (W2 — from AGENTS.md rule added 2026-06-26)
+
+```bash
+git rebase --abort 2>/dev/null || true
+git rebase origin/main
+```
+
+Always abort before start.
+
+### 5. Merge gate — API check before `gh pr merge` (W3 — from AGENTS.md rule added 2026-06-26)
+
+```bash
+gh api repos/bstBizEra/bst-sa/pulls/<N> --jq .mergeable_state
+# Must be "clean" before proceeding
+```
+
+---
+
 ## Provenance
 
 **Source:** Operator directive 2026-06-25. Operator rationale: promote Claude Code from coach/Motor role to Senior System Architecture authority for bstSA; SARCHI owns architectural governance above the 3-agent MAW team.  
