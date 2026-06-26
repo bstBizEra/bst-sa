@@ -1612,37 +1612,38 @@ metadata:
 
 **Record type collision — bstAH `Record` type:** the domain `Record` interface (vault record) shadows TypeScript's `Record<K,V>` generic throughout `types/index.ts` and `lib/mock-data.ts`. Use `{ [key: string]: unknown }` index signatures everywhere in that module instead of `Record<string, unknown>`. Project-level permanent constraint.
 
-## rrr — INDEX staleness root cause + P2 templates + P3/P4 plans (2026-06-26)
----
-name: rrr-index-staleness-p2p3p4-plans
-description: "Root cause: direct push to main added rrr entry to memory.md without INDEX regen → all PR merge-commit CI failed test_index_is_fresh. Fix: rebase all PRs onto main then regen INDEX. P2 mission templates built (PR #340). P3/P4 ARCHI plans posted on issues #336/#337."
-metadata:
-  node_type: memory
-  type: decision
-  title: "INDEX staleness bug + P2/P3/P4 MAW OS advancement"
-  author_login: bstBizEra
-  role: sarchi
-  created_at: "2026-06-26"
-  version: "0.36.1"
-  source_refs:
-    - "#339"
-    - "#340"
-    - "#336"
-    - "#337"
-  supersedes: null
-  superseded_by: null
-  confidence: high
-  tags: [maw-os, ci, index-staleness, p2-mission-templates, p3-env-hardening, p4-status-board]
 ---
 
-> Root cause and fix for the INDEX staleness CI failure; P2/P3/P4 MAW OS delivery. 2026-06-26.
+## rrr — SARCHI Track B DEC-STAGE-002 + HTTP Face 2026-06-25
 
-**INDEX staleness root cause:** Commit `24d4eea` on `main` appended `rrr-sarchi-bstah-mvp1` to `memory.md` but did NOT regenerate `memory/INDEX.md`. Because CI runs on the MERGE COMMIT (PR branch + main), any branch whose committed `memory/INDEX.md` didn't include the new row would fail `test_index_is_fresh`. Branches created AFTER `24d4eea` (e.g., PR #329 `knowledge/sarchi-fail-to-skill`) auto-passed because they regenerated INDEX when they were created. Branches created BEFORE (PRs #314, #321, #323, #324, #325) all failed. **Fix:** rebase each branch onto current `main`, run `uv run python scripts/gen-memory-index.py`, commit `memory/INDEX.md` + `uv.lock`, force-push with `--force-with-lease`. The `test_no_unrelated_modifications` scope guard used the CI merge-commit check — branches only need the row in their committed INDEX, not a matching `memory.md` section.
+**Session:** SARCHI autonomous execution after "make team proud / do what you have to do."
 
-**Prevention pattern:** Before pushing any `[NO-BUMP]` commit to main that modifies `memory.md`, always run `uv run python scripts/gen-memory-index.py` and include `memory/INDEX.md` in the same commit.
+**bstAH Stage 2 closed (governance):** DEC-STAGE-002 (PR #89) — recorded product scope as "one core, three thin faces (MCP / HTTP / Dashboard)." ADR-0005 thin-face constraint promoted from architecture → governance. HTTP Face (issue #90) declared Stage 4 dependency gate — all screen enhancements (#85, #86) block on it.
 
-**P2 Mission Templates (PR #340):** `knowledge/missions/templates/` — schema YAML + 3 role templates (archi-plan.md, engin-build.md, rev-review.md) + `tests/test_maw_mission_schema.py` (16 tests). rev-review.md `out_of_scope` explicitly encodes the tmux/pane inspection denial (P1 REV curiosity-drift lesson). 18 scope guard expected sets patched.
+**ARCHI plan shipped for HTTP Face (#90):** `services/api/app/` with `deps.py` import layer (MCP registry core functions only — never import from `server.py`), one router per domain (zero logic per router), `lib/api.ts` swap pattern documented (URL prefix change only — no shape change per ADR-0005).
 
-**P3 ARCHI Plan (issue #336):** respawn-agent.sh wrapper (canonical uv PATH source) + symlink one-time setup + probe-token.sh (token health check at pane startup) + fail-closed mid-session signal (post GH comment, then stop). SARCHI-approved; ENGIN to execute when panes respawn.
+**Issue #207 (Lifecycle-Aware Memory) called HOLD:** trigger-gated on bstAH Track B surfacing a concrete failure (multi-hop lookup fails, INDEX > 3s at scale, or contradictory agent writes). No timer, no roadmap date. ARCHI 2026-06-14 decision endorsed.
 
-**P4 ARCHI Plan (issue #337):** `bst-coffee status` CLI subcommand — reads `gh issue list` (missions) + `gh pr list` (PR gate) + `memory/INDEX.md` row count (knowledge health). ~120 lines + 50-line test, no new deps. SARCHI-approved; ENGIN to execute after P2 merges.
+**REV verdicts posted:** bstAH PRs #87, #88, #89 all SARCHI Approved. Operator merge queue: bstSA #327 → #323/#324/#325 → rebase #314/#321 → bstAH #84 → #87 → #88 → #89 → ENGIN executes #90.
+
+**Rebase instructions posted on PRs #314 and #321:** exact commands ready; will pass CI after #327 merges into main.
+
+**SARCHI decision protocol — 1-minute rule:** operator directive 2026-06-25. SARCHI must surface and commit to a decision within 1 minute of receiving a task. No extended deliberation loops. Act, then correct if wrong.
+
+**Pre-PR checklist addition:** run `git ls-remote origin <branch>` before `gh pr create` — confirms GitHub has the branch (prevents "No commits between main and branch" error).
+
+---
+
+## rrr — SARCHI Track B continuation: SK-001 + HTTP Face verified 2026-06-25/26
+
+**Session:** Continuation after context compaction. Operator: "Continue."
+
+**DEC-STAGE-007 through DEC-STAGE-014 already on main:** SARCHI issued ARCHI mission (issue #330) to draft DEC-STAGE-007 (Architecture Baseline). Discovered via `git ls-files docs/governance/decisions/` that bstSA already has ALL records DEC-STAGE-001 through DEC-STAGE-014 committed (PR #289 onwards). Issue #330 closed immediately. **Lesson:** always check `git ls-files` on main before opening governance authoring missions — the chain may be further ahead than open PRs suggest.
+
+**SK-001 v1.1 — third scope guard file found:** `tests/test_banner_extension.py` had the same 2-point diff bug (`origin/main HEAD` instead of `origin/main...HEAD`). All three files now fixed (PR #327). SK-001 updated with this finding. **Pattern rule:** when fixing a scope guard bug, grep ALL test files for the same pattern before closing the fix PR.
+
+**Scope guard expected-set maintenance pattern:** PR #329 (SK-001+SK-002 playbooks) failed CI because 18 of 20 scope guard tests fired on the new `knowledge/playbooks/*.md` files (not in any expected set). Root cause: every PR that ADDS new files must add those paths to all scope guard expected sets. Fix: patched 18 test files in one commit. Two tests (`test_l0_m6_adversarial.py`, `test_watcher_md.py`) have micro expected sets (own file only) — they skip automatically and need no update.
+
+**bstAH HTTP Face live (PR #91 SARCHI approved):** `services/api/app/` FastAPI server verified on Windows via `python run_api.py --port 8000`. All 10 GET endpoints 200 with real filesystem data. Dashboard connected via `.env.local NEXT_PUBLIC_API_URL=http://localhost:8000`. Operator confirmed: "It's working now." ADR-0005 thin-face guarantee: unset `NEXT_PUBLIC_API_URL` → mocks (Vitest passes); set → HTTP calls. Mock shapes mirror MCP tool shapes 1:1.
+
+**ENGIN standby issue #331 updated:** rebase sequence for PRs #314/#321/#328/#329 confirmed (exact `git rebase` commands on issue). ENGIN should execute after operator merges #327.
