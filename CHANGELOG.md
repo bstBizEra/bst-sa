@@ -3,6 +3,19 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.39.0] — 2026-06-27
+
+### Added
+
+- **ADR-0006: GatedDispatcher + per-pane PaneGate wiring in drive_many** ([#ADR-0006]).
+  `GatedDispatcher` wraps an inner `Dispatcher` with a `pane_gates: dict[int, PaneGate]`
+  mapping; each `dispatch()` call acquires the per-pane gate before delegating, so
+  concurrent `drive()` threads targeting the same tmux pane are serialized and never
+  interleave `send-keys` sequences. `drive_many` now pre-allocates
+  `{1: PaneGate(), 2: PaneGate(), 3: PaneGate()}` and wraps the caller-supplied
+  dispatcher in a `GatedDispatcher` before fanning out to workers. Added `'error'` to
+  `DriveResult.halt` vocabulary (set by `drive_many` when a worker raises).
+
 ## [0.38.1] — 2026-06-27
 
 ### Fixed

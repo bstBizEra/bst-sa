@@ -43,6 +43,24 @@ class PaneGate:
         self.release()
 
 
+class GatedDispatcher:
+    """Wraps an inner :class:`Dispatcher`; acquires the per-pane :class:`PaneGate`.
+
+    Callers pass a ``pane_gates`` dict pre-allocated for panes 1–3.  Before each
+    :meth:`dispatch` call the gate for that pane is acquired (blocking any other
+    thread that holds it), so concurrent ``drive()`` threads never send interleaved
+    ``tmux send-keys`` sequences to the same pane.
+    """
+
+    def __init__(self, inner: Dispatcher, pane_gates: dict[int, PaneGate]) -> None:
+        self._inner = inner
+        self._gates = pane_gates
+
+    def dispatch(self, pane: int, text: str, *, issue: int) -> None:
+        with self._gates[pane]:
+            self._inner.dispatch(pane, text, issue=issue)
+
+
 def drive_many(
     issues: Sequence[int],
     *,
@@ -54,15 +72,17 @@ def drive_many(
     """Fan out drive() across multiple issues with a ThreadPoolExecutor.
 
     Spawns at most ``min(len(issues), 3)`` worker threads, one per issue.
-    A failing drive() (any exception) is caught and returns
+    Each thread gets a :class:`GatedDispatcher` backed by pre-allocated
+    per-pane :class:`PaneGate` objects so dispatches to the same pane are
+    serialized. A failing ``drive()`` (any exception) is caught and returns
     ``DriveResult(actions=[], halt='error', pr=None)`` — one failure never
-    aborts sibling issues. Results are returned in the same order as the
-    input ``issues`` sequence. PaneGate serialization belongs in the
-    Dispatcher layer; drive_many itself is lock-free.
+    aborts sibling issues. Results are in the same order as the input sequence.
     """
     if not issues:
         return []
 
+    pane_gates: dict[int, PaneGate] = {1: PaneGate(), 2: PaneGate(), 3: PaneGate()}
+    gated = GatedDispatcher(dispatcher, pane_gates)
     max_workers = min(len(issues), 3)
 
     def _run_one(issue: int) -> DriveResult:
@@ -70,7 +90,7 @@ def drive_many(
             return drive(
                 issue,
                 reader=reader,
-                dispatcher=dispatcher,
+                dispatcher=gated,
                 max_iterations=max_iterations,
                 dry_run=dry_run,
             )

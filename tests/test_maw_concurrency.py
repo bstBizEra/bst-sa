@@ -165,6 +165,100 @@ def test_drive_many_empty_issues() -> None:
     mock_drive.assert_not_called()
 
 
+def test_drive_many_returns_results_in_issue_order() -> None:
+    """drive_many results are in input order; GatedDispatcher is passed to drive()."""
+    from bst_coffee.maw.concurrency import GatedDispatcher
+
+    def fake_drive(issue, *, reader, dispatcher, max_iterations, dry_run):
+        assert isinstance(dispatcher, GatedDispatcher), (
+            f"expected GatedDispatcher, got {type(dispatcher)}"
+        )
+        return DriveResult(actions=[], halt=f"done-{issue}", pr=None)
+
+    with patch("bst_coffee.maw.concurrency.drive", side_effect=fake_drive):
+        results = drive_many(
+            [3, 1, 2],
+            reader=object(),
+            dispatcher=object(),
+            max_iterations=5,
+        )
+
+    assert [r.halt for r in results] == ["done-3", "done-1", "done-2"]
+
+
+def test_drive_many_isolates_per_issue_failure() -> None:
+    """A drive() exception yields halt='error'; sibling issues still complete."""
+
+    def fake_drive(issue, *, reader, dispatcher, max_iterations, dry_run):
+        if issue == 42:
+            raise ValueError("injected")
+        return DriveResult(actions=[], halt="done", pr=None)
+
+    with patch("bst_coffee.maw.concurrency.drive", side_effect=fake_drive):
+        results = drive_many(
+            [10, 42],
+            reader=object(),
+            dispatcher=object(),
+            max_iterations=5,
+        )
+
+    assert results[0].halt == "done"
+    assert results[1].halt == "error"
+    assert results[1].pr is None
+
+
+def test_drive_many_propagates_dry_run() -> None:
+    """dry_run=False is forwarded verbatim to every drive() call."""
+    captured: list[bool] = []
+
+    def fake_drive(issue, *, reader, dispatcher, max_iterations, dry_run):
+        captured.append(dry_run)
+        return DriveResult(actions=[], halt="done", pr=None)
+
+    with patch("bst_coffee.maw.concurrency.drive", side_effect=fake_drive):
+        drive_many(
+            [5],
+            reader=object(),
+            dispatcher=object(),
+            max_iterations=3,
+            dry_run=False,
+        )
+
+    assert captured == [False]
+
+
+def test_gated_dispatcher_acquires_per_pane_gate() -> None:
+    """GatedDispatcher acquires the per-pane gate before delegating to inner."""
+    from bst_coffee.maw.concurrency import GatedDispatcher, PaneGate
+
+    log: list[str] = []
+
+    class _TrackingGate(PaneGate):
+        def __init__(self, name: str) -> None:
+            super().__init__()
+            self._name = name
+
+        def acquire(self) -> None:
+            log.append(f"acquire:{self._name}")
+            super().acquire()
+
+        def release(self) -> None:
+            super().release()
+            log.append(f"release:{self._name}")
+
+    class _RecordingInner:
+        def dispatch(self, pane: int, text: str, *, issue: int) -> None:
+            log.append(f"dispatch:{pane}")
+
+    gates = {1: _TrackingGate("p1"), 2: _TrackingGate("p2"), 3: _TrackingGate("p3")}
+    gd = GatedDispatcher(_RecordingInner(), gates)
+    gd.dispatch(2, "mission-body", issue=99)
+
+    assert log == ["acquire:p2", "dispatch:2", "release:p2"], (
+        f"unexpected gate/dispatch sequence: {log}"
+    )
+
+
 def test_no_unrelated_modifications() -> None:
     """Branch diff vs origin/main only touches the drive_many implementation surface."""
     result = subprocess.run(
@@ -185,6 +279,8 @@ def test_no_unrelated_modifications() -> None:
         "pyproject.toml",
         "tests/test_contributors.py",
         "memory/INDEX.md",
+        # feat(maw): ADR-0006 GatedDispatcher wired into drive_many (v0.39.0).
+        "src/bst_coffee/maw/orchestrator.py",
     }
     anchor = frozenset({"src/bst_coffee/maw/concurrency.py"})
     if not files & anchor:

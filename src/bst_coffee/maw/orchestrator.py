@@ -170,9 +170,10 @@ class DriveResult(NamedTuple):
     ``halt`` is the reason the loop stopped: ``await_approval`` / ``await_merge`` /
     ``done`` (the normal terminals), ``network`` (a gh fetch failed after retries —
     safe to re-run), ``stalled`` (no state advance / CI stuck — surfaces the
-    operator-push case), ``halted`` (the kill-switch), or ``exhausted``
-    (``max_iterations`` reached without a terminal). ``pr`` is the linked PR number
-    at halt, if any (for the ``await_merge`` line).
+    operator-push case), ``halted`` (the kill-switch), ``exhausted``
+    (``max_iterations`` reached without a terminal), or ``error`` (``drive()``
+    raised an unhandled exception — set by :func:`~concurrency.drive_many`).
+    ``pr`` is the linked PR number at halt, if any (for the ``await_merge`` line).
     """
 
     actions: list[Action]
