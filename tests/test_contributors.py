@@ -232,6 +232,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_p3_env_hardening.py",
         # chore(test): #352 systemic scope-guard anchor fix — PR-unique anchors in all 18 guards.
         "tests/test_scope_guard_anchors.py",
+        # docs(maw): #349 W5 loop breadcrumb protocol — session checkpoints + stall-detection.
+        "knowledge/playbooks/autonomous-loop-breadcrumb.md",
     }
     anchor = frozenset({"CONTRIBUTORS.md"})
     if not files & anchor:
