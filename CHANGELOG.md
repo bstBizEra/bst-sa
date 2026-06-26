@@ -3,6 +3,28 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.37.0] — 2026-06-26
+
+### Added
+
+- **P5 dispatch signing — HMAC-SHA256 sign/verify stubs** ([#346]).
+  Introduces `src/bst_coffee/maw/signing.py`: a pure, stdlib-only HMAC-SHA256
+  signing complement to the existing Ed25519 operator-key signing in
+  `mission.py`. Two functions: `sign_dispatch(env, secret) → str` (returns
+  hex HMAC of canonical envelope bytes) and `verify_dispatch(env, secret) →
+  MissionVerdict` (fail-closed constant-time verify). Suitable for CI/bootstrap
+  contexts where Ed25519 key provisioning is impractical (see ADR-0004).
+  - `docs/adr/0004-mission-dispatch-signing.md` — ADR documenting the decision
+    (options considered, rationale, consequences). Ed25519 remains the operator
+    dispatch standard; HMAC-SHA256 is the lightweight complement.
+  - `src/bst_coffee/maw/__init__.py` — exports `sign_dispatch` /
+    `verify_dispatch` on the `bst_coffee.maw` public surface.
+  - `tests/test_maw_signing.py` — 3 tests: roundtrip, wrong-secret rejection,
+    tampered-payload rejection.
+  - Zero new runtime dependencies (stdlib `hmac` + `hashlib` only).
+
+[#346]: https://github.com/BizEraERP/bst-sa/issues/346
+
 ## [0.36.1] — 2026-06-24
 
 ### Changed

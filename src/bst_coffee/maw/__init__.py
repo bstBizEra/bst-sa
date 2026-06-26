@@ -7,6 +7,9 @@ drives the supervised loop (reader / dispatcher / ``run_once`` / ``drive``).
 As of P-BRAIN v2 (#166) the dispatcher SIGNS each mission with the operator key
 and dispatches a verify-first body (``render_signed``); the agent verifies the
 operator signature before acting (verify-then-act).
+As of P5 (#346) a lightweight HMAC-SHA256 signing complement is available in
+:mod:`bst_coffee.maw.signing` (``sign_dispatch`` / ``verify_dispatch``) for
+contexts where Ed25519 key provisioning is impractical (ADR-0004).
 """
 
 from bst_coffee import __version__
@@ -36,6 +39,7 @@ from bst_coffee.maw.orchestrator import (
     run_once,
 )
 from bst_coffee.maw.status import IssueStatus, render_board, summarize
+from bst_coffee.maw.signing import sign_dispatch, verify_dispatch
 from bst_coffee.maw.templates import (
     ROLES,
     MissionSpec,
@@ -58,6 +62,8 @@ __all__ = [
     "canonical_bytes",
     "sign_mission",
     "verify_mission",
+    "sign_dispatch",
+    "verify_dispatch",
     "ROLES",
     "MissionSpec",
     "render",
