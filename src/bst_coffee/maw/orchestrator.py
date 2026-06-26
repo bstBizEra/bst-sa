@@ -34,6 +34,7 @@ Hard safety requirements
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import secrets
@@ -47,6 +48,7 @@ from typing import NamedTuple, Protocol
 from bst_coffee.maw.controller import Action, MawState, next_action
 from bst_coffee.maw.mailbox import Message, format_message, parse_inbox
 from bst_coffee.maw.mission import MissionEnvelope, sign_mission
+from bst_coffee.maw.signing import sign_dispatch
 from bst_coffee.maw.templates import render, render_signed, template_for
 
 # The only action kinds that may reach the Dispatcher — exactly the routing
@@ -809,6 +811,13 @@ class GitHubMailbox:
 _OPERATOR_KEY_ENV = "BST_OPERATOR_KEY_PATH"
 _DEFAULT_OPERATOR_KEY_PATH = "operator.key.pem"
 
+# P6 (#346): env var naming the HMAC-SHA256 secret file for the second signing layer.
+# Distinct from _OPERATOR_KEY_ENV (Ed25519 PEM path); the file contains raw secret
+# bytes (any length — HMAC-SHA256 accepts arbitrary key sizes).
+_HMAC_KEY_ENV = "BST_OPERATOR_KEY"
+
+_log = logging.getLogger(__name__)
+
 # The operator-side signer: builds a fully-signed envelope from an unsigned one.
 # Injectable into TmuxDispatcher (record-and-passthrough in tests); the default
 # touches the private key.
@@ -827,6 +836,26 @@ def _operator_key_signer(env_unsigned: MissionEnvelope) -> MissionEnvelope:
     key_path = os.environ.get(_OPERATOR_KEY_ENV, _DEFAULT_OPERATOR_KEY_PATH)
     privkey_pem = Path(key_path).read_bytes()
     return sign_mission(env_unsigned, privkey_pem)
+
+
+def _load_hmac_secret() -> bytes | None:
+    """Load the HMAC-SHA256 shared secret from the path named by ``BST_OPERATOR_KEY``.
+
+    Returns ``None`` with a WARNING when the env var is absent or the file is
+    unreadable — the caller dispatches without the ``X-BST-Sig`` header (graceful
+    degradation; dispatch is never blocked). Injectable in tests via
+    ``TmuxDispatcher(hmac_secret_loader=...)``.
+    """
+    path = os.environ.get(_HMAC_KEY_ENV)
+    if not path:
+        return None
+    try:
+        return Path(path).read_bytes()
+    except OSError as exc:
+        _log.warning(
+            "BST_OPERATOR_KEY unreadable (%s) — dispatching without X-BST-Sig", exc
+        )
+        return None
 
 
 class TmuxDispatcher:
@@ -849,6 +878,7 @@ class TmuxDispatcher:
         enter_gap: float = 0.0,
         clear_settle: float = 0.4,
         signer: Signer | None = None,
+        hmac_secret_loader: Callable[[], bytes | None] | None = None,
     ) -> None:
         self.window = window
         # Tiny inter-Enter pause (impure shell only) so Claude Code registers the
@@ -863,6 +893,11 @@ class TmuxDispatcher:
         # Operator-side signer (impure: touches the private key). Default reads
         # operator.key.pem; injectable for tests (record-and-passthrough).
         self.signer: Signer = signer if signer is not None else _operator_key_signer
+        # P6 (#346): HMAC-SHA256 secret loader — injectable for tests (no real
+        # key file needed). Default reads BST_OPERATOR_KEY path at dispatch time.
+        self._hmac_secret_loader: Callable[[], bytes | None] = (
+            hmac_secret_loader if hmac_secret_loader is not None else _load_hmac_secret
+        )
 
     def dispatch(self, pane: int, text: str, *, issue: int) -> None:
         """Sign ``text`` then autonomously dispatch it to ``{window}.{pane}``.
@@ -906,6 +941,16 @@ class TmuxDispatcher:
         )
         signed_text = render_signed(self.signer(unsigned))
 
+        # P6 (#346): prepend X-BST-Sig HMAC-SHA256 header (second signing layer).
+        # Covers canonical_bytes(unsigned) — same 5-field payload as Ed25519, sig
+        # excluded. Graceful degradation: absent/unreadable key → WARNING, no header.
+        secret = self._hmac_secret_loader()
+        if secret is None:
+            _log.warning("BST_OPERATOR_KEY not set — dispatching without X-BST-Sig")
+            body = signed_text
+        else:
+            body = f"X-BST-Sig: {sign_dispatch(unsigned, secret)}\n{signed_text}"
+
         target = f"{self.window}.{pane}"
         buffer_name = f"maw-{pane}"
 
@@ -940,7 +985,7 @@ class TmuxDispatcher:
         _tmux(
             lambda: subprocess.run(
                 ["tmux", "load-buffer", "-b", buffer_name, "-"],
-                input=signed_text,
+                input=body,
                 text=True,
                 check=True,
             )

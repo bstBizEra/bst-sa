@@ -246,6 +246,12 @@ def test_no_unrelated_modifications() -> None:
         "scripts/pre-push-gate.sh",
         "scripts/pre-push-gate.meta.yaml",
         "tests/test_pre_push_gate.py",
+        # feat(security): P6 dispatch-signing wiring — X-BST-Sig HMAC header (#346).
+        "src/bst_coffee/maw/orchestrator.py",
+        "tests/test_maw_orchestrator.py",
+        "docs/adr/0004-mission-dispatch-signing.md",
+        "CHANGELOG.md",
+        "pyproject.toml",
     }
     anchor = frozenset({"CONTRIBUTORS.md"})
     if not files & anchor:
