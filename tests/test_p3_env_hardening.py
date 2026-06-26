@@ -137,7 +137,16 @@ def test_no_unrelated_modifications() -> None:
         "memory/INDEX.md",
         "uv.lock",
     }
-    if not files & expected:
-        pytest.skip("not on the P3 env-hardening branch (expected files not in diff)")
+    # Anchor on P3-unique deliverables only — scope guard test files appear in every
+    # branch's diff (they whitelist each PR's surface), so they are not a reliable
+    # discriminator; using them as the skip anchor causes false-positive triggers on
+    # unrelated branches (SK-001, P2 templates, …).
+    p3_anchor = {
+        "scripts/respawn-agent.sh",
+        "scripts/probe-token.sh",
+        "tests/test_p3_env_hardening.py",
+    }
+    if not files & p3_anchor:
+        pytest.skip("not on the P3 env-hardening branch (P3 anchor files not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
