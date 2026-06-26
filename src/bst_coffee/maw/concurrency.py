@@ -1,15 +1,18 @@
-"""PaneGate serialization primitive and drive_many stub — P7/ADR-0005 skeleton.
+"""PaneGate serialization primitive and drive_many — P7/ADR-0006 implementation.
 
 PaneGate serializes concurrent dispatches to the tmux pane channel via a
-threading.Lock context manager. drive_many is a stub pending ADR-0005 sign-off.
+threading.Lock context manager. drive_many fans out drive() across multiple
+issues with a ThreadPoolExecutor (max 3 workers); one failure never aborts
+the others.
 """
 
 from __future__ import annotations
 
 import threading
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from bst_coffee.maw.orchestrator import Dispatcher, DriveResult, Reader
+from bst_coffee.maw.orchestrator import Dispatcher, DriveResult, Reader, drive
 
 
 class PaneGate:
@@ -48,8 +51,36 @@ def drive_many(
     max_iterations: int,
     dry_run: bool = True,
 ) -> list[DriveResult]:
-    """Fan out drive() across multiple issues concurrently — ADR-0005 skeleton.
+    """Fan out drive() across multiple issues with a ThreadPoolExecutor.
 
-    Implementation pending ADR-0005 approval and architecture sign-off.
+    Spawns at most ``min(len(issues), 3)`` worker threads, one per issue.
+    A failing drive() (any exception) is caught and returns
+    ``DriveResult(actions=[], halt='error', pr=None)`` — one failure never
+    aborts sibling issues. Results are returned in the same order as the
+    input ``issues`` sequence. PaneGate serialization belongs in the
+    Dispatcher layer; drive_many itself is lock-free.
     """
-    raise NotImplementedError("drive_many: pending ADR-0005 approval")
+    if not issues:
+        return []
+
+    max_workers = min(len(issues), 3)
+
+    def _run_one(issue: int) -> DriveResult:
+        try:
+            return drive(
+                issue,
+                reader=reader,
+                dispatcher=dispatcher,
+                max_iterations=max_iterations,
+                dry_run=dry_run,
+            )
+        except Exception:  # noqa: BLE001
+            return DriveResult(actions=[], halt="error", pr=None)
+
+    results: dict[int, DriveResult] = {}
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        future_to_issue = {pool.submit(_run_one, issue): issue for issue in issues}
+        for future in as_completed(future_to_issue):
+            results[future_to_issue[future]] = future.result()
+
+    return [results[issue] for issue in issues]
