@@ -421,6 +421,12 @@ def test_no_unrelated_modifications() -> None:
         "AGENTS.md",
         "memory.md",
         "knowledge/playbooks/fenced-pane-operations.md",
+        # feat(ops): #341 P3 env hardening — respawn-agent.sh + probe-token.sh.
+        "scripts/respawn-agent.sh",
+        "scripts/probe-token.sh",
+        "scripts/respawn-agent.meta.yaml",
+        "scripts/probe-token.meta.yaml",
+        "tests/test_p3_env_hardening.py",
         # #192 Part 4 — worktree-freshness drive-precondition playbook.
         "knowledge/playbooks/worktree-freshness.md",
         # feat/bcel-rate-127: live BCEL rate fetcher

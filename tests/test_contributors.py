@@ -214,6 +214,13 @@ def test_no_unrelated_modifications() -> None:
         # feat(adr-0003): #309 impl — ico_pricing comment + cli help + cost-model channel table.
         "src/bst_coffee/ico_pricing.py",
         "docs/research/coffee-export-cost-model.md",
+        # feat(ops): #341 P3 env hardening — respawn-agent.sh + probe-token.sh.
+        "scripts/respawn-agent.sh",
+        "scripts/probe-token.sh",
+        "scripts/respawn-agent.meta.yaml",
+        "scripts/probe-token.meta.yaml",
+        "knowledge/playbooks/fenced-pane-operations.md",
+        "tests/test_p3_env_hardening.py",
     }
     if not files & expected:
         pytest.skip("not on the CONTRIBUTORS.md PR branch (expected files not in diff)")

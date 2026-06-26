@@ -275,6 +275,12 @@ def test_no_unrelated_modifications() -> None:
         "CHANGELOG.md",
         "knowledge/playbooks/mission-authoring.md",
         "knowledge/playbooks/fenced-pane-operations.md",
+        # feat(ops): #341 P3 env hardening — respawn-agent.sh + probe-token.sh.
+        "scripts/respawn-agent.sh",
+        "scripts/probe-token.sh",
+        "scripts/respawn-agent.meta.yaml",
+        "scripts/probe-token.meta.yaml",
+        "tests/test_p3_env_hardening.py",
         # #192 Part 4 — worktree-freshness drive-precondition playbook.
         "knowledge/playbooks/worktree-freshness.md",
         # feat/csv-writer-99: write_price_rows + cumulative guard update

@@ -702,6 +702,12 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-token-cron.sh",
         "tests/test_gh_shim.py",
         "knowledge/playbooks/fenced-pane-operations.md",
+        # feat(ops): #341 P3 env hardening — respawn-agent.sh + probe-token.sh.
+        "scripts/respawn-agent.sh",
+        "scripts/probe-token.sh",
+        "scripts/respawn-agent.meta.yaml",
+        "scripts/probe-token.meta.yaml",
+        "tests/test_p3_env_hardening.py",
         # #192 — close-the-loop batch: dispatcher hardening lives in orchestrator.py,
         # plus the worktree-freshness drive-precondition playbook (Part 4).
         "src/bst_coffee/maw/orchestrator.py",

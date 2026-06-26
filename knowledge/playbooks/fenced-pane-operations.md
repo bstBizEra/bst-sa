@@ -5,6 +5,16 @@
 
 ## The launch line (per pane N=1..3)
 
+> **P3 shortcut (2026-06-26):** Use `scripts/respawn-agent.sh` for a PATH-correct
+> `claude --continue` from the coach pane. It sets `venv_hub` PATH and execs claude.
+>
+> ```bash
+> bash /opt/bst-sa/scripts/respawn-agent.sh
+> ```
+>
+> For a full fenced respawn (sudo into bst-agent with token + L0 enforcement), use the
+> line below.
+
 ```bash
 TOK=$(bash /opt/bst-sa/keys/agent-token.sh)   # run as vily — key material is vily-600
 tmux respawn-pane -k -t ai-bst-sa:0.N \

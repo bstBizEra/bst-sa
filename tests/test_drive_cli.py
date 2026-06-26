@@ -423,6 +423,13 @@ def test_no_unrelated_modifications() -> None:
         "src/bst_coffee/memory/cli.py",
         "tests/test_memory_search.py",
         "knowledge/playbooks/memory-architecture.md",
+        # feat(ops): #341 P3 env hardening — respawn-agent.sh + probe-token.sh.
+        "scripts/respawn-agent.sh",
+        "scripts/probe-token.sh",
+        "scripts/respawn-agent.meta.yaml",
+        "scripts/probe-token.meta.yaml",
+        "knowledge/playbooks/fenced-pane-operations.md",
+        "tests/test_p3_env_hardening.py",
     }
     if not files & expected:
         pytest.skip("not on the os2-drive-hardening PR branch (expected files absent)")
