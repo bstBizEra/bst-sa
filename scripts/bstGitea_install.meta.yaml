@@ -1,0 +1,14 @@
+name: bstGitea_install.ps1
+description: One-shot installer for bstGitea localhost setup on Windows/Laragon
+author: engin
+created_at: 2026-06-27T00:00:00Z
+used_count: 0
+one_time_fix: false
+utility_classification: deployment
+has_tests: false
+security_reviewed: false
+approved_by: []
+notes: |
+  Password read from GITEA_ADMIN_PASS env var — never hardcoded.
+  Downloads Gitea binary from dl.gitea.com. Generates SECRET_KEY at install time.
+  Must be re-run after clearing gitea.exe to upgrade Gitea version.

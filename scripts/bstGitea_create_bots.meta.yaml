@@ -1,0 +1,16 @@
+name: bstGitea_create_bots.ps1
+description: >
+  PowerShell provisioning script for bstGitea bot accounts. Uses the Gitea REST
+  API to create 4 MAW OS bot accounts (bst-sa-agent/archi/engin/rev), the bst-sa
+  organisation, Owners-team membership, and scoped PATs per bot. Passwords are
+  generated via Membership::GeneratePassword; PATs are printed once for operator
+  storage. Admin password read from GITEA_ADMIN_PASS env var only.
+author: engin
+created_at: "2026-06-27T03:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: deployment
+has_tests: false
+security_reviewed: false
+approved_by: []
