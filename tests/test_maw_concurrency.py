@@ -131,13 +131,25 @@ def test_drive_many_dry_run_propagation() -> None:
 
 
 def test_drive_many_order_preserved() -> None:
-    """Results are in the same order as input issues regardless of completion order."""
-    # Issue 1 is slow, 3 and 2 are fast — results must still be [3, 1, 2].
-    delays = {3: 0.0, 1: 0.06, 2: 0.0}
-    _real_sleep = time.sleep
+    """Results are in input order even when issue-1 finishes last (event-coordinated).
+
+    issue-1 is structurally blocked until issues 3 and 2 have both returned,
+    proving that drive_many preserves input order regardless of completion order
+    without relying on time.sleep.
+    """
+    release_1 = threading.Event()
+    n_fast_done = 0
+    _lock = threading.Lock()
 
     def fake_drive(issue, *, reader, dispatcher, max_iterations, dry_run):
-        _real_sleep(delays[issue])
+        nonlocal n_fast_done
+        if issue == 1:
+            release_1.wait(timeout=2.0)
+        else:
+            with _lock:
+                n_fast_done += 1
+                if n_fast_done >= 2:  # both issues 3 and 2 done
+                    release_1.set()
         return DriveResult(actions=[], halt=f"done-{issue}", pr=None)
 
     with patch("bst_coffee.maw.concurrency.drive", side_effect=fake_drive):
@@ -178,16 +190,11 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
-        # feat(maw): P7 drive_many — ThreadPoolExecutor impl (ADR-0006 prereq).
-        "src/bst_coffee/maw/concurrency.py",
+        # test(maw): #368 replace time-based ordering proof with event coordination.
         "tests/test_maw_concurrency.py",
-        "CHANGELOG.md",
-        "pyproject.toml",
-        "tests/test_contributors.py",
-        "memory/INDEX.md",
     }
-    anchor = frozenset({"src/bst_coffee/maw/concurrency.py"})
+    anchor = frozenset({"tests/test_maw_concurrency.py"})
     if not files & anchor:
-        pytest.skip("not on the drive-many-impl branch (anchor files not in diff)")
+        pytest.skip("not on the fix-368-order-test branch (anchor files not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
