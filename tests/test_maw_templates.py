@@ -446,6 +446,65 @@ def test_render_signed_empty_sig_fails_verification(tmp_path, monkeypatch) -> No
     assert _run_recipe(mission_text, pub_path) == "ok False"
 
 
+# --- P7 (#378): render_signed hmac_hex parameter --------------------------------
+
+
+def test_render_signed_without_hmac_unchanged() -> None:
+    """render_signed(env) and render_signed(env, hmac_hex=None) are byte-identical.
+
+    Confirms backward-compat: callers that don't pass hmac_hex get P6 output.
+    """
+    env = MissionEnvelope(
+        issue=99,
+        agent=1,
+        steps="UNCHANGED BODY",
+        ts="2026-06-27T00:00:00+00:00",
+        nonce="deadbeef",
+        sig="e" * 88,
+    )
+    out_default = render_signed(env)
+    out_explicit_none = render_signed(env, hmac_hex=None)
+    assert out_default == out_explicit_none
+    assert not out_default.startswith("X-BST-Sig: ")
+    assert "Step 0b" not in out_default
+    assert "verify_dispatch" not in out_default
+    assert "Step 0" in out_default
+    assert "verify_mission" in out_default
+
+
+def test_render_signed_with_hmac_includes_header_and_step0b() -> None:
+    """render_signed(env, hmac_hex=...) prepends X-BST-Sig and appends Step 0b.
+
+    Asserts: correct first line, Step 0 precedes Step 0b, verify_dispatch named,
+    SIGNED_BEGIN/END present, no structural regression on Ed25519 Step 0.
+    """
+    fake_hmac = "a" * 64
+    env = MissionEnvelope(
+        issue=378,
+        agent=2,
+        steps="P7 PLAN BODY",
+        ts="2026-06-27T00:00:00+00:00",
+        nonce="cafecafe",
+        sig="f" * 88,
+    )
+    out = render_signed(env, hmac_hex=fake_hmac)
+    first_line = out.split("\n", 1)[0]
+    assert first_line == f"X-BST-Sig: {fake_hmac}"
+    assert "Step 0b" in out
+    assert "verify_dispatch" in out
+    assert "MISSION-REJECTED: HMAC mismatch" in out
+    # Ed25519 Step 0 still present and precedes Step 0b
+    assert "Step 0" in out
+    assert "verify_mission" in out
+    step0_pos = out.index("Step 0 —")
+    step0b_pos = out.index("Step 0b —")
+    assert step0_pos < step0b_pos, "Step 0 must appear before Step 0b"
+    # Signed body delimiters still correct
+    assert "----- BEGIN SIGNED MISSION -----" in out
+    assert "----- END SIGNED MISSION -----" in out
+    assert out.endswith("----- END SIGNED MISSION -----")
+
+
 def test_render_is_pure() -> None:
     """Static guard: templates.py imports no IO modules and makes no IO calls.
 

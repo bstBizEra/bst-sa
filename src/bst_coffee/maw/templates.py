@@ -223,8 +223,8 @@ _VERIFY_STEP: tuple[str, ...] = (
     "    - issue, ts, nonce, sig: read from the MAW-SIGNED header above.",
     "    - agent: your own seat number (the pane this mission was dispatched to).",
     "    - steps: the verbatim text between the BEGIN/END markers below (byte-for-byte).",
-    "  (a) Save the MAW-SIGNED block above (the header line through the END marker) VERBATIM to a",
-    "      file named `mission.txt` in your working directory.",
+    "  (a) Save the full dispatched body above (from the first line through the END marker) VERBATIM",
+    "      to a file named `mission.txt` in your working directory.",
     "  (b) Replace <YOUR-SEAT> with your seat number, then run this exact recipe (flush-left — the",
     "      heredoc body is Python and must NOT be re-indented):",
     "",
@@ -234,6 +234,59 @@ _VERIFY_STEP: tuple[str, ...] = (
     "",
     "  If it prints `ok False`: STOP — post `MISSION-REJECTED: bad signature` and do nothing else.",
     "  Proceed past Step 0 only when it prints `ok True`.",
+)
+
+# P7 (#378): HMAC-SHA256 verify recipe — symmetric counterpart to :data:`_VERIFY_RECIPE`.
+# Uses :func:`~bst_coffee.maw.signing.verify_dispatch` with the shared ``BST_OPERATOR_KEY``
+# secret. ``env.sig`` is set to the X-BST-Sig hex so ``verify_dispatch`` can compare it
+# against the freshly-computed HMAC. ``canonical_bytes`` excludes ``env.sig`` from the
+# signed payload, so the value placed there does not affect the digest computation.
+_HMAC_VERIFY_RECIPE: str = (
+    "import os, pathlib\n"
+    "from bst_coffee.maw import MissionEnvelope\n"
+    "from bst_coffee.maw.signing import verify_dispatch\n"
+    "\n"
+    'raw = pathlib.Path("mission.txt").read_text()  # full dispatched body saved verbatim\n'
+    "\n"
+    "lines = raw.splitlines()\n"
+    "if not lines or not lines[0].startswith('X-BST-Sig: '):\n"
+    "    raise SystemExit('mission.txt must start with the X-BST-Sig header line')\n"
+    "x_sig = lines[0][len('X-BST-Sig: '):]\n"
+    "\n"
+    "def header(name):\n"
+    "    for line in lines:\n"
+    '        if line.startswith(name + ": "):\n'
+    "            return line[len(name) + 2:]\n"
+    '    raise SystemExit("missing MAW-SIGNED header field: " + name)\n'
+    "\n"
+    f"steps = raw.split({SIGNED_BEGIN!r} + chr(10), 1)[1].rsplit(chr(10) + {SIGNED_END!r}, 1)[0]\n"
+    "envelope = MissionEnvelope(\n"
+    '    issue=int(header("issue")),\n'
+    "    agent=<YOUR-SEAT>,\n"
+    "    steps=steps,\n"
+    '    ts=header("ts"),\n'
+    '    nonce=header("nonce"),\n'
+    "    sig=x_sig,  # sig carries the X-BST-Sig HMAC hex for verify_dispatch\n"
+    ")\n"
+    'secret = os.environ["BST_OPERATOR_KEY"].encode()\n'
+    'print("ok", verify_dispatch(envelope, secret).ok)\n'
+)
+
+_HMAC_VERIFY_STEP: tuple[str, ...] = (
+    "Step 0b — VERIFY THE X-BST-Sig HMAC-SHA256 HEADER:",
+    "  The first line of this dispatch is an X-BST-Sig HMAC-SHA256 header (second signing",
+    "  layer, P7/ADR-0004). Verify it matches your BST_OPERATOR_KEY before proceeding.",
+    "  `mission.txt` from Step 0a already contains the full body — reuse it here.",
+    "    - x_sig: extracted from the X-BST-Sig first line of mission.txt.",
+    "    - secret: BST_OPERATOR_KEY env var (shared HMAC secret, ASCII-encoded).",
+    "  Run this recipe (same uv run prefix as Step 0):",
+    "",
+    "uv run --project /opt/bst-sa python - <<'PY'",
+    *_HMAC_VERIFY_RECIPE.splitlines(),
+    "PY",
+    "",
+    "  If it prints `ok False`: STOP — post `MISSION-REJECTED: HMAC mismatch` and do nothing else.",
+    "  Proceed past Step 0b only when it prints `ok True`.",
 )
 
 
@@ -254,22 +307,20 @@ def render(spec: MissionSpec, *, envelope: MissionEnvelope | None = None) -> str
     return _render_body(spec)
 
 
-def render_signed(envelope: MissionEnvelope) -> str:
+def render_signed(
+    envelope: MissionEnvelope, *, hmac_hex: str | None = None
+) -> str:
     """Wrap a signed envelope's verbatim ``steps`` beneath a verify-first Step 0.
 
-    The impure dispatcher mints ``ts``/``nonce``, signs the canonical body
-    (``envelope.steps``) with the operator key, then calls this PURE wrapper to
-    build the dispatched text. The body shown is ``envelope.steps`` *verbatim*
-    (delimited by :data:`SIGNED_BEGIN` / :data:`SIGNED_END`) — the bytes the
-    operator signed are exactly the bytes the agent reconstructs and acts on
-    (signed payload == acted-on payload; the Step-0 instruction sits outside the
-    signed bytes, so there is no circularity). The :data:`SIGNED_HEADER` block
-    carries ``issue``/``ts``/``nonce``/``sig``; ``agent`` is the seat's own pane,
-    so the agent can rebuild all five signed fields and re-run ``verify_mission``.
-    No key material is ever placed here — only the public-key *path* env var is
-    named in the Step-0 text.
+    When ``hmac_hex`` is provided (P7+), the X-BST-Sig header is prepended as
+    the very first line and Step 0b (HMAC verify) is appended after Step 0.
+    Callers that pass no ``hmac_hex`` get the identical P6 output — fully
+    backward-compatible. No key material is ever placed here.
     """
-    lines: list[str] = [
+    lines: list[str] = []
+    if hmac_hex is not None:
+        lines.append(f"X-BST-Sig: {hmac_hex}")
+    lines += [
         SIGNED_HEADER,
         f"issue: {envelope.issue}",
         f"ts: {envelope.ts}",
@@ -278,6 +329,9 @@ def render_signed(envelope: MissionEnvelope) -> str:
         "",
     ]
     lines.extend(_VERIFY_STEP)
+    if hmac_hex is not None:
+        lines.append("")
+        lines.extend(_HMAC_VERIFY_STEP)
     lines.append("")
     lines.append(SIGNED_BEGIN)
     lines.append(envelope.steps)
