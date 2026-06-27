@@ -12,7 +12,7 @@ on:
 jobs:
   test:
     name: pytest
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
   quality:
     # Static-analysis gate (#246): ruff lint + ruff format-check + mypy, parallel to pytest.
     name: lint + format + types
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
