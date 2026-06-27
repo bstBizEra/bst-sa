@@ -61,8 +61,8 @@ HTTP_ADDR        = 127.0.0.1
 HTTP_PORT        = 3030
 DOMAIN           = gitea.bst.local
 ROOT_URL         = http://gitea.bst.local/
-DISABLE_SSH      = false
-SSH_PORT         = 2222
+DISABLE_SSH      = true
+; SSH_PORT          = 2222  ; set DISABLE_SSH=false to enable after localhost baseline is stable
 
 [database]
 DB_TYPE  = sqlite3
@@ -213,7 +213,7 @@ Minimum scopes: `write:repository`, `write:issue`, `write:pull_request`, `read:u
 ```powershell
 # Option A — official Go binary (gitea.com/gitea/gitea-mcp/releases)
 # Option B — npm
-npm install -g @amonstack/gitea_mcp
+npm install -g @amonstack/gitea-mcp
 ```
 
 **Coverage gap (as of Jun 2026):** Neither server covers `push_files`, `create_pull_request`,

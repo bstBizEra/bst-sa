@@ -3,7 +3,7 @@
 **Target domain:** git.bizera.la  
 **Contact email:** devops@bizera.la  
 **Current state:** Gitea on localhost, SQLite backend  
-**Target state:** Gitea on cloud VPS, PostgreSQL 15 backend, TLS via Let’s Encrypt
+**Target state:** Gitea on cloud VPS, PostgreSQL 15 backend, TLS via Let's Encrypt
 
 ---
 
@@ -60,8 +60,8 @@ apt install -y git wget curl unzip nginx certbot python3-certbot-nginx postgresq
 # Gitea OS user
 adduser --system --shell /bin/bash --group --home /home/git git
 
-# Gitea binary (match localhost version)
-GITEA_VERSION="1.22.1"
+# Gitea binary — must match localhost version (verify with: .\gitea.exe --version)
+GITEA_VERSION="1.26.4"  # update if localhost binary version changes
 wget -O /usr/local/bin/gitea \
   "https://dl.gitea.com/gitea/${GITEA_VERSION}/gitea-${GITEA_VERSION}-linux-amd64"
 chmod +x /usr/local/bin/gitea
@@ -207,7 +207,7 @@ dig +short git.bizera.la A
 
 ---
 
-## 7. TLS — Let’s Encrypt
+## 7. TLS — Let's Encrypt
 
 ```bash
 certbot --nginx -d git.bizera.la \

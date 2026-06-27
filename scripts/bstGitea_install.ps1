@@ -25,7 +25,7 @@ $PORT         = 3030
 $DOMAIN       = 'gitea.bst.local'
 $ADMIN_USER   = 'bstGitea'
 $ADMIN_EMAIL  = 'devops@bizera.la'
-$FALLBACK_VER = '1.22.1'
+$FALLBACK_VER = '1.26.4'
 
 # ── Step 1: Guard on GITEA_ADMIN_PASS ────────────────────────────────────────
 if ([string]::IsNullOrEmpty($env:GITEA_ADMIN_PASS)) {
@@ -129,7 +129,7 @@ Write-Host @"
 server {
     listen      80;
     server_name $DOMAIN;
-    client_max_body_size 50m;
+    client_max_body_size 128m;
     location / {
         proxy_pass         http://127.0.0.1:$PORT;
         proxy_http_version 1.1;
@@ -137,9 +137,11 @@ server {
         proxy_set_header   X-Real-IP         `$remote_addr;
         proxy_set_header   X-Forwarded-For   `$proxy_add_x_forwarded_for;
         proxy_set_header   Upgrade           `$http_upgrade;
-        proxy_set_header   Connection        keep-alive;
+        proxy_set_header   Connection        `$connection_upgrade;
     }
 }
+# Also ensure nginx.conf http{} block has the upgrade map:
+# map `$http_upgrade `$connection_upgrade { default upgrade; '' close; }
 "@
 Write-Host '─' * 70
 

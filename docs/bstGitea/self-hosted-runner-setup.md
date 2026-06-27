@@ -283,7 +283,7 @@ Check `_diag/` for detailed runner logs:
 ```bash
 ls -lt ~/actions-runner/_diag/
 # Most recent Worker_*.log and Runner_*.log files
-tail -100 ~/actions-runner/_diag/Runner_$(ls ~/actions-runner/_diag/ | grep Runner | tail -1)
+ls ~/actions-runner/_diag/ | grep '^Runner_' | tail -1 | xargs -I{} tail -100 ~/actions-runner/_diag/{}
 ```
 
 ### 7.2 Job queued but not picked up
@@ -299,7 +299,7 @@ ps aux | grep Runner.Worker
 Options:
 - Wait for the current job to complete (most common fix)
 - Register a second runner instance (repeat §2 with `--name bst-dev-runner-2`)
-- Increase `--max-wait` or configure GitHub to allow concurrent jobs per runner
+- Configure a second runner or increase concurrent job slots in GitHub Settings
 
 **Token expired during registration:** Registration tokens expire after 1 hour.
 If `config.sh` was run more than 1 hour after step 2a, re-run step 2a for a
@@ -395,5 +395,5 @@ Rollback:
 Diagnose offline runner:
   sudo ./svc.sh status
   sudo journalctl -u actions.runner.bstBizEra-bst-sa.bst-dev-runner -n 50
-  tail -100 ~/actions-runner/_diag/Runner_*.log
+  ls ~/actions-runner/_diag/ | grep '^Runner_' | tail -1 | xargs -I{} tail -100 ~/actions-runner/_diag/{}
 ```
