@@ -9,7 +9,7 @@ self-documenting format spec for ADR-0002+; the index lives in README.md.
 
 # ADR-0007: Platform — Stay on GitHub vs Migrate to Self-hosted Gitea
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-06-27  
 **Deciders:** SARCHI  
 **Context trigger:** GitHub Actions billing blocked on bstBizEra org (CI cannot run)
