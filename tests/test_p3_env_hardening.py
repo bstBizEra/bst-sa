@@ -136,6 +136,17 @@ def test_no_unrelated_modifications() -> None:
         # Standard rebase files
         "memory/INDEX.md",
         "uv.lock",
+        # feat(bstgitea): #376 bstGitea localhost setup — docs + install scripts.
+        "docs/bstGitea/localhost-architecture.md",
+        "docs/bstGitea/cloud-migration-plan.md",
+        "docs/bstGitea/mcp-integration-spec.md",
+        "docs/bstGitea/self-hosted-runner-setup.md",
+        "scripts/bstGitea_install.ps1",
+        "scripts/bstGitea_install.meta.yaml",
+        "scripts/bstGitea_create_bots.ps1",
+        "scripts/bstGitea_create_bots.meta.yaml",
+        "scripts/bstGitea_install_mcp.sh",
+        "scripts/bstGitea_install_mcp.meta.yaml",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable

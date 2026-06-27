@@ -1742,6 +1742,17 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_contributors.py",
         "CHANGELOG.md",
         "pyproject.toml",
+        # feat(bstgitea): #376 bstGitea localhost setup — docs + install scripts.
+        "docs/bstGitea/localhost-architecture.md",
+        "docs/bstGitea/cloud-migration-plan.md",
+        "docs/bstGitea/mcp-integration-spec.md",
+        "docs/bstGitea/self-hosted-runner-setup.md",
+        "scripts/bstGitea_install.ps1",
+        "scripts/bstGitea_install.meta.yaml",
+        "scripts/bstGitea_create_bots.ps1",
+        "scripts/bstGitea_create_bots.meta.yaml",
+        "scripts/bstGitea_install_mcp.sh",
+        "scripts/bstGitea_install_mcp.meta.yaml",
     }
     anchor = frozenset({"src/bst_coffee/maw/orchestrator.py"})
     if not files & anchor:
