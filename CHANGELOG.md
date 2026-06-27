@@ -3,6 +3,15 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.38.2] — 2026-06-27
+
+### Changed
+
+- **chore(guards): add bstGitea file paths to scope guard expected sets** ([#377]).
+  Adds 10 `docs/bstGitea/` and `scripts/bstGitea_*` paths (post-#376 merge) to the
+  `expected` frozenset in all 22 non-micro scope guard tests. 220 insertions total
+  (22 files × 10 paths). Patch bump only — no source or behaviour change.
+
 ## [0.38.1] — 2026-06-27
 
 ### Fixed
