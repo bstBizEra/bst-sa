@@ -3,6 +3,17 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.39.0] — 2026-06-28
+
+### Changed
+
+- **P7 agent-side HMAC verify** (`#378`): `render_signed()` gains an optional
+  `hmac_hex` keyword parameter. When provided, the X-BST-Sig header is prepended
+  as the first line and a Step 0b HMAC-SHA256 verify instruction is appended after
+  the Ed25519 Step 0. Callers that omit `hmac_hex` get identical P6 output —
+  fully backward-compatible. `TmuxDispatcher.dispatch()` now calls
+  `render_signed(..., hmac_hex=hmac_hex)` instead of a separate prepend.
+
 ## [0.38.2] — 2026-06-27
 
 ### Changed

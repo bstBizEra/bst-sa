@@ -939,17 +939,15 @@ class TmuxDispatcher:
             nonce=self._mint_nonce(),
             sig="",
         )
-        signed_text = render_signed(self.signer(unsigned))
-
-        # P6 (#346): prepend X-BST-Sig HMAC-SHA256 header (second signing layer).
-        # Covers canonical_bytes(unsigned) — same 5-field payload as Ed25519, sig
-        # excluded. Graceful degradation: absent/unreadable key → WARNING, no header.
+        # P7 (#378): collapse HMAC prepend into render_signed — pure layer owns both.
+        # Graceful degradation: absent/unreadable key → WARNING, no X-BST-Sig header.
         secret = self._hmac_secret_loader()
         if secret is None:
             _log.warning("BST_OPERATOR_KEY not set — dispatching without X-BST-Sig")
-            body = signed_text
+            hmac_hex: str | None = None
         else:
-            body = f"X-BST-Sig: {sign_dispatch(unsigned, secret)}\n{signed_text}"
+            hmac_hex = sign_dispatch(unsigned, secret)
+        body = render_signed(self.signer(unsigned), hmac_hex=hmac_hex)
 
         target = f"{self.window}.{pane}"
         buffer_name = f"maw-{pane}"
