@@ -101,7 +101,7 @@ Actions-compatible runner) on the same host.
   additional volume.
 - Total infra cost: comparable to GitHub Team tier, but with operational
   overhead instead of managed service.
-- Hidden cost: migration engineering time (estimated 2–4 weeks, see below).
+- Hidden cost: migration engineering time (½ day repo + 2–3 days scripts + 1–3 weeks MCP PR-ops gap, see below).
 
 **CI/CD compatibility:** Gitea Actions uses the same YAML syntax as GitHub
 Actions, but the compatibility is not 100%:
@@ -110,26 +110,48 @@ Actions, but the compatibility is not 100%:
   in GITHUB_TOKEN scope, environment variables).
 - `gh` CLI does not work with Gitea's API (Gitea has its own `tea` CLI).
   Every `gh issue`, `gh pr`, `gh api` call in the codebase breaks.
-- The MCP GitHub tool (`mcp__github__*`) is GitHub-API-specific. No
-  equivalent Gitea MCP server exists; one would need to be written.
+- The MCP GitHub tool (`mcp__github__*`) is GitHub-API-specific. Official
+  Gitea MCP support exists via `gitea/gitea-mcp` (gitea.com/gitea/gitea-mcp);
+  a third-party server (`amonstack/gitea_mcp`, npm, Jun 2026) covers
+  issues/labels/milestones/comments. However, neither server covers the
+  operations SARCHI relies on: `push_files`, `create_pull_request`,
+  `merge_pull_request`, `create_branch`, `get_file_contents`. This PR-ops
+  gap is the real migration blocker — it would require extending
+  `gitea/gitea-mcp` or a custom bridge until upstream coverage improves.
 - The credential broker (`git-credential-broker`) is GitHub-auth-specific.
-  Rewriting it for Gitea's token format is non-trivial.
+  Gitea uses PAT-based API tokens — no hourly JWT rotation, no GitHub App
+  installation flow. Rewriting the broker for Gitea is simpler than GitHub
+  Apps auth.
 
 **Migration effort + risk:**
 
 | Task | Estimate | Risk |
 |------|----------|------|
-| Mirror all repos, branches, PRs, issues, labels | 1–2 days | Medium — open PR conversations are lost; gh pr migrate does not exist |
-| Rewrite credential broker for Gitea auth | 1–2 days | Medium |
-| Replace `gh` CLI calls (gh issue, gh pr, gh api) across all scripts | 3–5 days | High — many call sites; `tea` CLI has different flag conventions |
-| Replace MCP GitHub tool with a Gitea MCP server | 2–4 weeks | High — no existing server; SARCHI's issue/PR delegation workflow breaks entirely during this window |
+| Mirror all repos, branches, PRs, issues, labels | **~½ day** | Low — Gitea’s built-in migration wizard pulls from GitHub directly (issues, PRs, labels, milestones, wiki); threads preserved |
+| Rewrite credential broker for Gitea auth | 1–2 days | Low — Gitea PAT tokens are simpler than GitHub Apps (no hourly JWT rotation, no installation token flow) |
+| Replace `gh` CLI calls (gh issue, gh pr, gh api) across all scripts | 2–3 days | High — many call sites; `tea` CLI has different flag conventions and JSON output shapes |
+| Bridge MCP PR-ops gap (`push_files`, `create_pull_request`, `create_branch`, `get_file_contents`) | 1–3 weeks (**unknown**) | High — official `gitea/gitea-mcp` exists but lacks these ops; SARCHI’s file/PR workflow is blocked until bridged or patched upstream |
 | Update CI workflow YAML for Gitea Actions quirks | 2–3 days | Low–Medium |
 | Provision and harden the Gitea host (SSL, backups, monitoring) | 1–2 days | Medium — ops burden permanently added |
-| **Total** | **3–5 weeks** | **High** |
+| **Total** | **~½ day (repo) + 2–3 days (scripts) + 1–3 weeks (MCP blocker, unknown)** | **High — gated on MCP PR-ops gap** |
 
-Risk profile: the migration window is 3–5 weeks during which the core agent
-loop (SARCHI→ARCHI/ENGIN/REV via GitHub) is partially or fully broken.
-Feature work stops. Every task is a meta-task about the platform itself.
+Risk profile: the MCP PR-ops gap is the dominant unknown. The repo import
+(½ day) and script rewrites (2–3 days) are bounded; the MCP gap is not.
+Until `gitea/gitea-mcp` covers file and PR operations, SARCHI cannot
+delegate agent file pushes or PR creation — the core agent loop is broken.
+
+**Bot identity comparison:**
+
+| Aspect | GitHub (current) | Gitea |
+|--------|-----------------|-------|
+| Auth mechanism | GitHub Apps — JWT mint + hourly installation token rotation | PAT-based API tokens — no rotation, no app registration |
+| Token lifetime | 1 hour (installation token) | Configurable, no forced rotation |
+| Credential broker complexity | High — JWT signing, app ID, installation ID, token cache | Low — static PAT, simple `Authorization: token <PAT>` header |
+| Agent seat setup | Register app, grant installation per repo | Create PAT per agent user, store in env |
+
+Gitea’s PAT model is **simpler** than GitHub Apps for agent seats: no hourly
+rotation, no JWT minting, no installation ID lookup. The credential broker
+rewrite is bounded at 1–2 days rather than being a risk multiplier.
 
 **DNS/domain impact:** All remote URLs change from `github.com/bstBizEra/bst-sa`
 to `gitea.<domain>/...`. Every local clone, every script with a hardcoded
@@ -142,7 +164,7 @@ interface for all agent seats. Replacing it with `tea` (Gitea CLI) means:
 - Different flag conventions
 - Different JSON output shapes (all `gh ... --json` parsers break)
 - All AGENTS.md tooling references become stale
-- MCP tool integration fully broken until a new Gitea MCP server ships
+- MCP file/PR operations broken until the `gitea/gitea-mcp` PR-ops gap is bridged
 
 **Fallback options from Gitea:** Migrating back from Gitea to GitHub is
 harder than migrating to Gitea, because Gitea does not have a GitHub-export
@@ -189,20 +211,29 @@ rather than on-standby. Included in A's analysis.
 ### Why Option B is rejected
 
 The immediate trigger (billing block) is fixable in hours at the account
-level. Trading 3–5 weeks of migration risk and permanent operational overhead
-for a problem that resolves in one afternoon is disproportionate. The decisive
-factors:
+level. Trading an unknown MCP gap window (1–3 weeks) plus permanent
+operational overhead for a problem that resolves in one afternoon is
+disproportionate. The decisive factors:
 
-1. **MCP GitHub tool has no Gitea equivalent.** SARCHI's delegation workflow
-   depends on it. A gap of weeks with no issue/PR automation is unacceptable.
-2. **`gh` CLI replacement cost is high.** Every agent script uses `gh`; `tea`
-   is not a drop-in replacement.
+1. **MCP PR-ops gap blocks SARCHI’s core workflow.** Official (`gitea/gitea-mcp`)
+   and third-party (`amonstack/gitea_mcp`) Gitea MCP servers exist but neither
+   covers `push_files`, `create_pull_request`, `create_branch`, or
+   `get_file_contents`. The gap duration is unknown (1–3 week estimate). Until
+   it closes, SARCHI cannot delegate file pushes or PR creation — the agent
+   loop is broken for its most critical operations.
+2. **`gh` CLI replacement cost is real.** Every agent script uses `gh`; `tea`
+   is not a drop-in replacement (different flag conventions, different JSON
+   output shapes). 2–3 days of script rewrites plus ongoing drift.
 3. **The billing problem is not a GitHub-structural problem.** It is an account
    administration failure. Migrating platforms to avoid a payment update is
    over-engineered.
 4. **Gitea self-hosting adds permanent ops burden** (server maintenance, SSL
-   renewal, backup, upgrade path) that is not offset by cost savings at the
-   current team size.
+   renewal, backup, upgrade path) not offset by cost savings at the current
+   team size.
+
+Note: the repo migration itself (½ day via Gitea’s wizard) and the credential
+broker rewrite (1–2 days, PAT tokens are simpler than GitHub Apps) are no
+longer significant blockers. The MCP PR-ops gap is the sole decisive factor.
 
 ---
 
@@ -245,8 +276,7 @@ GitHub-hosted runners.
 
 ## Out of Scope (ADR-0007)
 
-- Gitea evaluation as a future platform (remains open; trigger: if GitHub
-  pricing increases >5× or GitHub-specific features become unavailable)
+- Gitea as a **standalone BST development platform** (bstGitea project — tracked separately; localhost-first then cloud, separate from bstAH)
 - Multi-repo mirroring strategy
 - GitHub → Gitea migration tooling
 - Per-issue rate-limit budgeting for self-hosted runner jobs
