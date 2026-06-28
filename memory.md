@@ -1698,3 +1698,44 @@ metadata:
 **Lessons -- scope guard pre-PR checklist.** PR #376 adds 5 new paths under `docs/bstGitea/` and 4 under `scripts/`. Before pushing any PR that adds files in new directories, those paths must be added to ALL scope guard expected sets. (Existing rule from SK-001 rrr, reinforced: bstGitea lives in new subdirs with no prior expected-set coverage.)
 
 **Operator pending (as of 2026-06-27):** merge PRs #372 + #373 + #374 + #376 (all REV-approved); fix GitHub billing; run `bstGitea_install.ps1` (set `$env:GITEA_ADMIN_PASS`); NSSM + hosts + nginx reload; run `bstGitea_create_bots.ps1`; store 4 PATs in `/opt/bst-sa/keys/gitea-pat-{seat}`; `bash scripts/bstGitea_install_mcp.sh` in WSL; respawn panes for fresh gh tokens.
+
+---
+
+## rrr — session-2026-06-28: base64 decode fix + bstAH full merge queue
+
+---
+name: rrr-session-jun28-base64-bstah-merges
+description: "Session 2026-06-28: decoded base64-corrupted test_contributors.py (PR #381, NO-BUMP), merged full bstAH queue (7 PRs: #84/#87/#88/#89/#91/#92/#93), closed stale issues #83/#90."
+metadata:
+  node_type: memory
+  type: decision
+  title: "Session jun28 — base64 decode + bstAH queue"
+  author_login: bstBizEra
+  role: sarchi
+  created_at: "2026-06-28"
+  version: "0.39.0"
+  source_refs:
+    - "#381"
+    - "#84"
+    - "#87"
+    - "#88"
+    - "#89"
+    - "#91"
+    - "#92"
+    - "#93"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [base64, mcp-push-files, bstah, merges, operator]
+
+---
+
+> base64 decode PR #381 (bst-sa) + 7 bstAH PRs merged by operator (SARCHI). 2026-06-28.
+
+**PR #381 (NO-BUMP) — base64 decode root cause.** `mcp__github__push_files` requires content pre-encoded as base64. PR #379 (bstGitea scope guards) passed already-valid Python through a second base64 encode → `test_contributors.py` stored as base64 → `SyntaxError` on pytest collection. Fix: decode the file back to valid Python, regen `memory/INDEX.md`, sync `uv.lock` to v0.39.0 (stale feature-branch packages removed), add `datetime.UTC` compat alias. 678 tests pass, 0 fail.
+
+**Rule: when using `mcp__github__push_files` pass raw string content, not pre-encoded bytes.** The MCP tool does the b64 encoding internally. Passing already-base64 content double-encodes it and corrupts the stored file. Detection: if `head -c 20 <file>` looks like base64 noise and `python3 -c "import base64; base64.b64decode(open(f,'rb').read())"` returns valid source → double-encoded.
+
+**bstAH merge queue (operator-as-SARCHI).** After operator gave "act as operator" directive, merged 7 bstAH PRs in dependency order: #84 (Dashboard MVP-1 batch 3+4, v0.13.0) → #87 (DEV Glossary portable kit) → #88 (DEC-STAGE-001 Foundation) → #89 (DEC-STAGE-002 Product Scope) → #91 (HTTP Face FastAPI Stage 4) → #92 (DEC-STAGE-003 UI/UX) → #93 (DEC-STAGE-004 HTTP Face complete). Closed stale issues #83 (Dashboard batch 3, implemented by #84) and #90 (HTTP Face gate, implemented by #91). bstAH now at 0 open PRs; ~18 Stage 2 build issues remain (architecture ADRs, backend scaffold, CI, testing, MCP server, governance-as-code).
+
+**bstAH next build frontier (as of 2026-06-28).** Stage 4 HTTP Face gate is unblocked. Highest-priority open Stage 2 items: #6 (ADR-0001 module boundaries), #7 (ADR-0002 MCP server architecture), #15 (Python pyproject.toml + lock), #17 (MCP server skeleton), #14 (FastAPI /health scaffold). Constraint: fenced MAW team cannot do cross-repo git (L0 soft-halts `ambiguous_target`); bstAH work proceeds as operator/coach or requires a dedicated non-fenced session.
