@@ -34,7 +34,9 @@ import json
 import os
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import datetime, timezone
+
+UTC = timezone.utc  # datetime.UTC added in Python 3.11; alias for 3.10 compat
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
