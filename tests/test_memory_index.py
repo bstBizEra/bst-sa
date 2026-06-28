@@ -420,6 +420,7 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-role-token-cron.sh",
         "tests/test_refresh_role_tokens.py",
         "knowledge/playbooks/fenced-pane-operations.md",
+        "knowledge/playbooks/multi-repo-governance.md",
         # feat(ops): #341 P3 env hardening — respawn-agent.sh + probe-token.sh.
         "scripts/respawn-agent.sh",
         "scripts/probe-token.sh",

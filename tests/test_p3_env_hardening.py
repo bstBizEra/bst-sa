@@ -111,6 +111,7 @@ def test_no_unrelated_modifications() -> None:
         "scripts/respawn-agent.meta.yaml",
         "scripts/probe-token.meta.yaml",
         "knowledge/playbooks/fenced-pane-operations.md",
+        "knowledge/playbooks/multi-repo-governance.md",
         "tests/test_p3_env_hardening.py",
         # Scope guard whitelist updates
         "tests/test_banner_extension.py",

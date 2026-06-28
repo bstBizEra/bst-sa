@@ -234,6 +234,7 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_scope_guard_anchors.py",
         # docs(maw): #349 W5 loop breadcrumb protocol — session checkpoints + stall-detection.
         "knowledge/playbooks/autonomous-loop-breadcrumb.md",
+        "knowledge/playbooks/multi-repo-governance.md",
         # feat(security): #346 P5 dispatch signing — HMAC-SHA256 sign/verify stubs + ADR-0004.
         "docs/adr/0004-mission-dispatch-signing.md",
         "docs/adr/README.md",
