@@ -155,6 +155,12 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_scope_guard_anchors.py",
         "tests/test_maw_mission_schema.py",
         "tests/test_pre_push_gate.py",
+        # SARCHI audit (2026-06-28): security hardening + ADR verdicts.
+        ".gitignore",
+        "memory.md",
+        "docs/adr/0002-context-compression-gateway.md",
+        "docs/adr/0003-ico-differential-default.md",
+        "docs/adr/0006-multi-issue-concurrency.md",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable

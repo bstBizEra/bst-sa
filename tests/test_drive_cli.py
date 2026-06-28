@@ -199,6 +199,8 @@ def test_no_unrelated_modifications() -> None:
     expected = {
         # docs(adr): #271 context-compression-gateway — roadmap ADR + token rule.
         "docs/adr/0002-context-compression-gateway.md",
+        "docs/adr/0003-ico-differential-default.md",
+        "docs/adr/0006-multi-issue-concurrency.md",
         "docs/adr/README.md",
         # docs(adr): #309 ICO-differential default calibration — ADR-0003 doc-only.
         "docs/adr/0003-ico-differential-default.md",
