@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (roadmap)
+Accepted — Phase-0 complete (this ADR + AGENTS.md discipline rule). Phases 1–5 gated on prerequisites. SARCHI 2026-06-28.
 
 ## Context
 

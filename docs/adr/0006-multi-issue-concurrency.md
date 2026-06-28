@@ -9,7 +9,7 @@ self-documenting format spec for ADR-0002+; the index lives in README.md.
 
 # ADR-0006: Multi-issue Concurrency — `drive_many` implementation design
 
-**Status:** Proposed  
+**Status:** Accepted — pane-level serialization via GatedDispatcher + ThreadPoolExecutor. PaneGate skeleton merged (#364). Full implementation replaces NotImplementedError stub. SARCHI 2026-06-28.  
 **Date:** 2026-06-26  
 **Deciders:** SARCHI  
 **Issue:** [#361](https://github.com/bstBizEra/bst-sa/issues/361)
