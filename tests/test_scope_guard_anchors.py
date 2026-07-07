@@ -139,6 +139,12 @@ def test_no_unrelated_modifications() -> None:
         "scripts/bstGitea_create_bots.meta.yaml",
         "scripts/bstGitea_install_mcp.sh",
         "scripts/bstGitea_install_mcp.meta.yaml",
+        # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
+        "docs/collab/bpro/TRANSFER-001-controller-purity.md",
+        "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # M-BPRO-1 allowlist sweep touches all precedent guard files.
+        "tests/test_p3_env_hardening.py",
+        "tests/test_pre_push_gate.py",
     }
     anchor = frozenset({"tests/test_scope_guard_anchors.py"})
     if not files & anchor:
