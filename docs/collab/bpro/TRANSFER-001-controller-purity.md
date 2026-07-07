@@ -15,9 +15,18 @@ shell** (`src/bst_coffee/maw/controller.py` / `orchestrator.py`):
 
 - `next_action(state: MawState) -> Action` is a total function — no IO, no
   subprocess, no network, no clock. Given a plain snapshot of the world it
-  returns exactly one next action. Purity is enforced structurally (the IO shell
-  is deliberately not importable from the core) and by test (an AST scan proves
-  the module imports only from a pure allowlist).
+  returns exactly one next action. The purity guard as actually built is
+  modest: a source-token denylist test (`test_controller_is_pure`,
+  `tests/test_maw_controller.py:228-233`) asserts the controller source
+  contains no IO/dispatch primitives (`subprocess`, `os.system`, `open(`,
+  `tmux`, …), and the IO shell is deliberately not *imported* by the core — a
+  reviewed convention stated in the module docstring, not a mechanical
+  impossibility. **Recommendation for bPro (stronger variant — not current MAW
+  controller behavior):** enforce purity as an import *allowlist* instead —
+  AST-parse the pure core's imports and fail the build on anything outside an
+  approved pure set (MAW uses this form elsewhere, for `templates.py`), so the
+  guard fails closed on new escape hatches rather than relying on a denylist
+  keeping up.
 - **Structural gate exclusion**: the shell dispatches *only* kinds in
   `ROUTING_KINDS = {route_plan, route_build, route_review, route_fix}`. The two
   human gates (`await_approval`, `await_merge`) are in a disjoint `HUMAN_GATES`
