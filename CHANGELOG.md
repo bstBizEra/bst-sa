@@ -3,6 +3,17 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.40.0] — 2026-07-07
+
+### Added
+
+- **M-TOK-1: FTS5/BM25 search + observation masking** (`#1`). `MemoryStore`
+  gains a trigger-synced external-content FTS5 index (idempotent migration,
+  `'rebuild'` backfill for pre-FTS DBs); `search()` is BM25-ranked with id-ASC
+  tie-break and a legacy-LIKE backstop (recall superset, API unchanged). New
+  pure helper `mask_observations(events, keep_last=N)` — idempotent,
+  property-tested (seeded, no hypothesis). No new runtime dependencies.
+
 ## [0.39.0] — 2026-06-28
 
 ### Changed
