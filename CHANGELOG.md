@@ -38,6 +38,18 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-10 (mission-terminal): `tests/test_maw_concurrency.py` format
+  debt cleared — M-CI-1 debt fully cleared** (issue bst-sa#8, follow-up to
+  PR-9). The last entry is removed from the `[tool.ruff]` extend-exclude list,
+  so the now-empty `extend-exclude` line and its M-CI-1 debt comment are
+  deleted from `pyproject.toml` — no per-file-ignores and no extend-exclude
+  remain. The file is reformatted with `ruff format` (two comment-spacing
+  hunks) and the previously masked SIM117 in `waiter()` — nested
+  `with gate:` / `with _log_lock:` — becomes a single
+  `with gate, _log_lock:`. The file's self-anchored scope guard
+  (`test_no_unrelated_modifications`) fires on this diff, so its expected set
+  gains `pyproject.toml` and `CHANGELOG.md`. No behavior change; the M-CI-1
+  format debt is now fully cleared.
 - **M-LINT-1 PR-9: `maw/templates.py` format debt cleared** (issue bst-sa#8,
   follow-up to PR-8). `src/bst_coffee/maw/templates.py` is removed from the
   `[tool.ruff]` extend-exclude list and reformatted with `ruff format` only

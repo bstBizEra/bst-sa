@@ -36,9 +36,8 @@ def test_pane_gate_serializes_concurrent_dispatches() -> None:
 
     def waiter() -> None:
         entered.wait(timeout=1.0)
-        with gate:
-            with _log_lock:
-                log.append("B-in")
+        with gate, _log_lock:
+            log.append("B-in")
 
     t1 = threading.Thread(target=holder, daemon=True)
     t2 = threading.Thread(target=waiter, daemon=True)
@@ -104,8 +103,8 @@ def test_drive_many_failure_isolation() -> None:
         )
 
     assert len(results) == 2
-    assert results[0].halt == "done"          # issue 1 succeeded
-    assert results[1].halt == "error"         # issue 99 failed
+    assert results[0].halt == "done"  # issue 1 succeeded
+    assert results[1].halt == "error"  # issue 99 failed
     assert results[1].actions == []
     assert results[1].pr is None
 
@@ -192,6 +191,10 @@ def test_no_unrelated_modifications() -> None:
     expected = {
         # test(maw): #368 replace time-based ordering proof with event coordination.
         "tests/test_maw_concurrency.py",
+        # chore(lint): #8 M-LINT-1 final PR — extend-exclude emptied, this file
+        # reformatted + SIM117 fixed, CHANGELOG entry.
+        "pyproject.toml",
+        "CHANGELOG.md",
     }
     anchor = frozenset({"tests/test_maw_concurrency.py"})
     if not files & anchor:
