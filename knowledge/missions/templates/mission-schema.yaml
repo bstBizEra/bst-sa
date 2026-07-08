@@ -12,6 +12,7 @@ required:
   - scope_fence  # Non-empty list of ALLOWED actions (explicit whitelist)
   - out_of_scope # Non-empty list of DENIED actions (explicit blacklist)
   - deliverables # List of expected outputs (files, comments, PRs)
+  - evals        # Non-empty list of machine-checkable acceptance evals (D4, issue #6)
 
 field_rules:
   id:
@@ -27,3 +28,12 @@ field_rules:
     min_items: 1
   deliverables:
     min_items: 1
+  evals:
+    min_items: 1
+    # Each item is an exact pytest node-id
+    # (tests/evals/test_<mission_id>_evals.py::test_<name>) or a `-m`/`-k`
+    # expression (e.g. "-m mission_evals -k m_loop_1").
+    # Rule: prose acceptance criteria do NOT satisfy `evals` — an eval must be
+    # executable and return an exit code. A mission arriving without
+    # executable evals returns to plan (D4, issue #6).
+    example: "-m mission_evals -k m_loop_1"

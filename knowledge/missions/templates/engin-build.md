@@ -23,6 +23,8 @@ deliverables:
   - All files from the plan present and passing CI
   - PR linked to the dispatching issue
   - Build status comment posted on issue
+evals:
+  - "-m mission_evals -k <mission_id>"
 ---
 
 # ENGIN Mission — <Title>
@@ -41,13 +43,17 @@ See approved ARCHI plan at: https://github.com/bstBizEra/bst-sa/issues/<N>#issue
 1. `<path>` — <description>
 2. `<path>` — <description>
 
-## Acceptance criteria
+## Acceptance criteria (eval-first, D4 issue #6)
 
+- [ ] Inner loop terminates ONLY on `uv run pytest -m mission_evals -k <mission_id>` green, then full suite green
 - [ ] All specified files created
-- [ ] Test file passes: `uv run pytest tests/<test_file>.py -v`
 - [ ] All new files registered in 18 scope guard expected sets
 - [ ] CI green on the PR
 - [ ] No new Python dependencies (unless plan explicitly approves one)
+
+**Return-to-plan rule:** a mission arriving without executable evals returns to
+plan — ENGIN posts the question on the dispatching issue and does NOT improvise
+evals (consistent with the "no architectural decisions" fence).
 
 ## Scope fence
 

@@ -3,6 +3,25 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.41.0] — 2026-07-08
+
+### Added
+
+- **M-LOOP-1 PR 1: eval-first missions, spec-delta steering doctrine, feedback
+  intake** (issue bst-sa#6, D4–D6). Mission schema gains a required `evals`
+  field (machine-checkable acceptance evals; prose does not qualify);
+  `archi-plan.md` gains `## Acceptance evals` + `## Product review recipe`;
+  `engin-build.md` termination is eval-first with a return-to-plan rule;
+  `rev-review.md` requires REV to re-run evals and cite exit codes.
+  `mission_evals` pytest marker registered; `tests/evals/` convention +
+  M-LOOP-1's own evals; mechanical floor in `test_maw_mission_schema.py`
+  (template PR dropping `evals` fails CI). D5 doctrine playbook
+  `knowledge/playbooks/spec-delta-steering.md` (validator follows after #2
+  merges). D6 intake: `.gitea/ISSUE_TEMPLATE/feedback.md` +
+  `docs/governance/feedback/README.md` (FBS records, closing rule,
+  human-triggered cadence, rrr-vs-FBS routing test). Docs/templates/tests
+  only — no runtime code.
+
 ## [0.40.0] — 2026-07-07
 
 ### Added

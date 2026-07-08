@@ -19,6 +19,9 @@ out_of_scope:
 deliverables:
   - Architecture plan posted as comment on the dispatching issue
   - Plan includes: recommended approach, alternatives rejected, implementation scope, accept criteria
+evals:
+  - "tests/evals/test_<mission_id>_evals.py::test_<name>"
+  - "-m mission_evals -k <mission_id>"
 ---
 
 # ARCHI Mission — <Title>
@@ -39,12 +42,34 @@ deliverables:
 
 <Links to relevant ADRs, DEC-STAGE records, or rrr entries.>
 
+## Acceptance evals
+
+<!-- D4 (issue #6): the plan MUST define machine-checkable acceptance evals.
+     Prose acceptance criteria do NOT satisfy this section. -->
+
+- Eval home: `tests/evals/test_<mission_id>_evals.py`, marked `@pytest.mark.mission_evals`.
+- Exact node-ids the plan defines (the +1 approves them):
+  - `tests/evals/test_<mission_id>_evals.py::test_<name>`
+- Canonical inner-loop termination command (ENGIN runs until green):
+  `uv run pytest -m mission_evals -k <mission_id>` — then the full suite.
+
+## Product review recipe
+
+<!-- D5 (issue #6): one command that exercises the running product so the
+     coach reviews the product, not only the diff. Surfaced in the
+     await_merge interrupt description. -->
+
+```
+<one command that exercises the mission's product path, e.g. its CLI>
+```
+
 ## Accept criteria
 
 - [ ] Plan covers all stated sub-problems
 - [ ] Recommended approach is justified
 - [ ] Rejected alternatives are named
 - [ ] Implementation scope is stated (which agent, how many lines, what files)
+- [ ] Machine-checkable evals defined under `tests/evals/` with runnable command
 - [ ] Plan posted as comment on the dispatching issue
 
 ## Constraint

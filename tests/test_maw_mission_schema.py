@@ -23,6 +23,7 @@ REQUIRED_FIELDS = [
     "scope_fence",
     "out_of_scope",
     "deliverables",
+    "evals",
 ]
 
 TEMPLATE_FILES = [
@@ -110,6 +111,28 @@ def test_out_of_scope_non_empty(template: str) -> None:
     oos = fm.get("out_of_scope", [])
     assert isinstance(oos, list), f"{template}: out_of_scope must be a list"
     assert len(oos) >= 1, f"{template}: out_of_scope must not be empty"
+
+
+@pytest.mark.parametrize("template", TEMPLATE_FILES)
+def test_evals_non_empty(template: str) -> None:
+    """evals must be a non-empty list — machine-checkable acceptance evals (D4, issue #6).
+
+    Mechanical floor for eval-first missions: a template PR dropping the field
+    fails CI, not review.
+    """
+    fm = _parse_frontmatter(TEMPLATES_DIR / template)
+    evals = fm.get("evals", [])
+    assert isinstance(evals, list), f"{template}: evals must be a list"
+    assert len(evals) >= 1, f"{template}: evals must not be empty"
+
+
+def test_schema_requires_evals() -> None:
+    """mission-schema.yaml must list `evals` as required with min_items 1 (D4, issue #6)."""
+    schema_text = (TEMPLATES_DIR / "mission-schema.yaml").read_text(encoding="utf-8")
+    assert "- evals" in schema_text, "mission-schema.yaml must require the evals field"
+    assert "evals:" in schema_text.split("field_rules:")[1], (
+        "mission-schema.yaml field_rules must define evals"
+    )
 
 
 def test_rev_review_out_of_scope_covers_pane_inspection() -> None:
@@ -203,6 +226,16 @@ def test_no_unrelated_modifications() -> None:
         "scripts/bstGitea_create_bots.meta.yaml",
         "scripts/bstGitea_install_mcp.sh",
         "scripts/bstGitea_install_mcp.meta.yaml",
+        # feat(loop): M-LOOP-1 PR 1 (issue bst-sa#6) — eval-first templates,
+        # feedback intake, spec-delta doctrine.
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "tests/evals/__init__.py",
+        "tests/evals/README.md",
+        "tests/evals/test_m_loop_1_evals.py",
+        "knowledge/playbooks/spec-delta-steering.md",
+        ".gitea/ISSUE_TEMPLATE/feedback.md",
+        "docs/governance/feedback/README.md",
     }
     # Anchor on P2-unique deliverables only — shared scope-guard test files appear
     # in every branch's diff and are not a reliable skip discriminator (AGENTS.md rule).
