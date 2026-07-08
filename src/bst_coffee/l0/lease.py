@@ -27,6 +27,7 @@ calling ``issue()`` / ``complete()`` / ``consume()``.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import socket
 import threading
@@ -253,7 +254,7 @@ class LeaseTracker:
             # wrap it so the LeaseIssuanceError is always what propagates.
             with self._lock:
                 self._active.pop(lease.lease_id, None)
-            try:
+            with contextlib.suppress(Exception):
                 self._sink.record_event(
                     {
                         "event_type": "lease_issuance_failed",
@@ -263,8 +264,6 @@ class LeaseTracker:
                         "ts": now,
                     }
                 )
-            except Exception:
-                pass
             raise LeaseIssuanceError(
                 f"sink unavailable during issuance: {exc}"
             ) from exc

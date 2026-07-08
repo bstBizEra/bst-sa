@@ -38,6 +38,15 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-5: `l0/lease.py` SIM105+BLE001 debt cleared** (issue bst-sa#8,
+  follow-up to PR-4). The inner best-effort `lease_issuance_failed` sink-log
+  try/except-Exception-pass in `LeaseTracker.issue` becomes
+  `contextlib.suppress(Exception)` — one rewrite clears both SIM105 and the
+  file's only flagged BLE001. The outer `except Exception as exc` (any sink
+  failure unwinds the stored lease and re-raises as `LeaseIssuanceError`) is
+  kept as-is and needs no noqa: ruff exempts re-raising handlers from BLE001.
+  The file's entry is removed from `[tool.ruff.lint.per-file-ignores]`; no
+  behavior change.
 - **M-LINT-1 PR-4: `l0/halt.py` SIM105 debt cleared** (issue bst-sa#8,
   follow-up to PR-3). The try/except-ProcessLookupError-pass around the
   SIGKILL escalation in `HaltController.halt_hard` becomes
