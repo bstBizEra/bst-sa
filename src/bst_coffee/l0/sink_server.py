@@ -312,10 +312,9 @@ def make_read_handler(
             if presented is not None and _tokens_match(presented, write_token):
                 self._send_status(401, {"error": "write_token_on_read_port"})
                 return
-            if read_token is not None:
-                if not _tokens_match(presented, read_token):
-                    self._send_status(401, {"error": "unauthorized"})
-                    return
+            if read_token is not None and not _tokens_match(presented, read_token):
+                self._send_status(401, {"error": "unauthorized"})
+                return
             if self.path.rstrip("/") not in {"/audit", "/log/audit"}:
                 self._send_status(404, {"error": "not_found"})
                 return

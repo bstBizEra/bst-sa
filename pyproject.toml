@@ -43,13 +43,6 @@ extend-exclude = ["src/bst_coffee/maw/templates.py", "tests/test_maw_concurrency
 select = ["E", "F", "I", "N", "W", "UP", "BLE", "C4", "SIM"]
 ignore = ["E501"]
 
-# Pre-existing lint debt (M-CI-1), scoped per file so new code stays gated.
-# BLE001: intentional defensive broad-except in resilience code (L0).
-# SIM10x/C408/E402/UP017: style debt to be cleaned in narrow follow-up PRs
-# (a cross-cutting cleanup here would trip every per-feature scope guard).
-[tool.ruff.lint.per-file-ignores]
-"src/bst_coffee/l0/sink_server.py" = ["SIM102"]
-
 [tool.mypy]
 python_version = "3.13"
 strict = true
