@@ -38,6 +38,15 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-7: `l0/shim.py` BLE001 debt cleared** (issue bst-sa#8,
+  follow-up to PR-6). The single flagged broad-except — `except Exception`
+  around `load_pem_public_key` in manifest verification — is KEPT broad and
+  gains a per-line `# noqa: BLE001` with a one-line reason: the fail-safe
+  contract is that any pubkey-load failure must become a structured
+  `ManifestError` → `HALT_HARD`; narrowing to listed exception types risks an
+  unlisted exception crashing the shim instead of halting it. The file's entry
+  is removed from `[tool.ruff.lint.per-file-ignores]` so new debt in the file
+  is gated again; no behavior change.
 - **M-LINT-1 PR-6: `l0/monitor.py` SIM105+BLE001 debt cleared** (issue
   bst-sa#8, follow-up to PR-5). The three best-effort try/except-Exception-pass
   blocks (the two sink `record_event` logs and the `reap_expired` call) become

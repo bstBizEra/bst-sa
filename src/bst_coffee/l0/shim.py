@@ -349,7 +349,7 @@ class MissionManifest:
         pubkey_bytes = Path(pubkey_path).read_bytes()
         try:
             pubkey = serialization.load_pem_public_key(pubkey_bytes)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  # fail-safe contract: any pubkey-load failure must become ManifestError -> HALT_HARD; narrowing risks an unlisted exception crashing the shim instead of halting it
             raise ManifestError(
                 ShimResult(
                     verdict=Verdict.HALT_HARD,
