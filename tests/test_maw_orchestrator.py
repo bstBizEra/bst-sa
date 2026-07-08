@@ -39,6 +39,12 @@ from bst_coffee.maw import (
 )
 from bst_coffee.maw import orchestrator as orchestrator_mod
 from bst_coffee.maw import templates as templates_mod
+from bst_coffee.maw.interrupts import (
+    GateContext,
+    canonical_json,
+    interrupt_for,
+    render_comment,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -1753,6 +1759,9 @@ def test_no_unrelated_modifications() -> None:
         "scripts/bstGitea_create_bots.meta.yaml",
         "scripts/bstGitea_install_mcp.sh",
         "scripts/bstGitea_install_mcp.meta.yaml",
+        # feat(maw): M-GATE-1 typed interrupt schema (bstGitea issue 2).
+        "src/bst_coffee/maw/interrupts.py",
+        "tests/test_maw_interrupts.py",
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
@@ -1762,3 +1771,174 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("not on the orchestrator PR branch (anchor files not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
+
+
+# --- M-GATE-1: typed interrupts wired into the shell (bstGitea issue 2) --------
+
+_TRUSTED = frozenset({"BizEraERP"})
+
+
+def _interrupt_comment(**ctx: int) -> tuple[dict, str]:
+    interrupt = interrupt_for(Action("await_approval"), GateContext(issue=7, **ctx))
+    assert interrupt is not None
+    return (
+        {"body": render_comment(interrupt), "author": {"login": "bst-sa-archi"}},
+        interrupt.id,
+    )
+
+
+def _resolution_comment(
+    interrupt_id: str, kind: str, author: str = "BizEraERP", **payload: object
+) -> dict:
+    data = {
+        "interrupt_id": interrupt_id,
+        "kind": kind,
+        "edited_args": payload.get("edited_args"),
+        "response": payload.get("response"),
+    }
+    body = (
+        "resolution\n\n```json\n" + canonical_json(data) + "\n```\n\n"
+        f"<!-- maw:resolution v1 id={interrupt_id} -->"
+    )
+    return {"body": body, "author": {"login": author}}
+
+
+def _typed_raw(*comments: dict) -> dict:
+    plan = {
+        "body": "plan\n<!-- agent: architect -->",
+        "author": {"login": "bst-sa-archi"},
+    }
+    return {"issue": {"state": "OPEN", "comments": [plan, *comments]}, "pr": None}
+
+
+def test_typed_accept_resolves_gate() -> None:
+    comment, interrupt_id = _interrupt_comment()
+    raw = _typed_raw(comment, _resolution_comment(interrupt_id, "accept"))
+    assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is True
+
+
+def test_typed_edit_resolves_gate_amended() -> None:
+    comment, interrupt_id = _interrupt_comment()
+    raw = _typed_raw(
+        comment,
+        _resolution_comment(
+            interrupt_id, "edit", edited_args={"amendment": "fold REV 1/2/6"}
+        ),
+    )
+    assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is True
+
+
+def test_response_and_ignore_never_approve() -> None:
+    for kind, payload in (("response", {"response": "feedback"}), ("ignore", {})):
+        comment, interrupt_id = _interrupt_comment()
+        raw = _typed_raw(comment, _resolution_comment(interrupt_id, kind, **payload))
+        assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is False
+
+
+def test_untrusted_author_resolution_ignored(capsys: pytest.CaptureFixture) -> None:
+    """bPro prohibition 19 / identity floor: an agent-authored resolution never
+    defines approval state."""
+    comment, interrupt_id = _interrupt_comment()
+    raw = _typed_raw(
+        comment, _resolution_comment(interrupt_id, "accept", author="bst-sa-engin")
+    )
+    assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is False
+    assert "untrusted author" in capsys.readouterr().out
+
+
+def test_empty_trusted_resolvers_fails_closed(capsys: pytest.CaptureFixture) -> None:
+    """Binding +1: empty/missing allowlist => NO resolution applies (loud)."""
+    comment, interrupt_id = _interrupt_comment()
+    raw = _typed_raw(comment, _resolution_comment(interrupt_id, "accept"))
+    assert build_state(raw, trusted_resolvers=frozenset()).human_approved is False
+    assert build_state(raw).human_approved is False  # default None = fail closed
+    assert "failing closed" in capsys.readouterr().out
+
+
+def test_legacy_fallback_forbidden_once_typed_interrupt_exists() -> None:
+    """Binding +1: the untyped +1 NEVER applies to a gate that emitted a typed
+    interrupt — even a genuine operator marker cannot resolve it."""
+    comment, _ = _interrupt_comment()
+    legacy = {
+        "body": "<!-- founder/operator approval -->",
+        "author": {"login": "BizEraERP"},
+    }
+    raw = _typed_raw(comment, legacy)
+    assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is False
+
+
+def test_legacy_plus_one_still_works_without_typed_interrupt() -> None:
+    legacy = {
+        "body": "<!-- founder/operator approval -->",
+        "author": {"login": "BizEraERP"},
+    }
+    raw = _typed_raw(legacy)
+    assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is True
+
+
+def test_stale_hash_resolution_ignored(capsys: pytest.CaptureFixture) -> None:
+    """An edit/re-post changes the hash; a resolution bound to the OLD hash
+    cannot authorize the new action (the latest interrupt owns the gate)."""
+    old_comment, old_id = _interrupt_comment()
+    new_comment, new_id = _interrupt_comment(plan_comment_id=21)
+    assert old_id != new_id
+    raw = _typed_raw(old_comment, new_comment, _resolution_comment(old_id, "accept"))
+    assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is False
+    assert "stale" in capsys.readouterr().out
+
+
+def test_malformed_resolution_is_loud_and_gate_stays_open(
+    capsys: pytest.CaptureFixture,
+) -> None:
+    comment, interrupt_id = _interrupt_comment()
+    broken = {
+        "body": f"```json\nnot json\n```\n<!-- maw:resolution v1 id={interrupt_id} -->",
+        "author": {"login": "BizEraERP"},
+    }
+    raw = _typed_raw(comment, broken)
+    assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is False
+    assert "malformed" in capsys.readouterr().out
+
+
+def test_first_valid_resolution_wins(capsys: pytest.CaptureFixture) -> None:
+    comment, interrupt_id = _interrupt_comment()
+    raw = _typed_raw(
+        comment,
+        _resolution_comment(interrupt_id, "ignore"),
+        _resolution_comment(interrupt_id, "accept"),
+    )
+    assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is False
+    assert "superseded" in capsys.readouterr().out
+
+
+def test_gate_notice_renders_typed_interrupt(capsys: pytest.CaptureFixture) -> None:
+    state = MawState(
+        issue_open=True,
+        archi_plan_posted=True,
+        human_approved=False,
+        pr_open=False,
+        ci="none",
+        rev_verdict="none",
+        merged=False,
+    )
+    run_once(state, dispatcher=RecordingDispatcher(), dry_run=True, issue=7, pr=None)
+    out = capsys.readouterr().out
+    assert "WAITING-FOR-HUMAN" in out
+    assert "<!-- maw:interrupt v1 id=" in out
+
+
+def test_controller_zero_diff() -> None:
+    """M-GATE-1 acceptance: the pure controller is untouched by this change."""
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("git diff against origin/main unavailable")
+    files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    if "src/bst_coffee/maw/interrupts.py" not in files:
+        pytest.skip("not on the M-GATE-1 PR branch (interrupts.py not in diff)")
+    assert "src/bst_coffee/maw/controller.py" not in files

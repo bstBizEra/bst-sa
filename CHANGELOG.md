@@ -3,6 +3,25 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.41.0] — 2026-07-08
+
+### Added
+
+- **M-GATE-1: typed interrupt schema for human gates** (bstGitea issue 2). New
+  pure `maw/interrupts.py`: `Interrupt`/`Resolution` frozen dataclasses derived
+  from agent-inbox `HumanInterrupt`/`HumanResponse` (exactly-one payload
+  invariant at construction), sha256 action hash (edit ⇒ new hash ⇒ prior
+  accept cannot authorize the amendment), A2A-aligned `a2a_state()`
+  (totality-tested against the controller kind set), comment render/parse with
+  machine markers (absence = ordinary comment; malformed payload = loud
+  `InterruptParseError`), and `json_schema()` as the single wire-format source
+  for M-BPRO-1 T2. Orchestrator shell: human-gate notices now carry the
+  rendered typed interrupt; `build_state` derives `human_approved` from a
+  trusted, hash-current `accept|edit` resolution with a fail-closed
+  `trusted_resolvers` allowlist (empty/missing/unreadable ⇒ no resolution
+  applies; the legacy untyped `+1` NEVER applies to a gate that emitted a
+  typed interrupt). `controller.py` untouched (zero-diff acceptance test).
+
 ## [0.40.0] — 2026-07-07
 
 ### Added

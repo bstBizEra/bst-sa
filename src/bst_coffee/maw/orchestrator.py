@@ -43,9 +43,19 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from bst_coffee.maw.controller import Action, MawState, next_action
+from bst_coffee.maw.interrupts import (
+    RESOLUTION_MARKER_RE,
+    GateContext,
+    InterruptParseError,
+    apply_resolution,
+    interrupt_for,
+    parse_interrupt,
+    parse_resolution,
+    render_comment,
+)
 from bst_coffee.maw.mailbox import Message, format_message, parse_inbox
 from bst_coffee.maw.mission import MissionEnvelope, sign_mission
 from bst_coffee.maw.signing import sign_dispatch
@@ -91,6 +101,42 @@ ROLE_BOTS: dict[str, str] = {
     "architect": "bst-sa-archi",
     "reviewer": "bst-sa-rev",
 }
+
+
+# M-GATE-1 (bstGitea issue 2): operator allowlist of logins whose TYPED
+# resolutions carry authority. FAIL-CLOSED at the config layer (binding +1):
+# a missing/unreadable/empty allowlist means NO resolution applies to a typed
+# interrupt — and the legacy untyped +1 fallback NEVER applies to a gate that
+# emitted a typed interrupt (see _typed_approval).
+_TRUSTED_RESOLVERS_ENV = "BST_TRUSTED_RESOLVERS"
+_DEFAULT_TRUSTED_RESOLVERS_PATH = ".maw/trusted-resolvers"
+
+
+def load_trusted_resolvers(path: str | Path | None = None) -> frozenset[str]:
+    """Load the allowlist (one login per line, ``#`` comments) — fail-closed.
+
+    Any failure (missing/unreadable file) or an empty list yields
+    ``frozenset()``, under which :func:`_typed_approval` refuses every typed
+    resolution with a loud notice — never a silent downgrade to comment text.
+    """
+    resolved = Path(
+        path
+        if path is not None
+        else os.environ.get(_TRUSTED_RESOLVERS_ENV, _DEFAULT_TRUSTED_RESOLVERS_PATH)
+    )
+    try:
+        lines = resolved.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        _log.warning("trusted_resolvers unreadable (%s) — failing closed", exc)
+        return frozenset()
+    logins = frozenset(
+        line.strip().removesuffix("[bot]")
+        for line in lines
+        if line.strip() and not line.strip().startswith("#")
+    )
+    if not logins:
+        _log.warning("trusted_resolvers empty at %s — failing closed", resolved)
+    return logins
 
 
 def _author_of(item: dict) -> str:
@@ -211,11 +257,76 @@ def role_of(agent: int | None) -> str:
         raise ValueError(f"no role for seat {agent!r}") from exc
 
 
+def _typed_approval(
+    comments: list[dict[str, Any]], *, trusted_resolvers: frozenset[str]
+) -> bool | None:
+    """Derive ``human_approved`` from typed interrupt/resolution comments.
+
+    ``None`` => no typed interrupt was ever emitted for ``await_approval``, so
+    the legacy untyped +1 may apply. ``True``/``False`` => a typed interrupt
+    exists and OWNS the gate (binding +1 on bstGitea issue 2): the legacy
+    fallback is forbidden, and the bool is the answer. The latest interrupt
+    comment for the gate is the open one; the first valid resolution by comment
+    order wins; malformed / untrusted-author / stale-hash resolutions are loud
+    notices and leave the gate open. With an empty ``trusted_resolvers`` the
+    identity floor fails closed: no resolution is applicable at all.
+    """
+    open_interrupt = None
+    for comment in comments:
+        try:
+            parsed = parse_interrupt(str(comment.get("body", "")))
+        except InterruptParseError as exc:
+            print(f"NOTICE: malformed interrupt comment ignored ({exc})")
+            continue
+        if parsed is not None and parsed.gate == "await_approval":
+            open_interrupt = parsed
+    if open_interrupt is None:
+        return None
+    if not trusted_resolvers:
+        print(
+            "NOTICE: trusted_resolvers is empty/missing — failing closed; "
+            "no resolution applies, typed gate stays open"
+        )
+        return False
+    for index, comment in enumerate(comments):
+        body = str(comment.get("body", ""))
+        if RESOLUTION_MARKER_RE.search(body) is None:
+            continue
+        if _author_of(comment) not in trusted_resolvers:
+            print("NOTICE: resolution by untrusted author ignored (gate stays open)")
+            continue
+        try:
+            resolution = parse_resolution(body)
+        except InterruptParseError as exc:
+            print(f"NOTICE: malformed resolution comment ignored ({exc})")
+            continue
+        if resolution is None:  # pragma: no cover — marker matched above
+            continue
+        if resolution.interrupt_id != open_interrupt.id:
+            print("NOTICE: stale resolution ignored (the action changed)")
+            continue
+        try:
+            outcome = apply_resolution(open_interrupt, resolution)
+        except ValueError as exc:
+            print(f"NOTICE: resolution not applicable ({exc})")
+            continue
+        later = sum(
+            1
+            for c in comments[index + 1 :]
+            if RESOLUTION_MARKER_RE.search(str(c.get("body", "")))
+        )
+        if later:
+            print(f"NOTICE: {later} later resolution comment(s) superseded")
+        return outcome in ("approved", "approved_amended")
+    return False
+
+
 def build_state(
     raw: dict,
     *,
     operator_login: str = OPERATOR_LOGIN,
     role_bots: Mapping[str, str] | None = None,
+    trusted_resolvers: frozenset[str] | None = None,
 ) -> MawState:
     """Map raw ``gh`` JSON (:class:`Reader` output) into a P1 :class:`MawState`.
 
@@ -261,11 +372,19 @@ def build_state(
         and _author_of(c) == architect_login
         for c in comments
     )
-    human_approved = any(
-        "<!-- founder/operator approval -->" in str(c.get("body", ""))
-        and _author_of(c) == operator_login
-        for c in comments
+    # M-GATE-1: a typed interrupt, once emitted, OWNS the gate — the legacy
+    # untyped +1 below applies ONLY when no typed interrupt exists (binding +1).
+    typed = _typed_approval(
+        comments, trusted_resolvers=trusted_resolvers or frozenset()
     )
+    if typed is not None:
+        human_approved = typed
+    else:
+        human_approved = any(
+            "<!-- founder/operator approval -->" in str(c.get("body", ""))
+            and _author_of(c) == operator_login
+            for c in comments
+        )
 
     pr_state = str(pr.get("state", "")).upper()
     pr_open = pr_state == "OPEN"
@@ -382,11 +501,22 @@ def _verdict_of(pr: dict, *, reviewer_login: str = ROLE_BOTS["reviewer"]) -> str
 
 
 def _gate_notice(action: Action, issue: int, pr: int | None) -> str:
-    """The human-readable line a non-routing action emits (never dispatches)."""
-    if action.kind == "await_approval":
-        return f"WAITING-FOR-HUMAN: +1 on #{issue}"
-    if action.kind == "await_merge":
-        return f"WAITING-FOR-HUMAN: merge PR #{pr}"
+    """The human-readable line a non-routing action emits (never dispatches).
+
+    M-GATE-1: the two human gates append the rendered typed-interrupt comment
+    (canonical JSON + machine marker) after the legacy header line, so the
+    operator/driver output carries the exact comment to post. Posting stays
+    operator-relayed in v1 — the shell still performs no gate IO here.
+    """
+    if action.kind in HUMAN_GATES:
+        header = (
+            f"WAITING-FOR-HUMAN: +1 on #{issue}"
+            if action.kind == "await_approval"
+            else f"WAITING-FOR-HUMAN: merge PR #{pr}"
+        )
+        interrupt = interrupt_for(action, GateContext(issue=issue, pr=pr))
+        assert interrupt is not None  # human gates always map (totality-tested)
+        return header + "\n" + render_comment(interrupt)
     if action.kind == "await_ci":
         return f"WAITING-FOR-CI: #{issue} (PR #{pr})"
     if action.kind == "done":
@@ -498,6 +628,9 @@ def drive(
         re-fetches — no tight ``gh``-hammering loop.
     """
     actions: list[Action] = []
+    # M-GATE-1: load the typed-resolution identity floor once per run
+    # (fail-closed: empty/missing/unreadable => no typed resolution applies).
+    resolvers = load_trusted_resolvers()
     dispatched_state: MawState | None = None
     routing_polls = 0
     ci_polls = 0
@@ -513,7 +646,7 @@ def drive(
             # failure. Fail SAFE: no dispatch, no partial action — halt re-runnably.
             print(f"HALT: network — gh fetch failed after retries on #{issue}: {exc}")
             return DriveResult(actions, "network", last_pr)
-        state = build_state(raw)
+        state = build_state(raw, trusted_resolvers=resolvers)
         pr = _pr_number(raw)
         last_pr = pr if pr is not None else last_pr
         action = next_action(state)

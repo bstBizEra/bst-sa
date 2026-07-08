@@ -14,6 +14,22 @@ contexts where Ed25519 key provisioning is impractical (ADR-0004).
 
 from bst_coffee import __version__
 from bst_coffee.maw.controller import Action, MawState, next_action
+from bst_coffee.maw.interrupts import (
+    ActionRequest,
+    GateContext,
+    Interrupt,
+    InterruptConfig,
+    InterruptParseError,
+    Resolution,
+    a2a_state,
+    action_hash,
+    apply_resolution,
+    interrupt_for,
+    json_schema,
+    parse_interrupt,
+    parse_resolution,
+    render_comment,
+)
 from bst_coffee.maw.mailbox import (
     MARKER_VERSION,
     Message,
@@ -69,6 +85,20 @@ __all__ = [
     "render",
     "render_signed",
     "template_for",
+    "ActionRequest",
+    "GateContext",
+    "Interrupt",
+    "InterruptConfig",
+    "InterruptParseError",
+    "Resolution",
+    "a2a_state",
+    "action_hash",
+    "apply_resolution",
+    "interrupt_for",
+    "json_schema",
+    "parse_interrupt",
+    "parse_resolution",
+    "render_comment",
     "ROUTING_KINDS",
     "Reader",
     "Dispatcher",
