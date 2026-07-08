@@ -34,6 +34,7 @@ approach in unit tests for deterministic control without background threads.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import time
@@ -162,14 +163,14 @@ class RuntimeMonitor:
         try:
             if self._revoke_checker():
                 self._shim.force_halt_hard("manifest_revoked")
-        except Exception:
-            pass  # probe failure is non-fatal; next tick retries
+        except Exception:  # noqa: BLE001  # liveness contract: probe failure is non-fatal; next tick retries
+            pass
 
         # Responsibility 2: cluster-level L0-REVOKE-ALL
         try:
             if self._cluster_halt_checker():
                 self._shim.force_halt_hard("cluster_halt_received")
-        except Exception:
+        except Exception:  # noqa: BLE001  # liveness contract: probe failure is non-fatal; next tick retries
             pass
 
     def _do_sink_health(self, now: float) -> None:
@@ -180,13 +181,13 @@ class RuntimeMonitor:
         # Responsibility 3: sink health probe
         try:
             healthy = self._sink_health_probe()
-        except Exception:
+        except Exception:  # noqa: BLE001  # liveness contract: a raising probe means unhealthy, not a dead monitor
             healthy = False
 
         if not healthy:
             self._shim.force_halt_soft("sink_unreachable")
             if self._sink is not None:
-                try:
+                with contextlib.suppress(Exception):
                     self._sink.record_event(
                         {
                             "event_type": "halt_soft",
@@ -195,8 +196,6 @@ class RuntimeMonitor:
                             "ts": now,
                         }
                     )
-                except Exception:
-                    pass
 
     def _do_lease_reap(self, now: float) -> None:
         if now - self._last_lease_reap < self._lease_reap_secs:
@@ -204,10 +203,8 @@ class RuntimeMonitor:
         self._last_lease_reap = now
 
         # Responsibility 5: lease reaping (3↔4 crash boundary recovery)
-        try:
+        with contextlib.suppress(Exception):
             self._lease_tracker.reap_expired(now)
-        except Exception:
-            pass
 
     def _do_watchdog(self, now: float) -> None:
         if now - self._last_watchdog < self._watchdog_secs:
@@ -243,11 +240,11 @@ class RuntimeMonitor:
         chain_head = f"halt_event_count:{count_snapshot}:ts:{now}"
         try:
             self._chain_signer(chain_head)
-        except Exception:
+        except Exception:  # noqa: BLE001  # liveness contract: signer failure skips the sink log, monitor survives
             return
 
         if self._sink is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._sink.record_event(
                     {
                         "event_type": "chain_head_signed",
@@ -255,5 +252,3 @@ class RuntimeMonitor:
                         "ts": now,
                     }
                 )
-            except Exception:
-                pass
