@@ -1762,6 +1762,9 @@ def test_no_unrelated_modifications() -> None:
         # feat(maw): M-GATE-1 typed interrupt schema (bstGitea issue 2).
         "src/bst_coffee/maw/interrupts.py",
         "tests/test_maw_interrupts.py",
+        # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
+        "docs/collab/bpro/TRANSFER-001-controller-purity.md",
+        "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
     }
     anchor = frozenset({"src/bst_coffee/maw/orchestrator.py"})
     if not files & anchor:
