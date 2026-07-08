@@ -38,6 +38,12 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-4: `l0/halt.py` SIM105 debt cleared** (issue bst-sa#8,
+  follow-up to PR-3). The try/except-ProcessLookupError-pass around the
+  SIGKILL escalation in `HaltController.halt_hard` becomes
+  `contextlib.suppress(ProcessLookupError)`, keeping the explanatory
+  comment ("SIGTERM took") above the block. The file's entry is removed
+  from `[tool.ruff.lint.per-file-ignores]`; no behavior change.
 - **M-LINT-1 PR-3: fx/pipeline BLE001 debt converted to per-line noqa** (issue
   bst-sa#8, follow-up to PR-2). The three intentional defensive broad-excepts —
   `exchange_rate.py` (any fetcher failure → `LAST_KNOWN_RATE`, per docstring),

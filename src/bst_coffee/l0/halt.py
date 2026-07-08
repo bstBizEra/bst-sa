@@ -23,6 +23,7 @@ HALT verdicts were returned but never enacted.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import time
@@ -87,12 +88,10 @@ class HaltController:
         pid = os.getpid()
         os.kill(pid, signal.SIGTERM)
         time.sleep(effective_drain)
-        try:
+        # Process already gone — SIGTERM took. Fall through to the
+        # explicit exit so we always end here.
+        with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            # Process already gone — SIGTERM took. Fall through to the
-            # explicit exit so we always end here.
-            pass
         # If we somehow reach this line, the kill signals didn't deliver
         # (highly unusual). Fall back to a hard ``os._exit`` so we don't
         # leak the process into the caller's logic.
