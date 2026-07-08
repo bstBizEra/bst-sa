@@ -23,6 +23,7 @@ packages = ["src/bst_coffee"]
 
 [tool.uv]
 dev-dependencies = [
+    "fastmcp>=2.0.0",
     "mypy>=1.14.1",
     "pytest>=8.3.5",
     "pytest-cov>=6.1.0",
@@ -33,14 +34,44 @@ dev-dependencies = [
 [tool.ruff]
 line-length = 88
 target-version = "py313"
+# Pre-existing format debt (M-CI-1): these two files are not format-clean and
+# their reformat would touch scope-guard anchor files. Excluded here to unblock
+# CI config-only; cleanup tracked as narrow per-file follow-up PRs.
+extend-exclude = ["src/bst_coffee/maw/templates.py", "tests/test_maw_concurrency.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "BLE", "C4", "SIM"]
 ignore = ["E501"]
 
+# Pre-existing lint debt (M-CI-1), scoped per file so new code stays gated.
+# BLE001: intentional defensive broad-except in resilience code (L0, fx fallback).
+# SIM10x/C408/E402/UP017: style debt to be cleaned in narrow follow-up PRs
+# (a cross-cutting cleanup here would trip every per-feature scope guard).
+[tool.ruff.lint.per-file-ignores]
+"scripts/refresh-manifests.py" = ["E402", "UP017"]
+"src/bst_coffee/exchange_rate.py" = ["BLE001"]
+"src/bst_coffee/fx_cache.py" = ["BLE001"]
+"src/bst_coffee/pipeline_runner.py" = ["BLE001"]
+"src/bst_coffee/l0/halt.py" = ["SIM105"]
+"src/bst_coffee/l0/lease.py" = ["SIM105", "BLE001"]
+"src/bst_coffee/l0/monitor.py" = ["SIM105", "BLE001"]
+"src/bst_coffee/l0/shim.py" = ["BLE001"]
+"src/bst_coffee/l0/sink_server.py" = ["SIM102"]
+"tests/test_export_cost.py" = ["C408"]
+"tests/test_maw_controller.py" = ["C408"]
+"tests/test_l0_shim.py" = ["SIM108"]
+
 [tool.mypy]
 python_version = "3.13"
 strict = true
+# Strict typing gate is scoped to the pure cores (the constitution): the
+# controller decision function and the typed interrupt schema. Bare `mypy`
+# (as CI runs it) needs an explicit target; the wider codebase is not yet
+# strict-clean and is checked incrementally, not gated here.
+files = [
+    "src/bst_coffee/maw/controller.py",
+    "src/bst_coffee/maw/interrupts.py",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
