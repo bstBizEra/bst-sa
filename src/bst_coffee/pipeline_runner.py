@@ -45,7 +45,7 @@ def pipeline_run(
             selling_price = compute_selling_price(price_cents_per_lb=row["price_usd"])
             result = {**row, "selling_price": selling_price}
             store.add(topic=key, content=json.dumps(result), source_task="pipeline_run")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # per-row failure isolation: record error, keep the run going
             message = f"Row {key!r} failed: {exc}"
             errors.append(message)
             emit_fn(event("pipeline.row_error", level="error", error=message))

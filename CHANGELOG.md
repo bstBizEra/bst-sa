@@ -38,6 +38,15 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-3: fx/pipeline BLE001 debt converted to per-line noqa** (issue
+  bst-sa#8, follow-up to PR-2). The three intentional defensive broad-excepts —
+  `exchange_rate.py` (any fetcher failure → `LAST_KNOWN_RATE`, per docstring),
+  `fx_cache.py` (failed fetch → cache-chain fallback, per docstring), and
+  `pipeline_runner.py` (per-row failure isolation) — keep their `except
+  Exception` (narrowing would change the documented fallback contract) and gain
+  a per-line `# noqa: BLE001` with a one-line reason. All three files removed
+  from `[tool.ruff.lint.per-file-ignores]`, so any NEW broad-except in them is
+  gated again. Zero behavior change.
 - **M-LINT-1 PR-2: test-file ruff debt cleared** (issue bst-sa#8, follow-up to
   PR-1). Pure style, zero behavior: `dict(...)` keyword calls become dict
   literals in `tests/test_export_cost.py` (C408 ×13) and
