@@ -307,9 +307,7 @@ def render(spec: MissionSpec, *, envelope: MissionEnvelope | None = None) -> str
     return _render_body(spec)
 
 
-def render_signed(
-    envelope: MissionEnvelope, *, hmac_hex: str | None = None
-) -> str:
+def render_signed(envelope: MissionEnvelope, *, hmac_hex: str | None = None) -> str:
     """Wrap a signed envelope's verbatim ``steps`` beneath a verify-first Step 0.
 
     When ``hmac_hex`` is provided (P7+), the X-BST-Sig header is prepended as
