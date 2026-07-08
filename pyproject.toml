@@ -44,13 +44,10 @@ select = ["E", "F", "I", "N", "W", "UP", "BLE", "C4", "SIM"]
 ignore = ["E501"]
 
 # Pre-existing lint debt (M-CI-1), scoped per file so new code stays gated.
-# BLE001: intentional defensive broad-except in resilience code (L0, fx fallback).
+# BLE001: intentional defensive broad-except in resilience code (L0).
 # SIM10x/C408/E402/UP017: style debt to be cleaned in narrow follow-up PRs
 # (a cross-cutting cleanup here would trip every per-feature scope guard).
 [tool.ruff.lint.per-file-ignores]
-"src/bst_coffee/exchange_rate.py" = ["BLE001"]
-"src/bst_coffee/fx_cache.py" = ["BLE001"]
-"src/bst_coffee/pipeline_runner.py" = ["BLE001"]
 "src/bst_coffee/l0/halt.py" = ["SIM105"]
 "src/bst_coffee/l0/lease.py" = ["SIM105", "BLE001"]
 "src/bst_coffee/l0/monitor.py" = ["SIM105", "BLE001"]

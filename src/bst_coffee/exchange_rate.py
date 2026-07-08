@@ -18,7 +18,7 @@ def get_usd_lak_rate(fetcher: Callable[[], float] | None = None) -> float:
         return LAST_KNOWN_RATE
     try:
         rate = fetcher()
-    except Exception:
+    except Exception:  # noqa: BLE001  # contract: any fetcher failure falls back to LAST_KNOWN_RATE
         return LAST_KNOWN_RATE
     if rate is None or not isinstance(rate, (int, float)) or rate <= 0:
         return LAST_KNOWN_RATE

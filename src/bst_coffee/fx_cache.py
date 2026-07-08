@@ -134,7 +134,7 @@ def resolve_rate(
         return rate
     try:
         fetch_result: float | None = fetcher()
-    except Exception:
+    except Exception:  # noqa: BLE001  # contract: any fetcher failure is a failed fetch -> cache-chain fallback
         fetch_result = None
     # A forced refresh over a fresh cache acts like 'stale' for the chain: a good
     # fetch persists + serves, a failed fetch falls back to the (fresh) cached rate.
