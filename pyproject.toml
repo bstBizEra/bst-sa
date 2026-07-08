@@ -34,10 +34,10 @@ dev-dependencies = [
 [tool.ruff]
 line-length = 88
 target-version = "py313"
-# Pre-existing format debt (M-CI-1): these two files are not format-clean and
-# their reformat would touch scope-guard anchor files. Excluded here to unblock
-# CI config-only; cleanup tracked as narrow per-file follow-up PRs.
-extend-exclude = ["src/bst_coffee/maw/templates.py", "tests/test_maw_concurrency.py"]
+# Pre-existing format debt (M-CI-1): this file is not format-clean and its
+# reformat would touch a scope-guard anchor file. Excluded here to unblock
+# CI config-only; cleanup tracked as a narrow per-file follow-up PR.
+extend-exclude = ["tests/test_maw_concurrency.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "BLE", "C4", "SIM"]

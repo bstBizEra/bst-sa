@@ -38,6 +38,14 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-9: `maw/templates.py` format debt cleared** (issue bst-sa#8,
+  follow-up to PR-8). `src/bst_coffee/maw/templates.py` is removed from the
+  `[tool.ruff]` extend-exclude list and reformatted with `ruff format` only
+  (no manual edits): a single `render_signed` signature collapses onto one
+  line. Template/envelope content is byte-identical — `test_maw_templates`
+  and `test_maw_mission_schema` pass unchanged. Only
+  `tests/test_maw_concurrency.py` remains in extend-exclude (M-CI-1 format
+  debt). No behavior change.
 - **M-LINT-1 PR-8: `l0/sink_server.py` SIM102 debt cleared** (issue bst-sa#8,
   follow-up to PR-7). The nested read-token check in the read handler's
   `do_GET` — `if read_token is not None:` wrapping
