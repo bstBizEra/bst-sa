@@ -38,6 +38,15 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-8: `l0/sink_server.py` SIM102 debt cleared** (issue bst-sa#8,
+  follow-up to PR-7). The nested read-token check in the read handler's
+  `do_GET` — `if read_token is not None:` wrapping
+  `if not _tokens_match(presented, read_token):` — collapses into a single
+  `and` condition, keeping the write-token-forbidden comment and check above
+  it untouched. This was the last entry in
+  `[tool.ruff.lint.per-file-ignores]`, so the whole table (and its M-CI-1
+  debt comment) is removed from `pyproject.toml`; the M-LINT-1 per-file lint
+  debt is now fully cleared. No behavior change.
 - **M-LINT-1 PR-7: `l0/shim.py` BLE001 debt cleared** (issue bst-sa#8,
   follow-up to PR-6). The single flagged broad-except — `except Exception`
   around `load_pem_public_key` in manifest verification — is KEPT broad and
