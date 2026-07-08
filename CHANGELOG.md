@@ -38,6 +38,18 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-6: `l0/monitor.py` SIM105+BLE001 debt cleared** (issue
+  bst-sa#8, follow-up to PR-5). The three best-effort try/except-Exception-pass
+  blocks (the two sink `record_event` logs and the `reap_expired` call) become
+  `contextlib.suppress(Exception)` — each rewrite clears a SIM105 and its
+  co-located BLE001. The four remaining monitor-tick broad-excepts (revoke
+  probe, cluster-halt probe, sink-health probe, chain signer) each protect a
+  tick from an injected probe/signer failure — the L0 liveness contract is
+  that the monitor loop never dies — and two carry recovery logic
+  (`healthy = False`; early `return`), so they cannot become suppress; they
+  keep `except Exception` and gain a per-line `# noqa: BLE001` with a
+  one-line reason. The file's entry is removed from
+  `[tool.ruff.lint.per-file-ignores]`; no behavior change.
 - **M-LINT-1 PR-5: `l0/lease.py` SIM105+BLE001 debt cleared** (issue bst-sa#8,
   follow-up to PR-4). The inner best-effort `lease_issuance_failed` sink-log
   try/except-Exception-pass in `LeaseTracker.issue` becomes
