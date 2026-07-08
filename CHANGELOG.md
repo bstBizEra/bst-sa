@@ -38,6 +38,12 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Changed
 
+- **M-LINT-1 PR-2: test-file ruff debt cleared** (issue bst-sa#8, follow-up to
+  PR-1). Pure style, zero behavior: `dict(...)` keyword calls become dict
+  literals in `tests/test_export_cost.py` (C408 ×13) and
+  `tests/test_maw_controller.py` (C408 ×1); the tamper-signature if/else in
+  `tests/test_l0_shim.py` becomes ruff's suggested ternary (SIM108). All three
+  entries removed from `[tool.ruff.lint.per-file-ignores]`.
 - **M-LINT-1 PR-1: `scripts/refresh-manifests.py` ruff debt cleared** (issue
   bst-sa#8, follow-up to M-CI-1). Deleted the dead 3.10-compat mid-import
   alias `UTC = timezone.utc` (repo requires ≥3.13) in favor of
