@@ -44,3 +44,6 @@ strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "mission_evals: machine-checkable acceptance evals for a mission (D4, issue #6)",
+]
