@@ -92,10 +92,7 @@ def build_signed_manifest(
         "capabilities": capabilities,
     }
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    if tamper_signature:
-        sig_hex = "00" * 64
-    else:
-        sig_hex = priv.sign(payload).hex()
+    sig_hex = "00" * 64 if tamper_signature else priv.sign(payload).hex()
     doc["signature"] = sig_hex
     path = tmp_path / file_name
     path.write_text(json.dumps(doc))

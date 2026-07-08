@@ -97,7 +97,7 @@ def test_conversion_per_entry_type(entry: str, ctype: str, ratio: float) -> None
 
 def test_stage_applicability() -> None:
     """All fees set; only the entry point's applicable stages contribute."""
-    fees = dict(wet_usd=1.0, hulling_usd=1.0, grading_usd=1.0, reject_pct=0.0)
+    fees = {"wet_usd": 1.0, "hulling_usd": 1.0, "grading_usd": 1.0, "reject_pct": 0.0}
 
     def mk(e):
         return ExportParams(
@@ -115,13 +115,13 @@ def test_stage_applicability() -> None:
 
 
 def test_reject_divide() -> None:
-    base = dict(
-        entry_point="green",
-        coffee_type="arabica",
-        conversion_ratio=1.0,
-        grading_usd=0.0,
-        margin=0.0,
-    )
+    base = {
+        "entry_point": "green",
+        "coffee_type": "arabica",
+        "conversion_ratio": 1.0,
+        "grading_usd": 0.0,
+        "margin": 0.0,
+    }
     assert (
         cost_breakdown(1.0, ExportParams(reject_pct=0.5, **base))["reject_adjusted"]
         == 2.0
@@ -150,63 +150,63 @@ def test_levy_zero_means_fob_equals_before() -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        dict(
-            entry_point="cherryX",
-            coffee_type="arabica",
-            conversion_ratio=1.0,
-            reject_pct=0.0,
-        ),
-        dict(
-            entry_point="cherry",
-            coffee_type="liberica",
-            conversion_ratio=1.0,
-            reject_pct=0.0,
-        ),
-        dict(
-            entry_point="cherry",
-            coffee_type="arabica",
-            conversion_ratio=0.0,
-            reject_pct=0.0,
-        ),
-        dict(
-            entry_point="cherry",
-            coffee_type="arabica",
-            conversion_ratio=-1.0,
-            reject_pct=0.0,
-        ),
-        dict(
-            entry_point="cherry",
-            coffee_type="arabica",
-            conversion_ratio=1.0,
-            reject_pct=1.0,
-        ),
-        dict(
-            entry_point="cherry",
-            coffee_type="arabica",
-            conversion_ratio=1.0,
-            reject_pct=-0.1,
-        ),
-        dict(
-            entry_point="cherry",
-            coffee_type="arabica",
-            conversion_ratio=1.0,
-            reject_pct=0.0,
-            margin=1.0,
-        ),
-        dict(
-            entry_point="cherry",
-            coffee_type="arabica",
-            conversion_ratio=1.0,
-            reject_pct=0.0,
-            export_levy_pct=1.5,
-        ),
-        dict(
-            entry_point="cherry",
-            coffee_type="arabica",
-            conversion_ratio=1.0,
-            reject_pct=0.0,
-            hulling_usd=-1.0,
-        ),
+        {
+            "entry_point": "cherryX",
+            "coffee_type": "arabica",
+            "conversion_ratio": 1.0,
+            "reject_pct": 0.0,
+        },
+        {
+            "entry_point": "cherry",
+            "coffee_type": "liberica",
+            "conversion_ratio": 1.0,
+            "reject_pct": 0.0,
+        },
+        {
+            "entry_point": "cherry",
+            "coffee_type": "arabica",
+            "conversion_ratio": 0.0,
+            "reject_pct": 0.0,
+        },
+        {
+            "entry_point": "cherry",
+            "coffee_type": "arabica",
+            "conversion_ratio": -1.0,
+            "reject_pct": 0.0,
+        },
+        {
+            "entry_point": "cherry",
+            "coffee_type": "arabica",
+            "conversion_ratio": 1.0,
+            "reject_pct": 1.0,
+        },
+        {
+            "entry_point": "cherry",
+            "coffee_type": "arabica",
+            "conversion_ratio": 1.0,
+            "reject_pct": -0.1,
+        },
+        {
+            "entry_point": "cherry",
+            "coffee_type": "arabica",
+            "conversion_ratio": 1.0,
+            "reject_pct": 0.0,
+            "margin": 1.0,
+        },
+        {
+            "entry_point": "cherry",
+            "coffee_type": "arabica",
+            "conversion_ratio": 1.0,
+            "reject_pct": 0.0,
+            "export_levy_pct": 1.5,
+        },
+        {
+            "entry_point": "cherry",
+            "coffee_type": "arabica",
+            "conversion_ratio": 1.0,
+            "reject_pct": 0.0,
+            "hulling_usd": -1.0,
+        },
     ],
 )
 def test_validation_errors(kwargs: dict) -> None:
@@ -245,26 +245,26 @@ def test_replace_keeps_validation() -> None:
 def _mode_preflight(delivery_mode: str, **over) -> ExportParams:
     """The §6 exact stack: exw == 10.00, add-ons inland .50/clear .25/docs .25/
     border .25/transit .50/thc .25/bonded .50, levy 0 — overridable per case."""
-    base = dict(
-        entry_point="parchment",
-        coffee_type="arabica",
-        conversion_ratio=1.25,
-        reject_pct=0.25,
-        hulling_usd=0.25,
-        grading_usd=0.25,
-        packaging_usd=0.50,
-        warehousing_usd=0.50,
-        margin=0.50,
-        inland_usd=0.50,
-        clearance_usd=0.25,
-        docs_usd=0.25,
-        border_usd=0.25,
-        transit_usd=0.50,
-        thc_usd=0.25,
-        bonded_delivery_usd=0.50,
-        export_levy_pct=0.0,
-        delivery_mode=delivery_mode,
-    )
+    base = {
+        "entry_point": "parchment",
+        "coffee_type": "arabica",
+        "conversion_ratio": 1.25,
+        "reject_pct": 0.25,
+        "hulling_usd": 0.25,
+        "grading_usd": 0.25,
+        "packaging_usd": 0.50,
+        "warehousing_usd": 0.50,
+        "margin": 0.50,
+        "inland_usd": 0.50,
+        "clearance_usd": 0.25,
+        "docs_usd": 0.25,
+        "border_usd": 0.25,
+        "transit_usd": 0.50,
+        "thc_usd": 0.25,
+        "bonded_delivery_usd": 0.50,
+        "export_levy_pct": 0.0,
+        "delivery_mode": delivery_mode,
+    }
     base.update(over)
     return ExportParams(**base)
 
@@ -330,9 +330,12 @@ def test_default_mode_breakdown_byte_identical() -> None:
 
 def test_delivery_mode_validation() -> None:
     """A bad delivery_mode and a negative bonded_delivery_usd both raise ValueError."""
-    common = dict(
-        entry_point="green", coffee_type="arabica", conversion_ratio=1.0, reject_pct=0.0
-    )
+    common = {
+        "entry_point": "green",
+        "coffee_type": "arabica",
+        "conversion_ratio": 1.0,
+        "reject_pct": 0.0,
+    }
     with pytest.raises(ValueError):
         ExportParams(delivery_mode="dap_bonded_da_nang", **common)
     with pytest.raises(ValueError):

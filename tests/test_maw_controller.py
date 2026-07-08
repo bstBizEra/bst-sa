@@ -66,7 +66,7 @@ def test_approved_routes_build() -> None:
 
 def test_ci_pending_awaits() -> None:
     """An open PR with CI pending (or not yet reporting) waits on CI."""
-    base = dict(archi_plan_posted=True, human_approved=True, pr_open=True)
+    base = {"archi_plan_posted": True, "human_approved": True, "pr_open": True}
     assert next_action(make_state(**base, ci="pending")).kind == "await_ci"
     assert next_action(make_state(**base, ci="none")).kind == "await_ci"
 
