@@ -48,7 +48,6 @@ ignore = ["E501"]
 # SIM10x/C408/E402/UP017: style debt to be cleaned in narrow follow-up PRs
 # (a cross-cutting cleanup here would trip every per-feature scope guard).
 [tool.ruff.lint.per-file-ignores]
-"scripts/refresh-manifests.py" = ["E402", "UP017"]
 "src/bst_coffee/exchange_rate.py" = ["BLE001"]
 "src/bst_coffee/fx_cache.py" = ["BLE001"]
 "src/bst_coffee/pipeline_runner.py" = ["BLE001"]

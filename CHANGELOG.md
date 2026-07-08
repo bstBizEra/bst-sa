@@ -36,6 +36,15 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   applies; the legacy untyped `+1` NEVER applies to a gate that emitted a
   typed interrupt). `controller.py` untouched (zero-diff acceptance test).
 
+### Changed
+
+- **M-LINT-1 PR-1: `scripts/refresh-manifests.py` ruff debt cleared** (issue
+  bst-sa#8, follow-up to M-CI-1). Deleted the dead 3.10-compat mid-import
+  alias `UTC = timezone.utc` (repo requires ≥3.13) in favor of
+  `from datetime import UTC`, making the import block contiguous — one
+  deletion clears E402 ×4 + UP017. The file's entry is removed from
+  `[tool.ruff.lint.per-file-ignores]`; no behavior change.
+
 ## [0.40.0] — 2026-07-07
 
 ### Added
