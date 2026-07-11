@@ -35,6 +35,7 @@ bst-coffee.toml
 # Secrets / key material — NEVER commit (added 2026-06-12 secret-exposure audit)
 keys/*.pem
 keys/*.key.pem
+keys/*.key
 keys/bst-sa-agent.app-id
 keys/bst-sa-*.app-id
 keys/bst-sa-agent.private-key.pem

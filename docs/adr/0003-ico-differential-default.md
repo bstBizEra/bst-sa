@@ -11,7 +11,7 @@ self-documenting format spec for ADR-0002+; the index lives in README.md.
 
 ## Status
 
-Proposed
+Accepted — Option C (doc-only fix). Implementation: update ico_pricing.py comment, add channel-range table to docs, update CLI help text. Closes #309 on implementing PR. SARCHI 2026-06-28.
 
 ## Context
 

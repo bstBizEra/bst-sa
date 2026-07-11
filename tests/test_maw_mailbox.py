@@ -165,6 +165,8 @@ def test_no_unrelated_modifications() -> None:
     expected = {
         # docs(adr): #271 context-compression-gateway — roadmap ADR + token rule.
         "docs/adr/0002-context-compression-gateway.md",
+        "docs/adr/0003-ico-differential-default.md",
+        "docs/adr/0006-multi-issue-concurrency.md",
         # spike: #269 BizEra-ERP GL kernel — Stage-4 prototype.
         "spikes/bizera-erp-gl/README.md",
         "spikes/bizera-erp-gl/coffee_demo.py",
@@ -390,6 +392,7 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_index.py",
         # docs(memory): #212 memory-architecture playbook (Phase 1 task 4 of #207).
         "knowledge/playbooks/memory-architecture.md",
+        "knowledge/playbooks/multi-repo-governance.md",
         # feat(maw): #216 rrr-coverage advisory on the P4 status board.
         "src/bst_coffee/maw/status.py",
         # feat(coffee): #218 suggested retail price (--margin) in bst-coffee report.
