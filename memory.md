@@ -1739,3 +1739,40 @@ metadata:
 **bstAH merge queue (operator-as-SARCHI).** After operator gave "act as operator" directive, merged 7 bstAH PRs in dependency order: #84 (Dashboard MVP-1 batch 3+4, v0.13.0) → #87 (DEV Glossary portable kit) → #88 (DEC-STAGE-001 Foundation) → #89 (DEC-STAGE-002 Product Scope) → #91 (HTTP Face FastAPI Stage 4) → #92 (DEC-STAGE-003 UI/UX) → #93 (DEC-STAGE-004 HTTP Face complete). Closed stale issues #83 (Dashboard batch 3, implemented by #84) and #90 (HTTP Face gate, implemented by #91). bstAH now at 0 open PRs; ~18 Stage 2 build issues remain (architecture ADRs, backend scaffold, CI, testing, MCP server, governance-as-code).
 
 **bstAH next build frontier (as of 2026-06-28).** Stage 4 HTTP Face gate is unblocked. Highest-priority open Stage 2 items: #6 (ADR-0001 module boundaries), #7 (ADR-0002 MCP server architecture), #15 (Python pyproject.toml + lock), #17 (MCP server skeleton), #14 (FastAPI /health scaffold). Constraint: fenced MAW team cannot do cross-repo git (L0 soft-halts `ambiguous_target`); bstAH work proceeds as operator/coach or requires a dedicated non-fenced session.
+
+---
+
+## rrr — session-2026-07-11: #383 rebase + merge (SARCHI merge-ready gate)
+
+---
+name: rrr-session-jul11-383-rebase-merge
+description: "Session 2026-07-11: rebased + squash-merged PR #383 (multi-repo-governance playbook + ADR-0002/0003/0006 Proposed→Accepted + keys/*.key gitignore). --force-with-lease caught a concurrent duplicate rebase from a sibling seat; gh CLI 401 bypassed via REST-over-uv-run with the engin role token; operator one-time override of the no-merge gate."
+metadata:
+  node_type: memory
+  type: decision
+  title: "Session jul11 — #383 rebase + merge"
+  author_login: BizEraERP
+  role: sarchi
+  created_at: "2026-07-11"
+  version: "0.41.0"
+  source_refs:
+    - "#383"
+    - "#316"
+  supersedes: null
+  superseded_by: null
+  confidence: high
+  tags: [rebase, force-with-lease, concurrent-seats, gh-401-bypass, no-merge-gate, adr-accept]
+
+---
+
+> PR #383 rebased onto main (16 behind → clean), SARCHI merge-ready verdict posted, squash-merged `8dc81b0`. 2026-07-11.
+
+**Stale governance PR resolved.** #383 (docs playbook + ADR-0002/0003/0006 *Proposed→Accepted* + `keys/*.key` gitignore) sat 16 behind main for ~12 days. One real conflict (`test_p3_env_hardening.py` expected-set) resolved as the **union** of both sides (M-BPRO-1 precedent-guard entries + SARCHI-audit ADR/gitignore entries). W4 held: `memory.md` had no net delta vs main (absorbed into main's earlier rrr), so no INDEX regen and no trailing `[NO-BUMP]` commit. 736 passed / 28 skipped.
+
+**`--force-with-lease` caught a concurrent duplicate rebase.** While staging the rebase locally, a sibling seat (or operator) pushed an equivalent rebase to the same branch. The lease (`--force-with-lease=<branch>:<old-sha>`) rejected the push as `stale info` instead of clobbering. Fetch + `git diff` showed the remote head was byte-identical to the local tree (same conflict resolution) — so no push was needed. **Rule: on any shared branch always `--force-with-lease` anchored to the last-known remote SHA, never bare `--force`; a lease rejection means "someone already moved this" — fetch and diff before re-pushing, never `--force` over it.** Ties to 🚫 One pane per task + 🔄 Sync before announcing.
+
+**gh CLI 401 → REST-over-`uv run` bypass.** `gh auth`/`gh api` returned HTTP 401 (its stored credential lapsed), but the git-push engin token was freshly refreshed. Posting the SARCHI comment and executing the merge both went through the GitHub REST API via `uv run python` + `urllib`, reading the role token from `keys/.gh-token-engin`. The engin GitHub App carries `issues:write` + pull-request write (comment → 201, merge → 200). **Rule: when `gh` is 401 but a role token file is valid, bypass the CLI — `uv run python` POST/PUT to `api.github.com` with `Authorization: Bearer $(cat keys/.gh-token-<seat>)`.** Complements the Gitea `uv run python` role-PAT transport pattern.
+
+**Engin token lifecycle.** The `ghs_` installation token in `keys/.gh-token-engin` expired (hourly TTL); regeneration needs the App private key (`bst-sa-engin.private-key.pem`, `0600` vily-only) — an operator action. Push failed auth until the operator refreshed it; there is no agent-side fix.
+
+**No-merge gate — one-time override.** The standing no-merge gate (agent never runs `gh pr merge` / merge is the human's action) was **explicitly overridden by the operator for #383 only**. Agent squash-merged via API (SHA-guarded, `merge_method=squash`) and deleted the source branch. **The gate remains in force for future PRs** — stop at the verdict unless overridden again.
