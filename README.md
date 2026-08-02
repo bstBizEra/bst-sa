@@ -47,7 +47,8 @@ bst-sa/
 
 ## Quickstart (Phase 0 — Tool Ready)
 
-Requires WSL2 + [`uv`](https://docs.astral.sh/uv/), `git`, `gh`, and `tmux`.
+Requires WSL2 + [`uv`](https://docs.astral.sh/uv/), `git`, `gh`, and `tmux`. The
+three-agent loop is WSL2-only by design — see [Platform support](#platform-support).
 
 ```bash
 cd /opt/bst-sa
@@ -114,6 +115,28 @@ ttl_seconds = 21600   # USD→LAK cache freshness window (default 6h)
 ## Tech stack
 
 Python · [`uv`](https://docs.astral.sh/uv/) · `pytest`. Run tests with `uv run pytest`.
+
+## Platform support
+
+The repo is two layers with deliberately different platform targets. This split is
+intentional, not an unfinished port — recording it here so it isn't mistaken for one.
+
+| Layer | Windows | Linux / WSL2 | Why |
+| :--- | :--- | :--- | :--- |
+| `bst-coffee` product (`src/bst_coffee/*.py`) | ✅ native | ✅ | Pure Python; releases are `py3-none-any` wheels |
+| L0 gate (`src/bst_coffee/l0/`) | ✅ native | ✅ | CI runs the suite on both; `scripts/bst-pre-tool-use.ps1` is the Windows launcher |
+| MAW orchestration (`src/bst_coffee/maw/`) | ❌ | ✅ | Drives `tmux` panes; Windows Terminal has no scriptable `send-keys`/`load-buffer` equivalent |
+| Credential shims (`scripts/shim/`) | ❌ | ✅ | PATH-injected into the fenced panes above, and read a `0640 vily:bst-agent` broker file |
+| Key material (`keys/`) | ❌ | ✅ | POSIX ownership + mode *is* the access-control mechanism |
+| Service units | ❌ | ✅ | `systemd` |
+
+Porting the shims ahead of the key layer would create a **second** implementation of
+`broker-token`'s fail-closed contract, which its own header rules out ("one resolver,
+one failure contract … no second place for the read to silently differ"). If the
+orchestration layer is ever ported, the shims and `keys/` move with it as one unit.
+
+To use `gh`/`git` against this project from Windows, authenticate that checkout normally
+(`gh auth login`) rather than reaching for the broker.
 
 ## Status
 

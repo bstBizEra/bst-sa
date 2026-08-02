@@ -903,6 +903,7 @@ def test_no_unrelated_modifications() -> None:
         # feat(l0): native Windows support — POSIX assumptions removed from the
         # halt path and the nonce log, plus the PowerShell gate launcher.
         "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.meta.yaml",
         "src/bst_coffee/l0/halt.py",
     }
     anchor = frozenset(
