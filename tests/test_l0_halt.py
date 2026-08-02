@@ -758,6 +758,10 @@ def test_no_unrelated_modifications() -> None:
         # feat(l0): native Windows support — the PowerShell gate launcher.
         "scripts/bst-pre-tool-use.ps1",
         "scripts/bst-pre-tool-use.meta.yaml",
+        # feat: native Windows support — platform launchers, the gate's
+        # PowerShell counterpart, and the transport selection that reaches them.
+        "scripts/respawn-agent.ps1",
+        "scripts/respawn-agent.meta.yaml",
     }
     anchor = frozenset({"src/bst_coffee/l0/halt.py"})
     if not files & anchor:

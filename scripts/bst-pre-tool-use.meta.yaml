@@ -1,5 +1,5 @@
-name: "bst-pre-tool-use.ps1"
-description: "Windows counterpart of bst-pre-tool-use.sh: PreToolUse gate launcher. Resolves an interpreter via uv -> .venv\\Scripts\\python.exe -> python and execs bst_coffee.l0.hook_gate, which makes every authorization decision. Fails CLOSED with exit 2 when no interpreter resolves."
+name: "bst-pre-tool-use.sh + bst-pre-tool-use.ps1"
+description: "PreToolUse gate launcher, one entry per platform. Both resolve an interpreter via uv -> project venv -> system python, probing that each candidate can IMPORT bst_coffee.l0.hook_gate (not merely that it starts), then hand off to the gate, which makes every authorization decision. Both fail CLOSED with exit 2 when no candidate can import the gate. One metadata file because the retention convention drops the extension, so per-platform files would collide on the stem."
 author: "claude"
 created_at: "2026-08-02T00:00:00Z"
 used_count: 0

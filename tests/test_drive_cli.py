@@ -458,6 +458,16 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # feat: native Windows support — platform launchers, the gate's
+        # PowerShell counterpart, and the transport selection that reaches them.
+        "scripts/respawn-agent.ps1",
+        "scripts/respawn-agent.meta.yaml",
+        ".mcp.json",
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.sh",
     }
     anchor = frozenset({"src/bst_coffee/maw/drive_cli.py"})
     if not files & anchor:

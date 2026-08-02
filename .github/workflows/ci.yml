@@ -54,24 +54,31 @@ jobs:
             uv pip install pytest
           fi
 
-      - name: Parse-check the PowerShell gate launcher
+      - name: Parse-check the PowerShell scripts
         # The Windows L0 gate launcher is a fail-closed security path, so a
         # syntax error in it must break the build rather than surface later as
-        # a hook that exits non-2 and silently re-opens the gate. There is no
-        # PowerShell on the Linux leg, hence the guard.
+        # a hook that exits non-2 and silently re-opens the gate. Every .ps1 in
+        # scripts/ is checked rather than a named list, so a new one cannot be
+        # added without coverage. There is no PowerShell on the Linux leg,
+        # hence the guard.
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $errors = $null
-          $null = [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path './scripts/bst-pre-tool-use.ps1'), [ref]$null, [ref]$errors)
-          if ($errors -and $errors.Count -gt 0) {
-            $errors | ForEach-Object {
-              Write-Error ("line {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message)
+          $failed = $false
+          Get-ChildItem -Path ./scripts -Filter *.ps1 -Recurse | ForEach-Object {
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile(
+              $_.FullName, [ref]$null, [ref]$errors)
+            if ($errors -and $errors.Count -gt 0) {
+              $failed = $true
+              $errors | ForEach-Object {
+                Write-Error ("{0} line {1}: {2}" -f $_.Extent.File, $_.Extent.StartLineNumber, $_.Message)
+              }
+            } else {
+              Write-Output "$($_.Name) parses clean."
             }
-            exit 1
           }
-          Write-Output 'bst-pre-tool-use.ps1 parses clean.'
+          if ($failed) { exit 1 }
 
       - name: Run tests
         # Exit code 5 = "no tests collected" → OK during Phase 0.

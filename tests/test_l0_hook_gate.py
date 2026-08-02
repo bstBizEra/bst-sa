@@ -1125,6 +1125,10 @@ def test_no_unrelated_modifications() -> None:
         "scripts/bst-pre-tool-use.ps1",
         "scripts/bst-pre-tool-use.meta.yaml",
         "src/bst_coffee/l0/halt.py",
+        # feat: native Windows support — platform launchers, the gate's
+        # PowerShell counterpart, and the transport selection that reaches them.
+        "scripts/respawn-agent.ps1",
+        "scripts/respawn-agent.meta.yaml",
     }
     anchor = frozenset(
         {"src/bst_coffee/l0/hook_gate.py", "scripts/bst-pre-tool-use.sh"}
