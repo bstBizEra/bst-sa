@@ -106,6 +106,139 @@ def test_w3_fails_on_non_clean_mergeable_state(tmp_path: Path) -> None:
     assert "W3" in result.stderr and "FAIL" in result.stderr
 
 
+# --- install-git-hooks.sh: arming the gate -------------------------------
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = REPO_ROOT / "scripts" / "install-git-hooks.sh"
+
+
+def _install(hooks_dir: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(INSTALLER), *args],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        env={**os.environ, "BST_HOOKS_DIR": str(hooks_dir)},
+    )
+
+
+def test_installer_writes_an_executable_pre_push_hook(tmp_path: Path) -> None:
+    """The gate existed and was tested for weeks while .git/hooks stayed empty.
+
+    A gate that is written but never armed enforces nothing, so the installer's
+    only real job is that the hook lands and is runnable.
+    """
+    hooks = tmp_path / "hooks"
+    result = _install(hooks)
+
+    assert result.returncode == 0, result.stderr
+    hook = hooks / "pre-push"
+    assert hook.exists()
+    assert os.access(hook, os.X_OK), "hook must be executable or git ignores it"
+    assert "pre-push-gate.sh" in hook.read_text(encoding="utf-8")
+
+
+def test_installing_twice_is_idempotent(tmp_path: Path) -> None:
+    hooks = tmp_path / "hooks"
+    assert _install(hooks).returncode == 0
+    first = (hooks / "pre-push").read_text(encoding="utf-8")
+    assert _install(hooks).returncode == 0
+    assert (hooks / "pre-push").read_text(encoding="utf-8") == first
+
+
+def test_installer_refuses_to_clobber_a_foreign_hook(tmp_path: Path) -> None:
+    """An operator's own hook is left alone.
+
+    Overwriting someone's pre-push hook to install a convenience is not a trade
+    this script gets to make silently — the refusal is the feature.
+    """
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    foreign = hooks / "pre-push"
+    foreign.write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
+
+    result = _install(hooks)
+
+    assert result.returncode == 1
+    assert "REFUSED" in result.stderr
+    assert foreign.read_text(encoding="utf-8") == "#!/bin/sh\necho mine\n"
+
+
+def test_force_replaces_a_foreign_hook(tmp_path: Path) -> None:
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    (hooks / "pre-push").write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
+
+    assert _install(hooks, "--force").returncode == 0
+    assert "pre-push-gate.sh" in (hooks / "pre-push").read_text(encoding="utf-8")
+
+
+def test_uninstall_removes_only_our_hook(tmp_path: Path) -> None:
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    foreign = hooks / "pre-push"
+    foreign.write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
+
+    assert _install(hooks, "--uninstall").returncode == 0
+    assert foreign.exists(), "a hook we did not install must survive --uninstall"
+
+    assert _install(hooks, "--force").returncode == 0
+    assert _install(hooks, "--uninstall").returncode == 0
+    assert not (hooks / "pre-push").exists()
+
+
+def test_the_installed_hook_fails_the_push_when_the_gate_fails(
+    tmp_path: Path,
+) -> None:
+    """A gate that warns and lets the push through is a log line, not a gate.
+
+    Drives the real hook with a stale rebase state (W2) and asserts a non-zero
+    exit, which is what git reads to abort the push.
+    """
+    hooks = tmp_path / "hooks"
+    assert _install(hooks).returncode == 0
+    fake_git = tmp_path / "fake-git"
+    (fake_git / "rebase-merge").mkdir(parents=True)
+
+    result = subprocess.run(
+        ["bash", str(hooks / "pre-push")],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        env={**os.environ, "BST_GIT_DIR": str(fake_git)},
+    )
+
+    assert result.returncode != 0, (
+        f"a failing gate must abort the push; got exit 0. stderr={result.stderr!r}"
+    )
+
+
+def test_the_installed_hook_reports_a_missing_gate_instead_of_dying(
+    tmp_path: Path,
+) -> None:
+    """A clone predating the gate must not have every push blocked by a stack trace.
+
+    The absence is reported on stderr and the push proceeds — loud, not silent,
+    and not fatal.
+    """
+    hooks = tmp_path / "hooks"
+    assert _install(hooks).returncode == 0
+    empty_repo = tmp_path / "empty"
+    empty_repo.mkdir()
+    subprocess.run(["git", "init", "-q", "."], cwd=str(empty_repo), check=True)
+
+    result = subprocess.run(
+        ["bash", str(hooks / "pre-push")],
+        capture_output=True,
+        text=True,
+        cwd=str(empty_repo),
+    )
+
+    assert result.returncode == 0
+    assert "SKIPPED" in result.stderr
+
+
 def test_no_unrelated_modifications() -> None:
     """Branch diff vs main only touches the pre-push-gate surface (#350).
 
