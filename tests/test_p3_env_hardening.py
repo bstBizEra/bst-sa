@@ -213,6 +213,10 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-git-hooks.meta.yaml",
         "scripts/install-git-hooks.sh",
         "tests/test_adr_index.py",
+        "scripts/check-memory-index.meta.yaml",
+        "scripts/check-memory-index.py",
+        "scripts/pre-push-gate.sh",
+        "tests/test_self_description.py",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable
