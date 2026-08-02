@@ -7,7 +7,11 @@
 
 ## Status
 
-**Phase 1 ✅ + Phase 2 ✅ — coffee pipeline 5/5 shipped + rename refactor ✓. All merged green, zero rollbacks.** L0 enforcement layer in progress: G1 ✅ G3 ✅ G4 ✅ G5 ✅ G6 ✅ M0-G1 ✅. Spec v0.4 final: **12 fail-closed** (G2-R2-#5 demoted audit-only per #77), 9 risks, 3 trust roots, 15 runbook reqs, 17 audit subtypes. M0-G2 (GitHub App identity) + M0-G5 (OS sandbox) pending operator provisioning.
+**v0.41.0 (2026-07-08) — eval-first missions.** Phase 1 ✅ + Phase 2 ✅: the coffee pipeline shipped 5/5 and the rename refactor landed, all green with zero rollbacks. The L0 enforcement layer is complete — G1 ✅ G3 ✅ G4 ✅ G5 ✅ G6 ✅ M0-G1 ✅ — against spec v0.4 final: **12 fail-closed** (G2-R2-#5 demoted audit-only per #77), 9 risks, 3 trust roots, 15 runbook reqs, 17 audit subtypes. Since ~v0.36 work has been organised as Gitea **M-missions**; v0.41.0 made missions eval-first, so a mission carries machine-checkable acceptance evals and prose does not qualify.
+
+Still pending an operator, not an agent: M0-G2 (GitHub App identity), M0-G5 (OS sandbox), and — as of 2026-08-02 — re-minting the L0 manifests, which expired 2026-07-14 (see issue #405).
+
+> Keep the version in this paragraph current: `tests/test_self_description.py` asserts it matches `pyproject.toml`. This section had described the Phase 1/2 era for months, so an agent reading it to orient itself started from a state the project had long left.
 
 ## Locked design decisions (don't re-litigate)
 
@@ -45,6 +49,11 @@ Three objective triggers — (a) ≥3 clean applications across distinct tasks, 
 | Update every scope guard before pushing | (b) 3 recurrences (#89, #91, #114) | #113 |
 | Review notes become issues, not fixes | (a) 3 apps (#108, #109, #110) | #119 |
 | Agent-worktree git/gh only under worktree owner | (b) 4 recurrences (#59/#132/#133×2 posts) | #135 |
+| Scope guard skip-anchor must reference PR-unique files only | (b) 2 occurrences (#343 tripped on #329, #340; hotfix #344) | #344 |
+| Abort any stale rebase state before starting a new rebase | (b) 3 occurrences (sarchi-fail-to-skill-2026-06-25, feat/p2-mission-templates) | 2026-06-26 rrr |
+| Check GitHub mergeability via API before `gh pr merge` | (b) 3 occurrences (PRs #329, #340 — 2+ retry cycles each) | 2026-06-26 rrr |
+| Coach/operator git on shared repo runs via `sg bst-agent` | (b) 2 occurrences (#137 capstone seam 5; #60-era ownership) | capstone rrr |
+| Fenced commands use BARE `uv run …` — no `PATH=` prefix, no pipes | (b) surfaced live (REV `capability_denied` during #190) | capstone rrr |
 
 ## Archive: Phase 1/2 + Governance (2026-06-06/07)
 

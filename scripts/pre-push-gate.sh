@@ -57,8 +57,27 @@ done <<< "$STAGED"
 if $memory_staged; then
     if $index_staged; then
         printf 'BST-GATE [OK]   W4: memory/INDEX.md staged alongside memory.md\n'
+    # "INDEX staged" was a proxy for "INDEX fresh", and the proxy is wrong for any
+    # memory.md edit outside the indexed sections — the Status header or the
+    # promoted-rules ledger, say. Regenerating then produces no diff, so there is
+    # nothing to stage and the check became unsatisfiable: the only way past it was
+    # --no-verify, which disables W2 and W3 as well. A gate that can only be
+    # obeyed by being switched off is worse than no gate.
+    #
+    # So test the intent directly: regenerate into a scratch copy and compare. A
+    # matching index IS fresh, whether or not this commit touched it.
+    # check-memory-index.py answers "is it stale?" and writes nothing.
+    # gen-memory-index.py cannot be used here: it always writes, and it resolves
+    # its target from __file__ rather than its arguments, so calling it would
+    # rewrite the real index as a side effect of asking a question.
+    # cd to this script's own project for `uv run` — REPO_ROOT is overridable for
+    # tests and may hold only a memory/ fixture, with no project for uv to resolve.
+    elif w4_here="$(cd "$(dirname "$0")/.." && pwd)" \
+        && command -v uv >/dev/null 2>&1 \
+        && (cd "$w4_here" && uv run python scripts/check-memory-index.py "$REPO_ROOT") >/dev/null 2>&1; then
+        printf 'BST-GATE [OK]   W4: memory/INDEX.md is already current\n'
     else
-        printf 'BST-GATE [FAIL] W4: memory.md staged but memory/INDEX.md is not — regen: uv run python scripts/gen-memory-index.py . memory.md\n' >&2
+        printf 'BST-GATE [FAIL] W4: memory.md staged and memory/INDEX.md is stale — regen: uv run python scripts/gen-memory-index.py\n' >&2
         FAILED=1
     fi
 else
