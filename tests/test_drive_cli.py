@@ -131,7 +131,7 @@ def _done_drive():
 
 
 def test_default_dispatcher_uses_env_window(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The default TmuxDispatcher targets ``BST_TMUX_WINDOW`` when set (#237 enabler).
+    """The default transport targets ``BST_TMUX_WINDOW`` when set (#237 enabler).
 
     No dispatcher is injected, so ``main`` constructs the default — monkeypatched
     here to capture its kwargs (never touches real tmux). The fake ``drive_fn``
@@ -139,11 +139,11 @@ def test_default_dispatcher_uses_env_window(monkeypatch: pytest.MonkeyPatch) -> 
     """
     captured: dict = {}
 
-    def fake_tmux(**kwargs):
+    def fake_factory(**kwargs):
         captured.update(kwargs)
         return object()
 
-    monkeypatch.setattr(drive_cli, "TmuxDispatcher", fake_tmux)
+    monkeypatch.setattr(drive_cli, "make_dispatcher", fake_factory)
     monkeypatch.setenv("BST_TMUX_WINDOW", "ai-bst-sa:0")
     code = drive_cli.main(["237"], reader=object(), drive_fn=_done_drive())
     assert code == 0
@@ -156,11 +156,11 @@ def test_default_dispatcher_window_defaults_to_brain(
     """With ``BST_TMUX_WINDOW`` unset, the default window stays ``brain`` (no change)."""
     captured: dict = {}
 
-    def fake_tmux(**kwargs):
+    def fake_factory(**kwargs):
         captured.update(kwargs)
         return object()
 
-    monkeypatch.setattr(drive_cli, "TmuxDispatcher", fake_tmux)
+    monkeypatch.setattr(drive_cli, "make_dispatcher", fake_factory)
     monkeypatch.delenv("BST_TMUX_WINDOW", raising=False)
     code = drive_cli.main(["237"], reader=object(), drive_fn=_done_drive())
     assert code == 0
@@ -170,12 +170,12 @@ def test_default_dispatcher_window_defaults_to_brain(
 def test_injected_dispatcher_skips_window_construction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An injected dispatcher bypasses TmuxDispatcher entirely — env is irrelevant."""
+    """An injected dispatcher bypasses the factory entirely — env is irrelevant."""
 
     def boom(**kwargs):  # pragma: no cover - must never run
-        raise AssertionError("TmuxDispatcher constructed despite injected dispatcher")
+        raise AssertionError("dispatcher constructed despite an injected one")
 
-    monkeypatch.setattr(drive_cli, "TmuxDispatcher", boom)
+    monkeypatch.setattr(drive_cli, "make_dispatcher", boom)
     monkeypatch.setenv("BST_TMUX_WINDOW", "ai-bst-sa:0")
     code = drive_cli.main(
         ["237"], reader=object(), dispatcher=object(), drive_fn=_done_drive()

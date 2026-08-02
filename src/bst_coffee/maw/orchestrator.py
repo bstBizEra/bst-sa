@@ -39,6 +39,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -1276,3 +1277,49 @@ class SubprocessDispatcher(_SignedDispatcherBase):
 def _default_seat_cwd(pane: int) -> Path:
     """Worktree for a seat: ``<repo>/agents/<pane>``, mirroring the pane layout."""
     return Path(__file__).resolve().parents[3] / "agents" / str(pane)
+
+
+#: Selects the mission transport. Unset follows the platform.
+TRANSPORT_ENV: str = "BST_MAW_TRANSPORT"
+_TRANSPORTS: tuple[str, ...] = ("tmux", "subprocess")
+
+
+def make_dispatcher(
+    *,
+    window: str = "brain",
+    env: Mapping[str, str] | None = None,
+    platform: str | None = None,
+) -> Dispatcher:
+    """Build the mission transport this deployment should use.
+
+    ``BST_MAW_TRANSPORT`` chooses explicitly — ``tmux`` or ``subprocess``. Unset,
+    the choice follows the platform: tmux does not exist on Windows, so defaulting
+    to it there would surface as a FileNotFoundError from a subprocess call in the
+    middle of a dispatch, long after the run looked healthy. Choosing at startup
+    turns that into a decision rather than a crash.
+
+    An unrecognised value is a hard error, never a silent fallback to the default:
+    a typo in the deployment env would otherwise select a transport the operator
+    did not ask for, which on this seam means missions delivered by a mechanism
+    nobody chose.
+    """
+    env = os.environ if env is None else env
+    platform = sys.platform if platform is None else platform
+
+    choice = env.get(TRANSPORT_ENV, "").strip().lower()
+    if not choice:
+        choice = "subprocess" if platform == "win32" else "tmux"
+
+    if choice == "subprocess":
+        return SubprocessDispatcher()
+    if choice == "tmux":
+        if platform == "win32":
+            raise ValueError(
+                f"{TRANSPORT_ENV}=tmux is not available on Windows — "
+                f"tmux has no Windows build; use 'subprocess'"
+            )
+        return TmuxDispatcher(window=window)
+
+    raise ValueError(
+        f"unknown {TRANSPORT_ENV}={choice!r}; expected one of {_TRANSPORTS}"
+    )

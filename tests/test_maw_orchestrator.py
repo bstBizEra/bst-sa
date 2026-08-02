@@ -1517,6 +1517,62 @@ def test_subprocess_dispatcher_runs_each_seat_in_its_own_worktree() -> None:
     ), f"seat 2 must run in its own worktree; got {calls[0][1]['cwd']!r}"
 
 
+# --- make_dispatcher: transport selection ----------------------------------
+
+
+def test_make_dispatcher_defaults_to_tmux_on_posix() -> None:
+    """Unset env on POSIX keeps the existing behaviour — no silent switch."""
+    d = orchestrator_mod.make_dispatcher(env={}, platform="linux")
+    assert isinstance(d, TmuxDispatcher)
+
+
+def test_make_dispatcher_defaults_to_subprocess_on_windows() -> None:
+    """Windows gets the portable transport without needing configuration.
+
+    Defaulting to tmux there would surface as a FileNotFoundError from inside a
+    dispatch — long after the run looked healthy — rather than as a decision.
+    """
+    d = orchestrator_mod.make_dispatcher(env={}, platform="win32")
+    assert isinstance(d, orchestrator_mod.SubprocessDispatcher)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("subprocess", "SubprocessDispatcher"),
+        ("tmux", "TmuxDispatcher"),
+        ("  SubProcess  ", "SubprocessDispatcher"),  # trimmed + case-folded
+    ],
+)
+def test_make_dispatcher_honours_an_explicit_transport(
+    value: str, expected: str
+) -> None:
+    d = orchestrator_mod.make_dispatcher(
+        env={orchestrator_mod.TRANSPORT_ENV: value}, platform="linux"
+    )
+    assert type(d).__name__ == expected
+
+
+def test_make_dispatcher_rejects_an_unknown_transport() -> None:
+    """A typo must fail loudly, never fall back to the default.
+
+    Silently defaulting would deliver missions by a mechanism the operator did
+    not choose, on the one seam where that matters most.
+    """
+    with pytest.raises(ValueError, match="unknown"):
+        orchestrator_mod.make_dispatcher(
+            env={orchestrator_mod.TRANSPORT_ENV: "tmix"}, platform="linux"
+        )
+
+
+def test_make_dispatcher_rejects_tmux_on_windows() -> None:
+    """Explicitly asking for tmux on Windows is refused at startup, not at dispatch."""
+    with pytest.raises(ValueError, match="not available on Windows"):
+        orchestrator_mod.make_dispatcher(
+            env={orchestrator_mod.TRANSPORT_ENV: "tmux"}, platform="win32"
+        )
+
+
 def test_no_unrelated_modifications() -> None:
     """Branch diff vs main only touches the orchestrator surface (#151).
 
@@ -1885,6 +1941,16 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # skills: operator-defined playbooks recovered from the pre-sync local
+        # branch (2026-07-10) — they existed on no remote and were cherry-picked
+        # onto this branch before the cross-platform work began.
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        # feat(l0)/feat(maw): native Windows support — the PowerShell gate
+        # launcher and the gitea-mcp command fix that came with it.
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        ".mcp.json",
     }
     anchor = frozenset({"src/bst_coffee/maw/orchestrator.py"})
     if not files & anchor:
