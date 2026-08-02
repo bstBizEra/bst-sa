@@ -306,6 +306,9 @@ def test_no_unrelated_modifications() -> None:
         # guard-allowlist fixpoint: the guards' own files entered the diff
         "tests/test_memory_fts.py",
         "tests/test_status_board.py",
+        # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
+        ".gitignore",
+        "CLAUDE.md",
     }
     anchor = frozenset({"CONTRIBUTORS.md"})
     if not files & anchor:

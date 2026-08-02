@@ -207,6 +207,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_concurrency.py",
         "tests/test_memory_fts.py",
         "tests/test_status_board.py",
+        # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
+        "CLAUDE.md",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable

@@ -205,6 +205,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_index.py",
         "tests/test_scope_guard_anchors.py",
         "tests/test_status_board.py",
+        # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
+        ".gitignore",
+        "CLAUDE.md",
     }
     anchor = frozenset({"scripts/pre-push-gate.sh"})
     if not files & anchor:
