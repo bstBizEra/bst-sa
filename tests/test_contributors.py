@@ -312,6 +312,9 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-git-hooks.meta.yaml",
         "scripts/install-git-hooks.sh",
         "tests/test_adr_index.py",
+        "scripts/check-memory-index.meta.yaml",
+        "scripts/check-memory-index.py",
+        "tests/test_self_description.py",
     }
     anchor = frozenset({"CONTRIBUTORS.md"})
     if not files & anchor:

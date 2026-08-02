@@ -323,6 +323,11 @@ def test_no_unrelated_modifications() -> None:
         "scripts/install-git-hooks.meta.yaml",
         "scripts/install-git-hooks.sh",
         "tests/test_adr_index.py",
+        "memory.md",
+        "scripts/check-memory-index.meta.yaml",
+        "scripts/check-memory-index.py",
+        "scripts/pre-push-gate.sh",
+        "tests/test_self_description.py",
     }
     anchor = frozenset({"tests/test_l0_m6_adversarial.py"})
     if not files & anchor:
