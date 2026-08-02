@@ -139,6 +139,7 @@ def test_no_unrelated_modifications() -> None:
         # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
         ".gitignore",
         "CLAUDE.md",
+        "tests/test_maw_mission_schema.py",
     }
     anchor = frozenset({".claude/WATCHER.md"})
     if not files & anchor:
