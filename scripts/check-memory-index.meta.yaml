@@ -1,0 +1,11 @@
+name: "check-memory-index.py"
+description: "Read-only freshness check for memory/INDEX.md, used by the W4 pre-push check. Reuses gen-memory-index.py's pure build_index so the two cannot disagree about what 'current' means, and compares against the file without writing. Exists because gen-memory-index.py always writes and resolves its target from __file__ rather than its arguments, so a gate calling it would rewrite the real index as a side effect of asking a question. Exit 0 current, 1 stale, 2 cannot tell."
+author: "claude"
+created_at: "2026-08-03T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "validation"
+approved_by: []
+has_tests: true
+security_reviewed: false
