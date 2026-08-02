@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -330,7 +331,7 @@ def test_two_hook_calls_same_session_both_allow(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_enforcement_mode_e2e(tmp_path: Path) -> None:
+def test_m6_enforcement_e2e(tmp_path: Path) -> None:
     """M6 standing AC: 4-call end-to-end enforcement gate with shared nonce-log.
 
     Proves enforcement at the actual deployment boundary (subprocess, file I/O,
@@ -649,6 +650,50 @@ def test_powershell_launcher_fails_closed_with_no_interpreter(tmp_path: Path) ->
 
     assert result.returncode == 2, (
         f"expected fail-closed exit 2; got {result.returncode} stderr={result.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The constitution may not name a test that does not exist
+# ---------------------------------------------------------------------------
+
+
+def test_agents_md_only_names_tests_that_exist() -> None:
+    """Every ``test_*`` AGENTS.md requires must be collectable.
+
+    AGENTS.md:67 makes ``test_m6_enforcement_e2e`` a hard REV stop: "REV **must
+    Request-Changes** if this test is absent or weakened". For weeks the suite
+    spelled it ``test_enforcement_mode_e2e``, so the documented command selected
+    nothing and exited "no tests ran" — a reviewer following the rule literally
+    got a silent pass on the repo's most safety-critical gate. That is the exact
+    vacuous-pass failure the enforcement playbook itself warns about.
+
+    Renaming the test fixed the instance. This test fixes the *class*: a rule
+    that names a test is now a checkable claim rather than a hopeful one. It
+    reads AGENTS.md rather than hard-coding names, so a future rule citing a new
+    test is covered the day it is written.
+    """
+    agents_md = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    cited = set(re.findall(r"\btest_[a-z0-9_]+\b", agents_md))
+    # Names that are module or directory references, not test functions.
+    cited = {n for n in cited if not n.startswith("tests")}
+    if not cited:
+        pytest.skip("AGENTS.md cites no test names")
+
+    defined: set[str] = set()
+    for path in (REPO_ROOT / "tests").glob("test_*.py"):
+        defined.update(
+            re.findall(
+                r"^def (test_[a-z0-9_]+)", path.read_text(encoding="utf-8"), re.M
+            )
+        )
+
+    missing = sorted(cited - defined)
+    assert not missing, (
+        f"AGENTS.md names tests that do not exist: {missing}. A rule that cites a "
+        f"non-existent test cannot be enforced — the command selects nothing and "
+        f"reports success. Rename the test to match the rule, or amend the rule "
+        f"in an rrr (AGENTS.md:106)."
     )
 
 

@@ -46,3 +46,28 @@ agents/**/.gh-token
 agents/.bst-agent-gh-token
 keys/manifest-agent*.json
 keys/archive/
+
+# Working trees, vendored binaries and runner state (added 2026-08-02).
+#
+# These were untracked but NOT ignored, which is a different and worse thing: a
+# single `git add -A` would have committed all of it. runner/bopen/.runner holds
+# a live Gitea Actions registration token, so that add was one keystroke from a
+# credential in the history. The pre-existing `.agents/worktrees/` rule below
+# aimed at this but names the old dotted layout; the live one is `agents/`.
+#
+# agents/  — 1.3G of per-seat worktrees that double as the bst-agent HOMEs, so
+#            they carry shell history, .claude session state and nested venvs.
+# bin/     — vendored binaries (gitea-runner, ~22M); belongs in a release step.
+# runner/  — act_runner registration state, including the live token above.
+# repo_sources/ — third-party checkouts. AGENTS.md/global rule 10 keeps these as
+#            immutable reference material; vendoring a nested .git into history
+#            is precisely what that rule forbids.
+agents/
+bin/
+runner/
+repo_sources/
+
+# Claude Code's per-machine permission file. It is machine-local by definition
+# and has carried an inline GH_TOKEN in the allow-list. Until now it was shielded
+# only by the operator's personal ~/.config/git/ignore, which no clone inherits.
+.claude/settings.local.json
