@@ -156,7 +156,11 @@ def test_hmac_chain_integrity(
     assert valid is True
     assert idx is None
     # Confirm there are actually 10 entries.
-    lines = [line for line in log_path.read_text().splitlines() if line.strip()]
+    lines = [
+        line
+        for line in log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     assert len(lines) == 10
 
 
@@ -167,11 +171,11 @@ def test_chain_break_detected(
     for i in range(5):
         client.log_audit({"event_type": "tool_call_authorized", "i": i})
     # Corrupt entry index 3 (0-based): rewrite its payload but keep its stored hmac.
-    lines = log_path.read_text().splitlines()
+    lines = log_path.read_text(encoding="utf-8").splitlines()
     entry = json.loads(lines[3])
     entry.setdefault("payload", {})["tampered"] = True
     lines[3] = json.dumps(entry)
-    log_path.write_text("\n".join(lines) + "\n")
+    log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     valid, idx = verify_chain(log_path=log_path, secret=HMAC_SECRET)
     assert valid is False
     assert idx == 3
@@ -221,7 +225,7 @@ def test_entries_identity_bound(
     """Criterion 6 / matrix #9: every entry includes agent_host_id + received_at."""
     ok = client.log_halt({"event_type": "halt_hard", "reason": "test"})
     assert ok is True
-    line = log_path.read_text().splitlines()[0]
+    line = log_path.read_text(encoding="utf-8").splitlines()[0]
     entry = json.loads(line)
     assert entry["agent_host_id"] == "test-host"
     assert entry["agent_process_pid"] == 4242
@@ -270,7 +274,9 @@ def test_record_event_dispatches_by_event_type(
     client.record_event({"event_type": "halt_hard", "reason": "x"})
     client.record_event({"event_type": "tool_call_authorized", "tool": "t"})
     entries = [
-        json.loads(line) for line in log_path.read_text().splitlines() if line.strip()
+        json.loads(line)
+        for line in log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
     ]
     streams = [e["stream"] for e in entries]
     assert streams == ["halt", "audit"]

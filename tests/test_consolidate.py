@@ -56,8 +56,8 @@ def test_single_pass_then_stop(tmp_path: Path) -> None:
     memory_path = tmp_path / "memory.md"
     agents_path = tmp_path / "AGENTS.md"
     state_path = tmp_path / ".consolidate_state.json"
-    memory_path.write_text(_minimal_memory_with_promotion())
-    agents_path.write_text("# AGENTS\n")
+    memory_path.write_text(_minimal_memory_with_promotion(), encoding="utf-8")
+    agents_path.write_text("# AGENTS\n", encoding="utf-8")
     config = ConsolidateConfig(
         merge_cadence_threshold=5, memory_size_threshold_lines=10000
     )
@@ -146,8 +146,8 @@ def test_never_autocommits(tmp_path: Path) -> None:
     memory_path = tmp_path / "memory.md"
     agents_path = tmp_path / "AGENTS.md"
     state_path = tmp_path / ".consolidate_state.json"
-    memory_path.write_text(_minimal_memory_with_promotion())
-    agents_path.write_text("# AGENTS\n")
+    memory_path.write_text(_minimal_memory_with_promotion(), encoding="utf-8")
+    agents_path.write_text("# AGENTS\n", encoding="utf-8")
     config = ConsolidateConfig(
         merge_cadence_threshold=5, memory_size_threshold_lines=10000
     )
@@ -183,8 +183,8 @@ def test_open_pr_suppresses_retrigger(tmp_path: Path) -> None:
     memory_path = tmp_path / "memory.md"
     agents_path = tmp_path / "AGENTS.md"
     state_path = tmp_path / ".consolidate_state.json"
-    memory_path.write_text(_minimal_memory_with_promotion())
-    agents_path.write_text("# AGENTS\n")
+    memory_path.write_text(_minimal_memory_with_promotion(), encoding="utf-8")
+    agents_path.write_text("# AGENTS\n", encoding="utf-8")
     config = ConsolidateConfig(
         merge_cadence_threshold=5, memory_size_threshold_lines=10000
     )

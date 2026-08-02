@@ -14,7 +14,7 @@ MEMORY_MD = REPO_ROOT / "memory.md"
 
 def test_rule_present_in_agents_md() -> None:
     """The rule heading + body is present in AGENTS.md (plan AC #1)."""
-    content = AGENTS_MD.read_text()
+    content = AGENTS_MD.read_text(encoding="utf-8")
     assert "One pane per task" in content, "rule heading missing"
     assert "Operator routes each task to exactly one pane" in content, (
         "rule body missing"
@@ -24,7 +24,7 @@ def test_rule_present_in_agents_md() -> None:
 
 def test_provenance_cited_correctly() -> None:
     """Provenance line cites Trigger (b) + both occurrences (plan AC #2)."""
-    content = AGENTS_MD.read_text()
+    content = AGENTS_MD.read_text(encoding="utf-8")
     # Find the rule block — start at the heading, end at the next "- " at column 0
     start = content.find("One pane per task")
     assert start >= 0
@@ -37,7 +37,7 @@ def test_provenance_cited_correctly() -> None:
 
 def test_memory_md_promotion_note_present() -> None:
     """memory.md has a short promotion entry citing this rule (plan AC #4)."""
-    content = MEMORY_MD.read_text()
+    content = MEMORY_MD.read_text(encoding="utf-8")
     assert "One pane per task" in content, (
         "memory.md missing promotion entry for the rule"
     )

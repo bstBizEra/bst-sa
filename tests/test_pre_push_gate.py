@@ -8,6 +8,15 @@ from pathlib import Path
 
 import pytest
 
+# Windows: skip the whole module — these cover the POSIX-only layer
+# recorded in README's Platform support table (bash scripts, the exec bit,
+# and POSIX file modes). Not xfail: on Windows the behaviour under test does
+# not exist to be tested.
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX-only: bash scripts / exec bit / POSIX file modes",
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "scripts"
 GATE = SCRIPTS / "pre-push-gate.sh"

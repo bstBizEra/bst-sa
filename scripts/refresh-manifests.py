@@ -137,7 +137,7 @@ def renew(
     failed = False
     for path in manifests:
         try:
-            manifest = json.loads(path.read_text())
+            manifest = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             print(f"error: cannot read {path.name}: {exc}", file=sys.stderr)
             failed = True
@@ -165,9 +165,11 @@ def renew(
         if dry_run:
             continue
         archive_dir.mkdir(parents=True, exist_ok=True)
-        (archive_dir / f"{path.stem}.{stamp}.json").write_text(path.read_text())
+        (archive_dir / f"{path.stem}.{stamp}.json").write_text(
+            path.read_text(encoding="utf-8")
+        )
         mode = path.stat().st_mode & 0o777
-        path.write_text(json.dumps(new_doc, indent=2))
+        path.write_text(json.dumps(new_doc, indent=2), encoding="utf-8")
         os.chmod(path, mode)
 
     if failed:

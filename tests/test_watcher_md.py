@@ -24,7 +24,7 @@ def test_required_sections_present() -> None:
     Matches the structure of ARCHITECT.md / ENGINEER.md / REVIEWER.md.
     Accepts either "Rules" or "Hard Constraints" wording per the ARCHI plan.
     """
-    content = WATCHER_MD.read_text()
+    content = WATCHER_MD.read_text(encoding="utf-8")
     assert "## Your Job" in content, "missing '## Your Job' section"
     assert "## Rules" in content or "## Hard Constraints" in content, (
         "missing '## Rules' or '## Hard Constraints' section"
@@ -41,7 +41,7 @@ def test_examples_cite_real_occurrences() -> None:
     Required citations: L0 G5 parallel-drafting catch + #31 rrr coordination
     (the PR #34 close incident).
     """
-    content = WATCHER_MD.read_text()
+    content = WATCHER_MD.read_text(encoding="utf-8")
     # Find the Examples section and check both required tokens appear after it
     examples_start = content.find("## Examples")
     assert examples_start >= 0, "Examples section not found"

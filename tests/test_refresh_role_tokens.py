@@ -12,6 +12,17 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
+# Windows: skip the whole module — these cover the POSIX-only layer
+# recorded in README's Platform support table (bash scripts, the exec bit,
+# and POSIX file modes). Not xfail: on Windows the behaviour under test does
+# not exist to be tested.
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX-only: bash scripts / exec bit / POSIX file modes",
+)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "refresh-role-tokens.sh"
 
@@ -38,7 +49,7 @@ _BROKER_MOCK = (
 
 def _mock(tmp_path: Path, name: str, body: str) -> Path:
     p = tmp_path / name
-    p.write_text(body)
+    p.write_text(body, encoding="utf-8")
     p.chmod(0o755)
     return p
 
@@ -71,8 +82,8 @@ def _run(
     result = subprocess.run(
         ["bash", str(SCRIPT)], capture_output=True, text=True, env=env
     )
-    argv_lines = argv.read_text().splitlines() if argv.exists() else []
-    log_text = log.read_text() if log.exists() else ""
+    argv_lines = argv.read_text(encoding="utf-8").splitlines() if argv.exists() else []
+    log_text = log.read_text(encoding="utf-8") if log.exists() else ""
     return result, argv_lines, log_text, keys / ".gh-token"
 
 
@@ -108,7 +119,7 @@ def test_broker_failure_nonzero_nothing_persisted(tmp_path: Path) -> None:
 def test_token_lands_in_dest_not_log(tmp_path: Path) -> None:
     """(4): the stdout 'token' lands in the dest file, NEVER in the log."""
     _result, _argv, log_text, broker_file = _run(tmp_path)
-    assert broker_file.read_text().strip() == "BROKER_TOKEN_SENTINEL"
+    assert broker_file.read_text(encoding="utf-8").strip() == "BROKER_TOKEN_SENTINEL"
     assert "BROKER_TOKEN_SENTINEL" not in log_text
     assert "ROLE_STDOUT_SENTINEL" not in log_text
 

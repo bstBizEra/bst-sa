@@ -246,7 +246,7 @@ def test_status_is_pure() -> None:
         "smtplib",
         "asyncio",
     }
-    source = (REPO_ROOT / "src/bst_coffee/maw/status.py").read_text()
+    source = (REPO_ROOT / "src/bst_coffee/maw/status.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     imported: set[str] = set()
     for node in ast.walk(tree):

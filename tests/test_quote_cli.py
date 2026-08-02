@@ -155,7 +155,7 @@ def test_quote_margin_flag_override(capsys) -> None:
 
 def test_quote_config_applied(capsys, tmp_path: Path) -> None:
     """[export] config is applied when no flag overrides it."""
-    (tmp_path / "cfg.toml").write_text("[export]\nmargin = 0.4\n")
+    (tmp_path / "cfg.toml").write_text("[export]\nmargin = 0.4\n", encoding="utf-8")
     main(
         [
             "quote",

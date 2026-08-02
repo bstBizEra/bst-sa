@@ -8,10 +8,20 @@ respawn wrapper.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
+
+# Windows: skip the whole module — these cover the POSIX-only layer
+# recorded in README's Platform support table (bash scripts, the exec bit,
+# and POSIX file modes). Not xfail: on Windows the behaviour under test does
+# not exist to be tested.
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX-only: bash scripts / exec bit / POSIX file modes",
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "scripts"
@@ -27,7 +37,7 @@ def test_respawn_agent_is_executable() -> None:
 
 def test_respawn_agent_sets_venv_path() -> None:
     """respawn-agent.sh must export the bst_Intel_VC venv PATH."""
-    text = (SCRIPTS / "respawn-agent.sh").read_text()
+    text = (SCRIPTS / "respawn-agent.sh").read_text(encoding="utf-8")
     assert "/opt/bst_Intel_VC/.venv_hub/bin" in text, (
         "respawn-agent.sh must set PATH to include venv_hub/bin"
     )
@@ -35,7 +45,7 @@ def test_respawn_agent_sets_venv_path() -> None:
 
 def test_respawn_agent_execs_claude() -> None:
     """respawn-agent.sh must use exec claude --continue to hand off."""
-    text = (SCRIPTS / "respawn-agent.sh").read_text()
+    text = (SCRIPTS / "respawn-agent.sh").read_text(encoding="utf-8")
     assert "exec claude --continue" in text, (
         "respawn-agent.sh must exec claude --continue"
     )
@@ -50,7 +60,7 @@ def test_probe_token_is_executable() -> None:
 
 def test_probe_token_references_broker_file() -> None:
     """probe-token.sh must read from the canonical broker token path."""
-    text = (SCRIPTS / "probe-token.sh").read_text()
+    text = (SCRIPTS / "probe-token.sh").read_text(encoding="utf-8")
     assert "keys/.gh-token" in text, (
         "probe-token.sh must reference keys/.gh-token (the broker token file)"
     )
@@ -86,7 +96,7 @@ def test_probe_token_meta_yaml_exists() -> None:
 
 def test_playbook_references_respawn_script() -> None:
     """fenced-pane-operations.md must reference scripts/respawn-agent.sh."""
-    text = PLAYBOOK.read_text()
+    text = PLAYBOOK.read_text(encoding="utf-8")
     assert "respawn-agent.sh" in text, (
         "fenced-pane-operations.md must reference scripts/respawn-agent.sh"
     )

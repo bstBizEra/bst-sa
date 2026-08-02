@@ -22,6 +22,15 @@ from pathlib import Path
 
 import pytest
 
+# Windows: skip the whole module — these cover the POSIX-only layer
+# recorded in README's Platform support table (bash scripts, the exec bit,
+# and POSIX file modes). Not xfail: on Windows the behaviour under test does
+# not exist to be tested.
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX-only: bash scripts / exec bit / POSIX file modes",
+)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WRAPPER = REPO_ROOT / "scripts" / "bst-pre-tool-use.sh"
 
@@ -96,9 +105,11 @@ def test_hook_delegates_when_interpreter_present(
     pylib = base / "pylib"
     pkg = pylib / "bst_coffee" / "l0"
     pkg.mkdir(parents=True)
-    (pylib / "bst_coffee" / "__init__.py").write_text("")
-    (pkg / "__init__.py").write_text("")
-    (pkg / "hook_gate.py").write_text(f"import sys\nsys.exit({stub_exit})\n")
+    (pylib / "bst_coffee" / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "hook_gate.py").write_text(
+        f"import sys\nsys.exit({stub_exit})\n", encoding="utf-8"
+    )
 
     # Clean PATH with only a python3 symlink — excludes uv so the python3 branch runs.
     bin_dir = base / "bin"
@@ -143,7 +154,7 @@ def _fake_broken_uv(bin_dir: Path) -> None:
     """Install a fake `uv` in ``bin_dir`` that fails non-2 on every invocation."""
     bin_dir.mkdir(parents=True, exist_ok=True)
     uv = bin_dir / "uv"
-    uv.write_text(_BROKEN_UV)
+    uv.write_text(_BROKEN_UV, encoding="utf-8")
     uv.chmod(0o755)
 
 
@@ -200,9 +211,11 @@ def test_hook_falls_through_when_uv_python_broken(
     pylib = base / "pylib"
     pkg = pylib / "bst_coffee" / "l0"
     pkg.mkdir(parents=True)
-    (pylib / "bst_coffee" / "__init__.py").write_text("")
-    (pkg / "__init__.py").write_text("")
-    (pkg / "hook_gate.py").write_text(f"import sys\nsys.exit({stub_exit})\n")
+    (pylib / "bst_coffee" / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "hook_gate.py").write_text(
+        f"import sys\nsys.exit({stub_exit})\n", encoding="utf-8"
+    )
 
     # PATH holds the broken uv AND a working python3 — the broken uv probe fails,
     # so the wrapper must fall through to python3.

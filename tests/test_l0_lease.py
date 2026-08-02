@@ -86,7 +86,7 @@ def build_signed_manifest(
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     doc["signature"] = priv.sign(payload).hex()
     path = tmp_path / file_name
-    path.write_text(json.dumps(doc))
+    path.write_text(json.dumps(doc), encoding="utf-8")
     return path
 
 

@@ -305,7 +305,7 @@ def _run_recipe(mission_text: str, pubkey_path: Path, *, seat: int = _TEST_SEAT)
     """
     recipe = templates_mod._VERIFY_RECIPE.replace("<YOUR-SEAT>", str(seat))
     Path("mission.txt").write_text(
-        mission_text
+        mission_text, encoding="utf-8"
     )  # recipe reads cwd-relative mission.txt
     os.environ["BST_OPERATOR_PUBKEY_PATH"] = str(pubkey_path)
     buf = io.StringIO()
@@ -382,7 +382,7 @@ def test_step0_recipe_runs_under_uv_run_python(tmp_path) -> None:
     pub_path = tmp_path / "operator.pub.pem"
     pub_path.write_bytes(public_pem)
     mission_text, _ = _signed_dispatch(private_pem)
-    (tmp_path / "mission.txt").write_text(mission_text)
+    (tmp_path / "mission.txt").write_text(mission_text, encoding="utf-8")
     recipe = templates_mod._VERIFY_RECIPE.replace("<YOUR-SEAT>", str(_TEST_SEAT))
 
     try:

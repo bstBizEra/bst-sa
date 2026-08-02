@@ -104,7 +104,7 @@ def _load_nonce_log() -> SpentNonceLog:
     log = SpentNonceLog()
     if path.exists():
         try:
-            spent = json.loads(path.read_text())
+            spent = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(spent, list):
                 for nonce in spent:
                     log.record(nonce)
@@ -118,7 +118,7 @@ def _save_nonce_log(log: SpentNonceLog) -> None:
     spent = list(log.all_nonces())
     tmp = path.with_suffix(".tmp")
     try:
-        tmp.write_text(json.dumps(spent))
+        tmp.write_text(json.dumps(spent), encoding="utf-8")
         tmp.replace(path)
     except OSError:
         pass

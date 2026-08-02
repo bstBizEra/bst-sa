@@ -40,7 +40,7 @@ def test_negative_input_raises() -> None:
 
 def test_no_formula_in_pipeline() -> None:
     src = pathlib.Path(__file__).parent.parent / "src" / "bst_coffee" / "pipeline.py"
-    text = src.read_text()
+    text = src.read_text(encoding="utf-8")
     import re
 
     # Allow 0 and 1 (comparison literals); reject any other numeric constant

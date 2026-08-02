@@ -112,13 +112,13 @@ def test_read_cache_missing_is_none(tmp_path: Path) -> None:
 
 def test_read_cache_corrupt_is_none(tmp_path: Path) -> None:
     p = tmp_path / "c.json"
-    p.write_text("{not json")
+    p.write_text("{not json", encoding="utf-8")
     assert read_cache(str(p)) is None
 
 
 def test_read_cache_valid(tmp_path: Path) -> None:
     p = tmp_path / "c.json"
-    p.write_text(json.dumps({"rate": 21750.0, "fetched_at": 123.0}))
+    p.write_text(json.dumps({"rate": 21750.0, "fetched_at": 123.0}), encoding="utf-8")
     assert read_cache(str(p)) == {"rate": 21750.0, "fetched_at": 123.0}
 
 
@@ -131,7 +131,7 @@ def test_write_cache_round_trip_and_creates_parent(tmp_path: Path) -> None:
 def test_write_cache_unwritable_is_swallowed(tmp_path: Path) -> None:
     """A path whose parent is a FILE → makedirs/write fails; write_cache swallows it."""
     afile = tmp_path / "afile"
-    afile.write_text("x")
+    afile.write_text("x", encoding="utf-8")
     target = str(afile / "c.json")  # 'afile' is a file → invalid parent dir
     write_cache(target, 21800.0, 456.0)  # must not raise
     assert read_cache(target) is None
@@ -232,7 +232,7 @@ def test_resolve_unwritable_cache_still_returns_rate(tmp_path: Path) -> None:
     """miss + good fetch → should_persist, but the cache parent is a FILE → the
     swallowed write must not stop resolve_rate from returning the fetched rate."""
     afile = tmp_path / "afile"
-    afile.write_text("x")
+    afile.write_text("x", encoding="utf-8")
     path = str(afile / "usd_lak_rate.json")
     fetcher = _CountingFetcher(21900.0)
     rate = resolve_rate(

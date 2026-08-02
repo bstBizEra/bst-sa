@@ -223,7 +223,7 @@ def test_dry_run_dispatches_nothing() -> None:
 def test_kill_switch_halts(tmp_path: Path) -> None:
     """A present .maw/HALT sentinel stops drive immediately; dispatcher empty."""
     halt = tmp_path / "HALT"
-    halt.write_text("stop")
+    halt.write_text("stop", encoding="utf-8")
     disp = RecordingDispatcher()
     reader = FakeReader(EMPTY_ISSUE_RAW)
     result = drive(

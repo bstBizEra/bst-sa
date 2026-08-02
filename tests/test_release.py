@@ -101,7 +101,7 @@ def test_main_notes_prints_section(
     tmp_path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     """--notes prints the version's CHANGELOG section from the cwd's CHANGELOG.md."""
-    (tmp_path / "CHANGELOG.md").write_text(_CHANGELOG)
+    (tmp_path / "CHANGELOG.md").write_text(_CHANGELOG, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     assert main(["--notes", "0.25.0"]) == 0
     out = capsys.readouterr().out
@@ -114,7 +114,7 @@ def test_main_notes_absent_exits_1(
     tmp_path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     """--notes for an absent version → exit 1 with a clear Error:."""
-    (tmp_path / "CHANGELOG.md").write_text(_CHANGELOG)
+    (tmp_path / "CHANGELOG.md").write_text(_CHANGELOG, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     assert main(["--notes", "9.9.9"]) == 1
     assert "Error:" in capsys.readouterr().err

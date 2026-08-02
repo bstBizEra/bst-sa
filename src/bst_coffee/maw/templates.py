@@ -178,7 +178,7 @@ _VERIFY_RECIPE: str = (
     "import os, pathlib\n"
     "from bst_coffee.maw import MissionEnvelope, verify_mission  # MISSION-ENVELOPE verifier (NOT l0/shim.py's manifest verifier)\n"
     "\n"
-    'raw = pathlib.Path("mission.txt").read_text()  # the dispatched MAW-SIGNED block, saved verbatim\n'
+    'raw = pathlib.Path("mission.txt").read_text(encoding="utf-8")  # the dispatched MAW-SIGNED block, saved verbatim\n'
     "\n"
     "def header(name):\n"
     "    for line in raw.splitlines():\n"
@@ -246,7 +246,7 @@ _HMAC_VERIFY_RECIPE: str = (
     "from bst_coffee.maw import MissionEnvelope\n"
     "from bst_coffee.maw.signing import verify_dispatch\n"
     "\n"
-    'raw = pathlib.Path("mission.txt").read_text()  # full dispatched body saved verbatim\n'
+    'raw = pathlib.Path("mission.txt").read_text(encoding="utf-8")  # full dispatched body saved verbatim\n'
     "\n"
     "lines = raw.splitlines()\n"
     "if not lines or not lines[0].startswith('X-BST-Sig: '):\n"

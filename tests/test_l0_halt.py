@@ -93,7 +93,7 @@ def build_signed_manifest(
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     doc["signature"] = priv.sign(payload).hex()
     path = tmp_path / file_name
-    path.write_text(json.dumps(doc))
+    path.write_text(json.dumps(doc), encoding="utf-8")
     return path
 
 
@@ -333,6 +333,7 @@ def test_halt_hard_still_terminates_on_posix() -> None:
 
 def test_nonce_log_path_is_not_hardcoded_to_slash_tmp(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """The default nonce log lands in the platform temp dir, not a literal /tmp.
 
@@ -343,13 +344,16 @@ def test_nonce_log_path_is_not_hardcoded_to_slash_tmp(
     from bst_coffee.l0 import hook_gate
 
     monkeypatch.delenv("BST_NONCE_LOG_PATH", raising=False)
-    fake_tmp = "/some/platform/temp"
-    monkeypatch.setattr(hook_gate.tempfile, "gettempdir", lambda: fake_tmp)
+    # tmp_path rather than a literal POSIX string: Path normalises separators per
+    # platform, so a "/some/temp" prefix comparison passes on Linux and fails on
+    # Windows for a path that is in fact correct. Compare Paths, not strings.
+    fake_tmp = tmp_path / "platform-temp"
+    monkeypatch.setattr(hook_gate.tempfile, "gettempdir", lambda: str(fake_tmp))
 
     path = hook_gate._nonce_log_path()
 
-    assert str(path).startswith(fake_tmp), (
-        f"nonce log must sit under the platform temp dir; got {path}"
+    assert path.parent == fake_tmp, (
+        f"nonce log must sit in the platform temp dir; got {path}"
     )
     assert path.name.startswith("bst-nonce-")
 

@@ -77,7 +77,7 @@ def build_signed_manifest(
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     doc["signature"] = priv.sign(payload).hex()
     path = tmp_path / "manifest.json"
-    path.write_text(json.dumps(doc))
+    path.write_text(json.dumps(doc), encoding="utf-8")
     return path
 
 
@@ -120,7 +120,7 @@ def _read_audit_log(handles: SinkServerHandles) -> list[dict[str, Any]]:
         return []
     return [
         json.loads(line)
-        for line in handles.state.log_path.read_text().splitlines()
+        for line in handles.state.log_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
 
@@ -244,7 +244,7 @@ def test_halt_event_reaches_sink(
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     doc["signature"] = priv.sign(payload).hex()
     manifest_path = tmp_path / "expired.json"
-    manifest_path.write_text(json.dumps(doc))
+    manifest_path.write_text(json.dumps(doc), encoding="utf-8")
 
     sink_url = f"http://127.0.0.1:{sink_server.write_port}"
     shim = ToolShim.from_env(

@@ -123,4 +123,4 @@ def test_header_order_stable(tmp_path: Path) -> None:
     rows = [{"a": 1, "b": 2}, {"b": 3, "a": 4, "c": 5}]
     out = tmp_path / "h.csv"
     write_price_rows(rows, out)
-    assert out.read_text().splitlines()[0] == "a,b,c"
+    assert out.read_text(encoding="utf-8").splitlines()[0] == "a,b,c"

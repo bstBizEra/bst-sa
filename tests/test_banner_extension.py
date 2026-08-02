@@ -13,12 +13,12 @@ AGENTS = REPO_ROOT / "AGENTS.md"
 
 def test_banner_extension_present() -> None:
     """The (agent-N) suffix form is documented in AGENTS.md."""
-    assert "(agent-N)" in AGENTS.read_text()
+    assert "(agent-N)" in AGENTS.read_text(encoding="utf-8")
 
 
 def test_comment_signatures_section_present() -> None:
     """The § Comment signatures section header is present."""
-    assert "## Comment signatures" in AGENTS.read_text()
+    assert "## Comment signatures" in AGENTS.read_text(encoding="utf-8")
 
 
 def test_no_unrelated_modifications() -> None:

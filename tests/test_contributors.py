@@ -17,14 +17,14 @@ def test_contributors_file_exists() -> None:
 
 def test_three_agent_entries() -> None:
     """File contains entries for agent-1 / agent-2 / agent-3 (plan AC #2)."""
-    content = CONTRIBUTORS.read_text()
+    content = CONTRIBUTORS.read_text(encoding="utf-8")
     for alias in ("agent-1", "agent-2", "agent-3"):
         assert f"## {alias}" in content, f"missing entry for {alias}"
 
 
 def test_role_and_banner_per_entry() -> None:
     """Each entry includes role label + banner emoji + pane number (plan AC #3)."""
-    content = CONTRIBUTORS.read_text()
+    content = CONTRIBUTORS.read_text(encoding="utf-8")
     for alias in ("agent-1", "agent-2", "agent-3"):
         start = content.find(f"## {alias}")
         nxt = content.find("\n## ", start + 1)
@@ -40,7 +40,7 @@ def test_role_and_banner_per_entry() -> None:
 
 def test_caveat_block_present() -> None:
     """Caveat about labels-vs-authorization is present (plan AC #4)."""
-    content = CONTRIBUTORS.read_text()
+    content = CONTRIBUTORS.read_text(encoding="utf-8")
     assert "Labels, not authorization" in content
 
 

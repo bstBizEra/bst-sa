@@ -61,7 +61,7 @@ def _write_manifest(
     }
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
     doc["signature"] = priv.sign(payload).hex()
-    path.write_text(json.dumps(doc))
+    path.write_text(json.dumps(doc), encoding="utf-8")
 
 
 def _run_hook(
@@ -533,14 +533,23 @@ def _run_ps1_launcher(
             "tool_input": tool_input,
         }
     )
-    full_env = {
-        "PATH": path_override
-        if path_override is not None
-        else os.environ.get("PATH", ""),
-        "HOME": os.environ.get("HOME", ""),
-        "BST_NONCE_LOG_PATH": str(nonce_log_path),
-        **env,
-    }
+    # Inherit the real environment rather than rebuilding a minimal one. Claude
+    # Code invokes this hook with the agent's full environment, so a stripped env
+    # models something that never happens — and on Windows it starves uv of the
+    # variables it needs (LOCALAPPDATA for its cache, SYSTEMROOT, PATHEXT), which
+    # made the launcher fail its import probe and DENY a call that should have
+    # been allowed. Failing closed there was correct behaviour on a broken
+    # harness, not a launcher defect.
+    full_env = dict(os.environ)
+    if path_override is not None:
+        full_env["PATH"] = path_override
+    full_env["BST_NONCE_LOG_PATH"] = str(nonce_log_path)
+    full_env.update(env)
+    # Never inherit a real manifest from the developer's shell — the test's own
+    # env argument is the only authority on what is granted.
+    if "BST_MANIFEST_PATH" not in env:
+        full_env.pop("BST_MANIFEST_PATH", None)
+        full_env.pop("BST_OPERATOR_PUBKEY_PATH", None)
     assert _PWSH is not None  # guarded by the skipif on every caller
     target = str(script_path) if script_path else "./scripts/bst-pre-tool-use.ps1"
     return subprocess.run(

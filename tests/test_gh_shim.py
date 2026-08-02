@@ -20,6 +20,15 @@ from pathlib import Path
 
 import pytest
 
+# Windows: skip the whole module — these cover the POSIX-only layer
+# recorded in README's Platform support table (bash scripts, the exec bit,
+# and POSIX file modes). Not xfail: on Windows the behaviour under test does
+# not exist to be tested.
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX-only: bash scripts / exec bit / POSIX file modes",
+)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SHIM_DIR = REPO_ROOT / "scripts" / "shim"
 BROKER_TOKEN = SHIM_DIR / "broker-token"
@@ -49,7 +58,7 @@ def _token_file(tmp_path: Path, contents: str | None) -> Path:
     """Write a broker file with ``contents``; ``None`` means do not create it."""
     f = tmp_path / ".gh-token"
     if contents is not None:
-        f.write_text(contents)
+        f.write_text(contents, encoding="utf-8")
     return f
 
 
@@ -63,7 +72,8 @@ def _fake_gh(tmp_path: Path) -> Path:
     p.write_text(
         "#!/bin/sh\n"
         'printf "TOKEN=%s\\n" "${GH_TOKEN:-<unset>}"\n'
-        'printf "ARGS=%s\\n" "$*"\n'
+        'printf "ARGS=%s\\n" "$*"\n',
+        encoding="utf-8",
     )
     p.chmod(0o755)
     return p
@@ -160,7 +170,7 @@ _REFRESH_MOCK = (
 
 def _refresh_mock(tmp_path: Path) -> Path:
     p = tmp_path / "refresh-mock.sh"
-    p.write_text(_REFRESH_MOCK)
+    p.write_text(_REFRESH_MOCK, encoding="utf-8")
     p.chmod(0o755)
     return p
 
@@ -192,7 +202,9 @@ def test_self_heal_stale_token_triggers_refresh(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout == FAKE_TOKEN  # fresh token surfaced, not the stale one
     assert STALE_TOKEN not in result.stdout
-    assert argv.exists() and "ran" in argv.read_text()  # the re-mint actually ran
+    assert argv.exists() and "ran" in argv.read_text(
+        encoding="utf-8"
+    )  # the re-mint actually ran
 
 
 def test_self_heal_missing_token_triggers_refresh(tmp_path: Path) -> None:
@@ -253,7 +265,9 @@ def test_self_heal_passes_recursion_guard(tmp_path: Path) -> None:
             "NEW_TOKEN": FAKE_TOKEN,
         },
     )
-    assert "self_heal=0" in argv.read_text(), "re-mint must disable self-heal (guard)"
+    assert "self_heal=0" in argv.read_text(encoding="utf-8"), (
+        "re-mint must disable self-heal (guard)"
+    )
 
 
 def test_self_heal_refresh_output_never_leaks(tmp_path: Path) -> None:
@@ -372,7 +386,7 @@ def test_gh_shim_missing_broker_fails_closed_without_invoking_gh(
     f = _token_file(tmp_path, None)
     sentinel = tmp_path / "gh-was-invoked"
     fake = tmp_path / "fake-gh"
-    fake.write_text(f"#!/bin/sh\ntouch {sentinel}\n")
+    fake.write_text(f"#!/bin/sh\ntouch {sentinel}\n", encoding="utf-8")
     fake.chmod(0o755)
     result = subprocess.run(
         [str(GH_SHIM), "api", "user"],
@@ -456,7 +470,8 @@ def _stub_crontab(tmp_path: Path, listing: str) -> Path:
         "  exit 0\n"
         "fi\n"
         f"touch {sentinel}\n"
-        "exit 0\n"
+        "exit 0\n",
+        encoding="utf-8",
     )
     crontab.chmod(0o755)
     return bin_dir
