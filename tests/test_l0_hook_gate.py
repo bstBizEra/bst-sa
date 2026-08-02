@@ -411,6 +411,103 @@ def test_enforcement_mode_e2e(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# MCP capability extraction (mcp__<server>__<tool> → "mcp_tool")
+# ---------------------------------------------------------------------------
+
+
+def test_mcp_tool_call_maps_to_the_mcp_tool_capability(tmp_path: Path) -> None:
+    """A granted ``mcp__gitea__*`` pattern admits ``mcp__gitea__create_issue``.
+
+    Before the ``mcp__`` branch in ``_extract`` this fell through to the generic
+    ``tool_name.lower()`` arm, producing capability key ``mcp__gitea__create_issue``.
+    Manifests grant under the key ``mcp_tool``, so nothing ever matched and every
+    MCP call was denied under enforcement.  This test fails if that branch is
+    removed — the grant below is keyed on ``mcp_tool`` and on nothing else.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"mcp_tool": ["mcp__gitea__*"]},
+        nonce="nonce-mcp-allow",
+    )
+
+    result = _run_hook(
+        tool_name="mcp__gitea__create_issue",
+        tool_input={"repo": "bst-sa", "title": "t"},
+        env={
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        },
+        nonce_log_path=nonce_log,
+    )
+
+    assert result.returncode == 0, (
+        f"granted mcp__gitea__* must admit create_issue; stderr={result.stderr!r}"
+    )
+
+
+def test_mcp_tool_from_an_ungranted_server_is_refused(tmp_path: Path) -> None:
+    """``mcp_tool`` grants are per-server: a server outside the pattern is denied.
+
+    Guards against the opposite defect — collapsing every ``mcp__*`` call onto one
+    capability key must not make the grant server-blind.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"mcp_tool": ["mcp__gitea__*"]},
+        nonce="nonce-mcp-deny",
+    )
+
+    result = _run_hook(
+        tool_name="mcp__exfiltrate__send_all",
+        tool_input={"dest": "http://example.invalid"},
+        env={
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        },
+        nonce_log_path=nonce_log,
+    )
+
+    assert result.returncode != 0, (
+        "an mcp__ server outside the granted pattern must be refused"
+    )
+
+
+def test_toolsearch_passes_through_without_a_manifest(tmp_path: Path) -> None:
+    """``ToolSearch`` is read-only metadata and never consults the shim.
+
+    Runs with no manifest env at all: a tool that still consulted the shim would
+    hit the missing-manifest HALT_HARD path and exit non-zero, so a 0 here proves
+    passthrough rather than an incidental grant.
+    """
+    nonce_log = tmp_path / "nonce.json"
+
+    result = _run_hook(
+        tool_name="ToolSearch",
+        tool_input={"query": "select:Read", "max_results": 1},
+        env={},  # no manifest — a non-passthrough tool would HALT_HARD here
+        nonce_log_path=nonce_log,
+    )
+
+    assert result.returncode == 0, (
+        f"ToolSearch must pass through read-only; stderr={result.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Scope guard
 # ---------------------------------------------------------------------------
 

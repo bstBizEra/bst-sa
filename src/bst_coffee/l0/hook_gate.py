@@ -51,6 +51,7 @@ _PASSTHROUGH_TOOLS = frozenset(
         "TodoRead",
         "NotebookRead",
         "TodoWrite",  # metadata only, no file mutation
+        "ToolSearch",  # deferred-tool schema loader; read-only metadata
     }
 )
 
@@ -61,6 +62,10 @@ def _extract(tool_name: str, tool_input: dict) -> tuple[str, str]:
         return "file_write", str(tool_input.get("file_path", ""))
     if tool_name == "Bash":
         return "bash_exec", str(tool_input.get("command", ""))
+    # MCP tools (mcp__<server>__<tool>) → capability "mcp_tool", target = tool name.
+    # Manifests grant patterns like "mcp__gitea__*" under the "mcp_tool" key.
+    if tool_name.startswith("mcp__"):
+        return "mcp_tool", tool_name.lower()
     return tool_name.lower(), json.dumps(tool_input, sort_keys=True)
 
 
