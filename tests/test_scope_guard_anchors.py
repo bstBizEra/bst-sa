@@ -184,6 +184,10 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_release.py",
         "tests/test_report_cli.py",
         "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     anchor = frozenset({"tests/test_scope_guard_anchors.py"})
     if not files & anchor:

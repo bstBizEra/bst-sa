@@ -204,6 +204,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_release.py",
         "tests/test_report_cli.py",
         "tests/test_watcher_md.py",
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable

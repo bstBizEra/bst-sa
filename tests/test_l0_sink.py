@@ -692,6 +692,10 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_pre_push_gate.py",
         "tests/test_refresh_manifests.py",
         "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     anchor = frozenset(
         {"src/bst_coffee/l0/sink_server.py", "src/bst_coffee/l0/sink_client.py"}
