@@ -26,6 +26,7 @@ from __future__ import annotations
 import contextlib
 import os
 import signal
+import sys
 import time
 from typing import Protocol, runtime_checkable
 
@@ -86,6 +87,22 @@ class HaltController:
         """
         effective_drain = drain_secs if drain_secs is not None else self._drain_secs
         pid = os.getpid()
+
+        if sys.platform == "win32":
+            # Windows has no SIGKILL, and ``os.kill`` there forwards any signal
+            # to TerminateProcess — so the POSIX sequence below would both raise
+            # AttributeError on SIGKILL and kill us *before* the drain window
+            # elapsed. Neither is acceptable on a fail-closed path.
+            #
+            # Drain first, then exit unconditionally. ``os._exit`` cannot fail
+            # and cannot be trapped, so the guarantee that matters — this process
+            # does not continue, and it ends with HALT_HARD_EXIT_CODE — holds
+            # identically to POSIX. What Windows cannot offer is the SIGTERM
+            # handler round-trip; the wall-clock drain window is preserved so
+            # in-flight work gets the same grace period either way.
+            time.sleep(effective_drain)
+            os._exit(HALT_HARD_EXIT_CODE)
+
         os.kill(pid, signal.SIGTERM)
         time.sleep(effective_drain)
         # Process already gone — SIGTERM took. Fall through to the

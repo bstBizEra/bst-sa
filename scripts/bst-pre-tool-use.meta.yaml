@@ -1,0 +1,11 @@
+name: "bst-pre-tool-use.ps1"
+description: "Windows counterpart of bst-pre-tool-use.sh: PreToolUse gate launcher. Resolves an interpreter via uv -> .venv\\Scripts\\python.exe -> python and execs bst_coffee.l0.hook_gate, which makes every authorization decision. Fails CLOSED with exit 2 when no interpreter resolves."
+author: "claude"
+created_at: "2026-08-02T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "validation"
+approved_by: []
+has_tests: true
+security_reviewed: false

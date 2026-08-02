@@ -11,12 +11,28 @@ on:
 
 jobs:
   test:
-    name: pytest
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    name: pytest (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # Both legs always report. A Windows-only regression must not be masked
+      # by cancelling the Linux leg, and vice versa.
+      fail-fast: false
+      matrix:
+        os:
+          - ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+          - windows-latest
+    defaults:
+      run:
+        # GitHub's Windows runners ship Git Bash, so the POSIX-shell steps below
+        # run identically on both legs. Without this the Windows leg would default
+        # to PowerShell and every `[ -f ... ]` / `set +e` would be a syntax error —
+        # which reads as a platform failure rather than the shell mismatch it is.
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          # Depth 0: the scope-guard tests diff against origin/main.
           fetch-depth: 0
 
       - name: Install uv
@@ -37,6 +53,25 @@ jobs:
             uv venv
             uv pip install pytest
           fi
+
+      - name: Parse-check the PowerShell gate launcher
+        # The Windows L0 gate launcher is a fail-closed security path, so a
+        # syntax error in it must break the build rather than surface later as
+        # a hook that exits non-2 and silently re-opens the gate. There is no
+        # PowerShell on the Linux leg, hence the guard.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $errors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path './scripts/bst-pre-tool-use.ps1'), [ref]$null, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object {
+              Write-Error ("line {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message)
+            }
+            exit 1
+          }
+          Write-Output 'bst-pre-tool-use.ps1 parses clean.'
 
       - name: Run tests
         # Exit code 5 = "no tests collected" → OK during Phase 0.

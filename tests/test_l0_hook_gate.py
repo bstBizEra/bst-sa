@@ -895,6 +895,15 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # skills: operator-defined playbooks recovered from the pre-sync local
+        # branch (2026-07-10) — they existed on no remote and were cherry-picked
+        # onto this branch before the cross-platform work began.
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        # feat(l0): native Windows support — POSIX assumptions removed from the
+        # halt path and the nonce log, plus the PowerShell gate launcher.
+        "scripts/bst-pre-tool-use.ps1",
+        "src/bst_coffee/l0/halt.py",
     }
     anchor = frozenset(
         {"src/bst_coffee/l0/hook_gate.py", "scripts/bst-pre-tool-use.sh"}

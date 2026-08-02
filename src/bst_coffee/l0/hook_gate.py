@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from bst_coffee.l0.shim import SpentNonceLog, ToolShim, Verdict
@@ -91,7 +92,11 @@ def _nonce_log_path() -> Path:
     if env_path:
         return Path(env_path)
     ppid = os.getppid()
-    return Path(f"/tmp/bst-nonce-{ppid}.json")
+    # tempfile.gettempdir() rather than a literal "/tmp": on Windows there is no
+    # /tmp, so the literal produced an unwritable path, _save_nonce_log()
+    # swallowed the OSError, and replay protection silently degraded to
+    # single-call scope. Resolves to /tmp on POSIX, %TEMP% on Windows.
+    return Path(tempfile.gettempdir()) / f"bst-nonce-{ppid}.json"
 
 
 def _load_nonce_log() -> SpentNonceLog:
