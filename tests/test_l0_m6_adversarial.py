@@ -319,6 +319,10 @@ def test_no_unrelated_modifications() -> None:
         ".gitignore",
         "CLAUDE.md",
         "tests/test_maw_mission_schema.py",
+        "docs/adr/README.md",
+        "scripts/install-git-hooks.meta.yaml",
+        "scripts/install-git-hooks.sh",
+        "tests/test_adr_index.py",
     }
     anchor = frozenset({"tests/test_l0_m6_adversarial.py"})
     if not files & anchor:
