@@ -38,15 +38,25 @@ venv_py="${here}/../.venv/bin/python"
 # managed Python is broken the probe exits non-zero, the compound test is false,
 # and we fall through to the next candidate — never an abort, never a non-2
 # pass-through that would fail OPEN.
-if command -v uv >/dev/null 2>&1 && uv run python -c '' >/dev/null 2>&1; then
+#
+# Third trigger (found 2026-08-02): the #144 probe proves a Python *launches*,
+# not that it can IMPORT the gate. A bare `python3` on PATH from outside the
+# project resolves and runs, then dies with ModuleNotFoundError: no module
+# named 'bst_coffee' — exit 1, which Claude Code again treats as non-blocking,
+# so the gate fails OPEN through a third route neither #139 nor #144 closed.
+# Every candidate below therefore probes the IMPORT, not the interpreter. A
+# candidate that cannot import the gate is not a candidate.
+probe='import bst_coffee.l0.hook_gate'
+if command -v uv >/dev/null 2>&1 && uv run python -c "$probe" >/dev/null 2>&1; then
     exec uv run python -m bst_coffee.l0.hook_gate "$@"
-elif [ -x "$venv_py" ]; then
+elif [ -x "$venv_py" ] && "$venv_py" -c "$probe" >/dev/null 2>&1; then
     exec "$venv_py" -m bst_coffee.l0.hook_gate "$@"
-elif command -v python3 >/dev/null 2>&1; then
+elif command -v python3 >/dev/null 2>&1 && python3 -c "$probe" >/dev/null 2>&1; then
     exec python3 -m bst_coffee.l0.hook_gate "$@"
 fi
 
 # No interpreter resolved — fail CLOSED. Exit 2 so Claude Code blocks the tool
-# call; never exit 127 (which would let the call proceed unenforced).
-echo "BST L0 FAIL-CLOSED: no python interpreter resolvable (tried uv, ${venv_py}, python3) — denying tool call" >&2
+# call; never exit 127 (which would let the call proceed unenforced) and never
+# exit 1 (which a ModuleNotFoundError would otherwise produce).
+echo "BST L0 FAIL-CLOSED: no python interpreter can import the gate (tried uv, ${venv_py}, python3) — denying tool call" >&2
 exit 2

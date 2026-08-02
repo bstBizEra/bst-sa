@@ -523,6 +523,7 @@ def _run_ps1_launcher(
     env: dict[str, str],
     nonce_log_path: Path,
     path_override: str | None = None,
+    script_path: Path | None = None,
 ) -> subprocess.CompletedProcess:
     """Drive scripts/bst-pre-tool-use.ps1 the way Claude Code drives it."""
     payload = json.dumps(
@@ -541,8 +542,9 @@ def _run_ps1_launcher(
         **env,
     }
     assert _PWSH is not None  # guarded by the skipif on every caller
+    target = str(script_path) if script_path else "./scripts/bst-pre-tool-use.ps1"
     return subprocess.run(
-        [_PWSH, "-NoProfile", "-File", "./scripts/bst-pre-tool-use.ps1"],
+        [_PWSH, "-NoProfile", "-File", target],
         input=payload,
         capture_output=True,
         text=True,
@@ -616,17 +618,112 @@ def test_powershell_launcher_fails_closed_with_no_interpreter(tmp_path: Path) ->
     This is the whole reason the launcher has a resolution chain. Claude Code
     treats any non-2 hook exit as non-blocking, so an interpreter lookup that
     dies with 1 or 127 does not merely fail — it silently re-opens the gate.
+
+    Clearing PATH is not sufficient on its own: the venv candidate is an
+    absolute path, so it would still resolve and rescue the run. The launcher is
+    copied somewhere ``../.venv`` does not exist so that every link in the chain
+    genuinely fails.
     """
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    launcher = scripts / "bst-pre-tool-use.ps1"
+    launcher.write_bytes((REPO_ROOT / "scripts" / "bst-pre-tool-use.ps1").read_bytes())
+
     result = _run_ps1_launcher(
         tool_name="Edit",
         tool_input={"file_path": "/etc/passwd"},
         env={"BST_L0_ENFORCE": "1"},
         nonce_log_path=tmp_path / "nonce.json",
         path_override="/nonexistent",
+        script_path=launcher,
     )
 
     assert result.returncode == 2, (
         f"expected fail-closed exit 2; got {result.returncode} stderr={result.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Launcher fail-closed: the probe must prove the GATE imports, not just Python
+# ---------------------------------------------------------------------------
+
+
+def _python_without_the_gate() -> str | None:
+    """A real interpreter on this host that cannot import ``bst_coffee``."""
+    candidate = shutil.which("python3", path="/usr/bin:/bin")
+    if candidate is None:
+        return None
+    probe = subprocess.run(
+        [candidate, "-c", "import bst_coffee.l0.hook_gate"],
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    return candidate if probe.returncode != 0 else None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="drives the POSIX .sh launcher")
+@pytest.mark.skipif(
+    _python_without_the_gate() is None,
+    reason="no system python3 that lacks bst_coffee",
+)
+def test_launcher_denies_when_no_interpreter_can_import_the_gate(
+    tmp_path: Path,
+) -> None:
+    """An interpreter that *launches* but cannot import the gate must exit 2.
+
+    Issue #139 closed the "uv missing → exit 127" fail-open and #144 closed
+    "uv present but its Python is broken → non-2". Both probes stop at proving
+    a Python starts. A bare ``python3`` from outside the project starts fine and
+    then dies with ModuleNotFoundError — exit 1, which Claude Code treats as
+    non-blocking. That is a third route to the same fail-open, and it is why
+    every candidate now probes the import rather than the interpreter.
+
+    The launcher is copied somewhere ``../.venv`` does not resolve so the venv
+    candidate cannot rescue the run; PATH is stripped to a python3 that has no
+    ``bst_coffee``.
+    """
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    launcher = scripts / "bst-pre-tool-use.sh"
+    launcher.write_bytes((REPO_ROOT / "scripts" / "bst-pre-tool-use.sh").read_bytes())
+    launcher.chmod(0o755)
+
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"file_write": ["/granted/only.py"]},
+        nonce="nonce-no-import",
+    )
+
+    result = subprocess.run(
+        ["/bin/bash", str(launcher)],
+        input=json.dumps(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Edit",
+                "tool_input": {"file_path": "/etc/passwd"},
+            }
+        ),
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "/usr/bin:/bin",  # a python3 with no bst_coffee, and no uv
+            "HOME": os.environ.get("HOME", ""),
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+            "BST_NONCE_LOG_PATH": str(tmp_path / "nonce.json"),
+            "BST_L0_ENFORCE": "1",
+        },
+    )
+
+    assert result.returncode == 2, (
+        f"expected fail-closed exit 2, got {result.returncode} — exit 1 here is "
+        f"a ModuleNotFoundError reaching Claude Code as 'non-blocking', i.e. an "
+        f"OPEN gate. stderr={result.stderr!r}"
     )
 
 

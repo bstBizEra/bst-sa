@@ -40,44 +40,73 @@ $ErrorActionPreference = 'Stop'
 $payload = [Console]::In.ReadToEnd()
 
 # Resolve the project venv python relative to this script (scripts/ -> repo root).
+# The interpreter lives in a different place per platform, and PowerShell 7 also
+# runs on Linux — hardcoding the Windows layout would silently disable this
+# candidate everywhere else, leaving the chain one link shorter than it reads.
+# DirectorySeparatorChar rather than $IsWindows: the latter is undefined under
+# Windows PowerShell 5.1, which Set-StrictMode would then turn into a throw.
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$venvPython = Join-Path $repoRoot '.venv\Scripts\python.exe'
+$onWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or
+             ([System.IO.Path]::DirectorySeparatorChar -eq '\')
+$venvPython = if ($onWindows) {
+    Join-Path $repoRoot '.venv\Scripts\python.exe'
+} else {
+    Join-Path $repoRoot '.venv/bin/python'
+}
 
 $module = @('-m', 'bst_coffee.l0.hook_gate')
 
-# The invocation is deliberately NOT wrapped in a function. A function would
-# have to return the exit code through the pipeline, and the child's own stdout
-# travels that same pipeline — the two would merge and the caller would read
-# the gate's console output as if it were an exit status. Calling inline lets
-# the child's stdout/stderr flow straight to this process's streams and leaves
-# $LASTEXITCODE holding the one value that is the contract.
+# The probe imports the GATE, not merely a Python. Proving that an interpreter
+# launches is not the same as proving it can run the gate: a bare `python` from
+# outside the project starts fine and then dies with ModuleNotFoundError, exit 1
+# — and Claude Code treats every non-2 hook exit as non-blocking, so that
+# "working" interpreter would fail the gate OPEN. A candidate that cannot import
+# the gate is not a candidate.
+$probe = 'import bst_coffee.l0.hook_gate'
 
-# Candidate 1: uv, but only when its managed Python actually launches.
-$uv = Get-Command uv -ErrorAction SilentlyContinue
-if ($uv) {
-    $probeOk = $false
+function Test-GateImport {
+    <#
+        True only if $Exe (with any $Prefix args) can import the gate module.
+        Every stream is redirected to $null, so nothing this runs can leak into
+        the caller's pipeline — the function returns a bool and only a bool.
+    #>
+    param(
+        [Parameter(Mandatory)][string] $Exe,
+        [string[]] $Prefix = @()
+    )
     try {
-        & $uv.Source run python -c '' *> $null
-        $probeOk = ($LASTEXITCODE -eq 0)
+        & $Exe @Prefix -c $probe *> $null
+        return ($LASTEXITCODE -eq 0)
     } catch {
         # A throwing probe is a failing probe — fall through, never abort.
-        $probeOk = $false
-    }
-    if ($probeOk) {
-        $payload | & $uv.Source run python @module @args
-        exit $LASTEXITCODE
+        return $false
     }
 }
 
+# The invocations below are deliberately NOT wrapped in a function. A function
+# would have to return the exit code through the pipeline, and the child's own
+# stdout travels that same pipeline — the two would merge and the caller would
+# read the gate's console output as if it were an exit status. Calling inline
+# lets the child's stdout/stderr flow straight to this process's streams and
+# leaves $LASTEXITCODE holding the one value that is the contract.
+
+# Candidate 1: uv.
+$uv = Get-Command uv -ErrorAction SilentlyContinue
+if ($uv -and (Test-GateImport -Exe $uv.Source -Prefix @('run', 'python'))) {
+    $payload | & $uv.Source run python @module @args
+    exit $LASTEXITCODE
+}
+
 # Candidate 2: the project virtualenv interpreter.
-if (Test-Path -LiteralPath $venvPython -PathType Leaf) {
+if ((Test-Path -LiteralPath $venvPython -PathType Leaf) -and
+    (Test-GateImport -Exe $venvPython)) {
     $payload | & $venvPython @module @args
     exit $LASTEXITCODE
 }
 
 # Candidate 3: whatever `python` resolves to on PATH.
 $py = Get-Command python -ErrorAction SilentlyContinue
-if ($py) {
+if ($py -and (Test-GateImport -Exe $py.Source)) {
     $payload | & $py.Source @module @args
     exit $LASTEXITCODE
 }
@@ -85,6 +114,7 @@ if ($py) {
 # No interpreter resolved — fail CLOSED. Exit 2 so Claude Code blocks the tool
 # call; never exit 1 or 127, which would let the call proceed unenforced.
 [Console]::Error.WriteLine(
-    'bst-pre-tool-use: no working Python interpreter (tried uv, .venv, python) — DENY'
+    'bst-pre-tool-use: no Python interpreter can import the gate ' +
+    "(tried uv, $venvPython, python) — DENY"
 )
 exit 2
