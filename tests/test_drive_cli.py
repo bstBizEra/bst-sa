@@ -468,6 +468,16 @@ def test_no_unrelated_modifications() -> None:
         "scripts/bst-pre-tool-use.meta.yaml",
         "scripts/bst-pre-tool-use.ps1",
         "scripts/bst-pre-tool-use.sh",
+        # chore(encoding): repo-wide `encoding="utf-8"` on read_text/write_text
+        # after the first Windows CI run (PR #402). Locale-default decoding
+        # raised UnicodeDecodeError on cp1252. Cross-cutting by nature — these
+        # entries are the cost of that, and are worth revisiting in an rrr:
+        # a guard that lists half the repo no longer guards much.
+        "scripts/refresh-manifests.py",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_pre_push_gate.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_watcher_md.py",
     }
     anchor = frozenset({"src/bst_coffee/maw/drive_cli.py"})
     if not files & anchor:
