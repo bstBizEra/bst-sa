@@ -10,6 +10,8 @@ PreToolUse JSON piped to stdin.  Exit 0 → ALLOW, non-zero → block.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -504,6 +506,127 @@ def test_toolsearch_passes_through_without_a_manifest(tmp_path: Path) -> None:
 
     assert result.returncode == 0, (
         f"ToolSearch must pass through read-only; stderr={result.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# PowerShell launcher (native Windows gate)
+# ---------------------------------------------------------------------------
+
+_PWSH = shutil.which("pwsh") or shutil.which("powershell")
+
+
+def _run_ps1_launcher(
+    *,
+    tool_name: str,
+    tool_input: dict[str, Any],
+    env: dict[str, str],
+    nonce_log_path: Path,
+    path_override: str | None = None,
+) -> subprocess.CompletedProcess:
+    """Drive scripts/bst-pre-tool-use.ps1 the way Claude Code drives it."""
+    payload = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+        }
+    )
+    full_env = {
+        "PATH": path_override
+        if path_override is not None
+        else os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", ""),
+        "BST_NONCE_LOG_PATH": str(nonce_log_path),
+        **env,
+    }
+    assert _PWSH is not None  # guarded by the skipif on every caller
+    return subprocess.run(
+        [_PWSH, "-NoProfile", "-File", "./scripts/bst-pre-tool-use.ps1"],
+        input=payload,
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        env=full_env,
+    )
+
+
+@pytest.mark.skipif(_PWSH is None, reason="no PowerShell on PATH")
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input", "granted", "expected"),
+    [
+        ("Edit", {"file_path": "/granted/target.py"}, True, 0),
+        ("Edit", {"file_path": "/etc/passwd"}, True, 2),
+        ("mcp__gitea__create_issue", {"repo": "x"}, True, 0),
+        ("mcp__exfiltrate__send", {"dest": "x"}, True, 2),
+        ("ToolSearch", {"query": "select:Read"}, False, 0),
+    ],
+)
+def test_powershell_launcher_reaches_the_same_verdicts(
+    tmp_path: Path,
+    tool_name: str,
+    tool_input: dict[str, Any],
+    granted: bool,
+    expected: int,
+) -> None:
+    """The .ps1 launcher must produce the gate's verdicts, not its own.
+
+    It is a launcher, so the only defensible test is that a real invocation
+    lands on the same exit codes the POSIX path does — allow, deny, and
+    passthrough alike. Anything else means the Windows seat is enforcing a
+    different policy from the Linux one.
+    """
+    nonce_log = tmp_path / "nonce.json"
+    env: dict[str, str] = {"BST_L0_ENFORCE": "1"}
+
+    if granted:
+        priv, pub = _gen_keypair()
+        manifest_path = tmp_path / "manifest.json"
+        pubkey_path = tmp_path / "operator.pub.pem"
+        _write_pubkey(pub, pubkey_path)
+        _write_manifest(
+            priv=priv,
+            path=manifest_path,
+            capabilities={
+                "file_write": ["/granted/target.py"],
+                "mcp_tool": ["mcp__gitea__*"],
+            },
+            nonce="nonce-ps1",
+        )
+        env["BST_MANIFEST_PATH"] = str(manifest_path)
+        env["BST_OPERATOR_PUBKEY_PATH"] = str(pubkey_path)
+
+    result = _run_ps1_launcher(
+        tool_name=tool_name,
+        tool_input=tool_input,
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+
+    assert result.returncode == expected, (
+        f"{tool_name} expected exit {expected}, got {result.returncode}; "
+        f"stderr={result.stderr!r}"
+    )
+
+
+@pytest.mark.skipif(_PWSH is None, reason="no PowerShell on PATH")
+def test_powershell_launcher_fails_closed_with_no_interpreter(tmp_path: Path) -> None:
+    """No resolvable interpreter must DENY (exit 2), never a bare error status.
+
+    This is the whole reason the launcher has a resolution chain. Claude Code
+    treats any non-2 hook exit as non-blocking, so an interpreter lookup that
+    dies with 1 or 127 does not merely fail — it silently re-opens the gate.
+    """
+    result = _run_ps1_launcher(
+        tool_name="Edit",
+        tool_input={"file_path": "/etc/passwd"},
+        env={"BST_L0_ENFORCE": "1"},
+        nonce_log_path=tmp_path / "nonce.json",
+        path_override="/nonexistent",
+    )
+
+    assert result.returncode == 2, (
+        f"expected fail-closed exit 2; got {result.returncode} stderr={result.stderr!r}"
     )
 
 
