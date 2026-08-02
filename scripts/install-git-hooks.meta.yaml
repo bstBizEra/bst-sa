@@ -1,0 +1,11 @@
+name: "install-git-hooks.sh"
+description: "Wires scripts/pre-push-gate.sh in as a git pre-push hook. .git/hooks was completely empty while the gate existed and was tested, so W2 (stale rebase state) and W4 (memory.md staged without INDEX.md) were enforced only by hand. Idempotent; refuses to overwrite a hook it did not install unless --force. Deliberately installs no commit-msg hook, because the global [TASK-XXX] format conflicts with the Conventional Commits this repo actually uses."
+author: "claude"
+created_at: "2026-08-02T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "validation"
+approved_by: []
+has_tests: true
+security_reviewed: false

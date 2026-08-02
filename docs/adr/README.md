@@ -7,9 +7,9 @@ for the format. Status vocabulary: Proposed / Accepted / Superseded by ADR-NNNN.
 | # | Title | Status |
 |---|---|---|
 | [0001](0001-memory-metadata-schema.md) | Memory Metadata Schema | Accepted |
-| [0002](0002-context-compression-gateway.md) | Context Compression Gateway | Proposed |
-| [0003](0003-ico-differential-default.md) | ICO-Differential Default Calibration | Proposed |
+| [0002](0002-context-compression-gateway.md) | Context Compression Gateway | Accepted |
+| [0003](0003-ico-differential-default.md) | ICO-Differential Default Calibration | Accepted |
 | [0004](0004-mission-dispatch-signing.md) | Mission Dispatch Signing | Accepted |
-| [0005](0005-p7-step0-agent-verify.md) | P7 — Agent-Side Step-0 HMAC Verify | Proposed |
-| [0006](0006-multi-issue-concurrency.md) | Multi-issue Concurrency Isolation | Proposed |
-| [0007](0007-platform-gitea-vs-github.md) | Platform — Stay on GitHub vs Migrate to Gitea | Proposed |
+| [0005](0005-p7-step0-agent-verify.md) | P7 — Agent-Side Step-0 HMAC Verify | Accepted |
+| [0006](0006-multi-issue-concurrency.md) | Multi-issue Concurrency Isolation | Accepted |
+| [0007](0007-platform-gitea-vs-github.md) | Platform — Stay on GitHub vs Migrate to Gitea | Accepted |
