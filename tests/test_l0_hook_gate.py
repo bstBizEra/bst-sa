@@ -1199,6 +1199,9 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_status_board.py",
         # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
         "CLAUDE.md",
+        "scripts/install-git-hooks.meta.yaml",
+        "scripts/install-git-hooks.sh",
+        "tests/test_adr_index.py",
     }
     anchor = frozenset(
         {"src/bst_coffee/l0/hook_gate.py", "scripts/bst-pre-tool-use.sh"}

@@ -280,6 +280,10 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_report_cli.py",
         "tests/test_status_board.py",
         "tests/test_watcher_md.py",
+        "docs/adr/README.md",
+        "scripts/install-git-hooks.meta.yaml",
+        "scripts/install-git-hooks.sh",
+        "tests/test_adr_index.py",
     }
     # Anchor on P2-unique deliverables only — shared scope-guard test files appear
     # in every branch's diff and are not a reliable skip discriminator (AGENTS.md rule).

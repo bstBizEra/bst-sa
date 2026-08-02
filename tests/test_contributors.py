@@ -309,6 +309,9 @@ def test_no_unrelated_modifications() -> None:
         # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
         ".gitignore",
         "CLAUDE.md",
+        "scripts/install-git-hooks.meta.yaml",
+        "scripts/install-git-hooks.sh",
+        "tests/test_adr_index.py",
     }
     anchor = frozenset({"CONTRIBUTORS.md"})
     if not files & anchor:
