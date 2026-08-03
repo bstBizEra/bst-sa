@@ -401,3 +401,58 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("not on the pre-push-gate branch (anchor file not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
+
+
+# ── W5 / W6: the two advisory wardens ───────────────────────────────────────────
+# Both report a host condition the pusher cannot fix from inside the push, so
+# neither may change the exit code. That property is the point of the design and
+# is asserted directly below — a warden that quietly started blocking would send
+# people to --no-verify, which disables W2, W3 and W4 as well.
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "marker"),
+    [
+        ("0", "[OK]   W5"),
+        ("1", "[WARN] W5"),
+        ("2", "[WARN] W5"),
+        ("3", "[SKIP] W5"),
+        ("127", "[SKIP] W5"),  # checker missing → say so, do not claim "valid"
+    ],
+)
+def test_w5_reports_every_expiry_state(exit_code: str, marker: str) -> None:
+    """The checker's exit code is an interface; the gate must map all of it."""
+    result = _run({"BST_MANIFEST_EXIT": exit_code})
+    assert marker in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("mode", "marker"),
+    [
+        ("group", "[OK]   W6"),
+        ("0660", "[OK]   W6"),  # git also accepts an octal mode
+        ("", "[WARN] W6"),  # never set — the #413 state
+        ("umask", "[WARN] W6"),  # git's explicit "not shared" value
+    ],
+)
+def test_w6_reports_shared_repository_mode(mode: str, marker: str) -> None:
+    """`umask` must warn: it is a real git value that means NOT shared.
+
+    Treating any non-empty setting as fine would report OK on the one
+    configuration that reintroduces #413 deliberately.
+    """
+    result = _run({"BST_SHARED_MODE": mode})
+    assert marker in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"BST_MANIFEST_EXIT": "2"},  # a manifest has expired
+        {"BST_SHARED_MODE": ""},  # sharedRepository unset
+        {"BST_MANIFEST_EXIT": "2", "BST_SHARED_MODE": ""},  # both at once
+    ],
+)
+def test_the_advisory_wardens_never_change_the_exit_code(env: dict[str, str]) -> None:
+    """Advisory means advisory — verified, not just written in a comment."""
+    assert _run(env).returncode == 0
