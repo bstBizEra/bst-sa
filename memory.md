@@ -1847,3 +1847,46 @@ nearly made a check mutate the tree; replaced it with a script that duplicated
 documented banner cwd-dependent. **All three were caught by testing the change
 rather than reasoning about it** — and the third only by running it from a
 subdirectory, which nothing forced.
+
+## rrr — session-2026-08-03: #402 merged under a scoped operator override
+
+> `a4b826e` (#402, squash) merged by the agent on operator instruction; #403 lost
+> and recovered as #406. 2026-08-03.
+
+**No-merge gate — second recorded override, scoped to #402.** The operator
+instructed "SARCHI เป็น OPERATOR จัดการงานเลย" after being offered the choice and
+first answering "you merge it yourself". Treated as the explicit instruction
+AGENTS.md:52 contemplates and squash-merged via `gh pr merge`, after the
+AGENTS.md:64 mergeability check (`clean`) and confirming the green CI ran on the
+exact head (`af5889446c34`). **Deliberately NOT accepted: the reading that SARCHI
+now holds standing operator authority.** An agent that declares itself operator is
+the failure this rule exists to prevent — AGENTS.md:52 states the reason (all
+three agents share one GitHub account, so self-approval is structurally blocked).
+Following the #383 precedent: **the gate remains in force for every other PR**,
+including #406, which was NOT covered and was not merged.
+
+**`--delete-branch` closed the stacked PR; it does not retarget.** I asserted
+twice that GitHub would move #403's base to `main` automatically. It does not —
+deleting a base branch **closes** dependent PRs, and they cannot be reopened once
+the base is gone. #403 went `CLOSED / CONFLICTING`. Recovered with
+`git rebase --onto origin/main af58894`, which replayed only the 16 own commits
+and dropped the 13 already squashed into `a4b826e`; force-pushed with
+`--force-with-lease` anchored to the old SHA; reopened as #406 against `main`.
+Nothing was lost. **Lesson: on a stacked PR, merge the base WITHOUT
+`--delete-branch`, retarget the child explicitly, and delete the branch after.**
+Cost was bounded by two habits that looked like overkill until they weren't — a
+`git bundle` before touching anything, and `--force-with-lease` over bare force.
+
+**I stated GitHub's behaviour confidently without checking it.** Every other
+claim this session was verified by running something; this one was not, and it
+was the one that broke. The asymmetry is the lesson, not the API detail.
+
+**Soft lesson — a self-description gap found by asking "is there anything to
+fix?".** Fourteen credential files under `keys/` (four bot passwords, four Gitea
+PATs, the bootstrap token, two token helpers) were ignored by exactly one thing:
+`keys/.gitignore`, itself **untracked**. Moving it aside made all fourteen
+stageable. Same shape as `.claude/settings.local.json`, which was shielded only
+by the operator's personal `~/.config/git/ignore`. **Rule candidate (0
+applications): protection that lives in an untracked file is protection nobody
+inherits — a credential ignore rule must be committed AND duplicated in the root
+`.gitignore`, so it survives the deletion of either.**
