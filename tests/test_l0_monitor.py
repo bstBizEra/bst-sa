@@ -130,7 +130,7 @@ def test_monitor_watchdog_heartbeat(tmp_path: Path) -> None:
     rm.tick(500.0)
 
     assert os.path.isfile(watchdog_path)
-    content = Path(watchdog_path).read_text().strip()
+    content = Path(watchdog_path).read_text(encoding="utf-8").strip()
     assert content == "500.0"
 
 

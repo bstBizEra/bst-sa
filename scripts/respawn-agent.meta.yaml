@@ -1,6 +1,6 @@
-name: "respawn-agent.sh"
-description: "Canonical pane respawn wrapper — sets bst_Intel_VC venv PATH then exec claude --continue"
-author: "sarchi"
+name: "respawn-agent.sh + respawn-agent.ps1"
+description: "Canonical seat respawn wrapper, one entry per platform. .sh sets the bst_Intel_VC venv PATH then execs claude --continue; .ps1 (added 2026-08-02) resolves uv via BST_UV_BIN -> PATH -> %USERPROFILE%\\.local\\bin, prepends it, then launches claude --continue. Both refuse loudly rather than launch without uv. One metadata file because the retention convention drops the extension, so per-platform files would collide on the stem."
+author: "sarchi; claude (ps1)"
 created_at: "2026-06-26T00:00:00Z"
 used_count: 0
 last_used: null

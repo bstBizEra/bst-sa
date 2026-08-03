@@ -43,7 +43,7 @@ def _write_fresh_cache(tmp_path: Path, rate: float) -> None:
 
 def _csv(tmp_path: Path, lines: list[str]) -> Path:
     p = tmp_path / "in.csv"
-    p.write_text("\n".join(lines))
+    p.write_text("\n".join(lines), encoding="utf-8")
     return p
 
 
@@ -54,7 +54,7 @@ def _read_row(out: Path) -> dict:
 
 def _toml(tmp_path: Path, body: str, name: str = "cfg.toml") -> Path:
     p = tmp_path / name
-    p.write_text(body)
+    p.write_text(body, encoding="utf-8")
     return p
 
 
@@ -401,7 +401,9 @@ def test_cli_no_config_uses_220_defaults(tmp_path: Path) -> None:
 
 def test_cli_auto_discovers_cwd_config(tmp_path: Path) -> None:
     """A ./bst-coffee.toml in the (tmp) cwd is auto-discovered and applied."""
-    (tmp_path / "bst-coffee.toml").write_text("[landed]\nduty_pct = 0.09\n")
+    (tmp_path / "bst-coffee.toml").write_text(
+        "[landed]\nduty_pct = 0.09\n", encoding="utf-8"
+    )
     src = _csv(tmp_path, ["price_usd,origin", "2.0,Laos"])
     out = tmp_path / "out.csv"
     assert main(["report", "--in", str(src), "--out", str(out), "--rate", "21500"]) == 0
@@ -479,7 +481,10 @@ def test_cli_refresh_rate_fetches_despite_fresh_cache(
     assert float(_read_row(out)["lak_cost"]) == pytest.approx(
         calculate_lak_cost(2.0, 21900.0, default_landed_rates("green"))
     )
-    assert json.loads(_fx_cache_file(tmp_path).read_text())["rate"] == 21900.0
+    assert (
+        json.loads(_fx_cache_file(tmp_path).read_text(encoding="utf-8"))["rate"]
+        == 21900.0
+    )
 
 
 def test_cli_default_uses_last_known_no_fetch(tmp_path: Path, monkeypatch) -> None:

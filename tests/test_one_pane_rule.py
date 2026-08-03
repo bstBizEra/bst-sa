@@ -14,7 +14,7 @@ MEMORY_MD = REPO_ROOT / "memory.md"
 
 def test_rule_present_in_agents_md() -> None:
     """The rule heading + body is present in AGENTS.md (plan AC #1)."""
-    content = AGENTS_MD.read_text()
+    content = AGENTS_MD.read_text(encoding="utf-8")
     assert "One pane per task" in content, "rule heading missing"
     assert "Operator routes each task to exactly one pane" in content, (
         "rule body missing"
@@ -24,7 +24,7 @@ def test_rule_present_in_agents_md() -> None:
 
 def test_provenance_cited_correctly() -> None:
     """Provenance line cites Trigger (b) + both occurrences (plan AC #2)."""
-    content = AGENTS_MD.read_text()
+    content = AGENTS_MD.read_text(encoding="utf-8")
     # Find the rule block — start at the heading, end at the next "- " at column 0
     start = content.find("One pane per task")
     assert start >= 0
@@ -37,7 +37,7 @@ def test_provenance_cited_correctly() -> None:
 
 def test_memory_md_promotion_note_present() -> None:
     """memory.md has a short promotion entry citing this rule (plan AC #4)."""
-    content = MEMORY_MD.read_text()
+    content = MEMORY_MD.read_text(encoding="utf-8")
     assert "One pane per task" in content, (
         "memory.md missing promotion entry for the rule"
     )
@@ -412,6 +412,26 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # chore(encoding): repo-wide `encoding="utf-8"` on read_text/write_text
+        # after the first Windows CI run (PR #402). Locale-default decoding
+        # raised UnicodeDecodeError on cp1252. Cross-cutting by nature — these
+        # entries are the cost of that, and are worth revisiting in an rrr:
+        # a guard that lists half the repo no longer guards much.
+        ".mcp.json",
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/refresh-manifests.py",
+        "scripts/respawn-agent.ps1",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_pre_push_gate.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:

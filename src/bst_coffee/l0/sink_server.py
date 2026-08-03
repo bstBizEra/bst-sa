@@ -96,7 +96,7 @@ def verify_chain(
     if not log_path.is_file():
         return (True, None)
     prev = hmac_seed(secret)
-    for idx, line in enumerate(log_path.read_text().splitlines()):
+    for idx, line in enumerate(log_path.read_text(encoding="utf-8").splitlines()):
         if not line.strip():
             continue
         try:
@@ -137,7 +137,7 @@ class LogState:
         # is the truth surface for integrity checks.
         self._prev_hmac = hmac_seed(self.secret)
         if self.log_path.is_file():
-            for line in self.log_path.read_text().splitlines():
+            for line in self.log_path.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
                     continue
                 try:

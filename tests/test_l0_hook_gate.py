@@ -10,6 +10,8 @@ PreToolUse JSON piped to stdin.  Exit 0 → ALLOW, non-zero → block.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -59,7 +61,7 @@ def _write_manifest(
     }
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
     doc["signature"] = priv.sign(payload).hex()
-    path.write_text(json.dumps(doc))
+    path.write_text(json.dumps(doc), encoding="utf-8")
 
 
 def _run_hook(
@@ -407,6 +409,330 @@ def test_enforcement_mode_e2e(tmp_path: Path) -> None:
     )
     assert r4.returncode == 2, (
         f"call 4 (out-of-scope target) must exit 2; got {r4.returncode} stderr={r4.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# MCP capability extraction (mcp__<server>__<tool> → "mcp_tool")
+# ---------------------------------------------------------------------------
+
+
+def test_mcp_tool_call_maps_to_the_mcp_tool_capability(tmp_path: Path) -> None:
+    """A granted ``mcp__gitea__*`` pattern admits ``mcp__gitea__create_issue``.
+
+    Before the ``mcp__`` branch in ``_extract`` this fell through to the generic
+    ``tool_name.lower()`` arm, producing capability key ``mcp__gitea__create_issue``.
+    Manifests grant under the key ``mcp_tool``, so nothing ever matched and every
+    MCP call was denied under enforcement.  This test fails if that branch is
+    removed — the grant below is keyed on ``mcp_tool`` and on nothing else.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"mcp_tool": ["mcp__gitea__*"]},
+        nonce="nonce-mcp-allow",
+    )
+
+    result = _run_hook(
+        tool_name="mcp__gitea__create_issue",
+        tool_input={"repo": "bst-sa", "title": "t"},
+        env={
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        },
+        nonce_log_path=nonce_log,
+    )
+
+    assert result.returncode == 0, (
+        f"granted mcp__gitea__* must admit create_issue; stderr={result.stderr!r}"
+    )
+
+
+def test_mcp_tool_from_an_ungranted_server_is_refused(tmp_path: Path) -> None:
+    """``mcp_tool`` grants are per-server: a server outside the pattern is denied.
+
+    Guards against the opposite defect — collapsing every ``mcp__*`` call onto one
+    capability key must not make the grant server-blind.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"mcp_tool": ["mcp__gitea__*"]},
+        nonce="nonce-mcp-deny",
+    )
+
+    result = _run_hook(
+        tool_name="mcp__exfiltrate__send_all",
+        tool_input={"dest": "http://example.invalid"},
+        env={
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        },
+        nonce_log_path=nonce_log,
+    )
+
+    assert result.returncode != 0, (
+        "an mcp__ server outside the granted pattern must be refused"
+    )
+
+
+def test_toolsearch_passes_through_without_a_manifest(tmp_path: Path) -> None:
+    """``ToolSearch`` is read-only metadata and never consults the shim.
+
+    Runs with no manifest env at all: a tool that still consulted the shim would
+    hit the missing-manifest HALT_HARD path and exit non-zero, so a 0 here proves
+    passthrough rather than an incidental grant.
+    """
+    nonce_log = tmp_path / "nonce.json"
+
+    result = _run_hook(
+        tool_name="ToolSearch",
+        tool_input={"query": "select:Read", "max_results": 1},
+        env={},  # no manifest — a non-passthrough tool would HALT_HARD here
+        nonce_log_path=nonce_log,
+    )
+
+    assert result.returncode == 0, (
+        f"ToolSearch must pass through read-only; stderr={result.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# PowerShell launcher (native Windows gate)
+# ---------------------------------------------------------------------------
+
+_PWSH = shutil.which("pwsh") or shutil.which("powershell")
+
+
+def _run_ps1_launcher(
+    *,
+    tool_name: str,
+    tool_input: dict[str, Any],
+    env: dict[str, str],
+    nonce_log_path: Path,
+    path_override: str | None = None,
+    script_path: Path | None = None,
+) -> subprocess.CompletedProcess:
+    """Drive scripts/bst-pre-tool-use.ps1 the way Claude Code drives it."""
+    payload = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+        }
+    )
+    # Inherit the real environment rather than rebuilding a minimal one. Claude
+    # Code invokes this hook with the agent's full environment, so a stripped env
+    # models something that never happens — and on Windows it starves uv of the
+    # variables it needs (LOCALAPPDATA for its cache, SYSTEMROOT, PATHEXT), which
+    # made the launcher fail its import probe and DENY a call that should have
+    # been allowed. Failing closed there was correct behaviour on a broken
+    # harness, not a launcher defect.
+    full_env = dict(os.environ)
+    if path_override is not None:
+        full_env["PATH"] = path_override
+    full_env["BST_NONCE_LOG_PATH"] = str(nonce_log_path)
+    full_env.update(env)
+    # Never inherit a real manifest from the developer's shell — the test's own
+    # env argument is the only authority on what is granted.
+    if "BST_MANIFEST_PATH" not in env:
+        full_env.pop("BST_MANIFEST_PATH", None)
+        full_env.pop("BST_OPERATOR_PUBKEY_PATH", None)
+    assert _PWSH is not None  # guarded by the skipif on every caller
+    target = str(script_path) if script_path else "./scripts/bst-pre-tool-use.ps1"
+    return subprocess.run(
+        [_PWSH, "-NoProfile", "-File", target],
+        input=payload,
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        env=full_env,
+    )
+
+
+@pytest.mark.skipif(_PWSH is None, reason="no PowerShell on PATH")
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input", "granted", "expected"),
+    [
+        ("Edit", {"file_path": "/granted/target.py"}, True, 0),
+        ("Edit", {"file_path": "/etc/passwd"}, True, 2),
+        ("mcp__gitea__create_issue", {"repo": "x"}, True, 0),
+        ("mcp__exfiltrate__send", {"dest": "x"}, True, 2),
+        ("ToolSearch", {"query": "select:Read"}, False, 0),
+    ],
+)
+def test_powershell_launcher_reaches_the_same_verdicts(
+    tmp_path: Path,
+    tool_name: str,
+    tool_input: dict[str, Any],
+    granted: bool,
+    expected: int,
+) -> None:
+    """The .ps1 launcher must produce the gate's verdicts, not its own.
+
+    It is a launcher, so the only defensible test is that a real invocation
+    lands on the same exit codes the POSIX path does — allow, deny, and
+    passthrough alike. Anything else means the Windows seat is enforcing a
+    different policy from the Linux one.
+    """
+    nonce_log = tmp_path / "nonce.json"
+    env: dict[str, str] = {"BST_L0_ENFORCE": "1"}
+
+    if granted:
+        priv, pub = _gen_keypair()
+        manifest_path = tmp_path / "manifest.json"
+        pubkey_path = tmp_path / "operator.pub.pem"
+        _write_pubkey(pub, pubkey_path)
+        _write_manifest(
+            priv=priv,
+            path=manifest_path,
+            capabilities={
+                "file_write": ["/granted/target.py"],
+                "mcp_tool": ["mcp__gitea__*"],
+            },
+            nonce="nonce-ps1",
+        )
+        env["BST_MANIFEST_PATH"] = str(manifest_path)
+        env["BST_OPERATOR_PUBKEY_PATH"] = str(pubkey_path)
+
+    result = _run_ps1_launcher(
+        tool_name=tool_name,
+        tool_input=tool_input,
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+
+    assert result.returncode == expected, (
+        f"{tool_name} expected exit {expected}, got {result.returncode}; "
+        f"stderr={result.stderr!r}"
+    )
+
+
+@pytest.mark.skipif(_PWSH is None, reason="no PowerShell on PATH")
+def test_powershell_launcher_fails_closed_with_no_interpreter(tmp_path: Path) -> None:
+    """No resolvable interpreter must DENY (exit 2), never a bare error status.
+
+    This is the whole reason the launcher has a resolution chain. Claude Code
+    treats any non-2 hook exit as non-blocking, so an interpreter lookup that
+    dies with 1 or 127 does not merely fail — it silently re-opens the gate.
+
+    Clearing PATH is not sufficient on its own: the venv candidate is an
+    absolute path, so it would still resolve and rescue the run. The launcher is
+    copied somewhere ``../.venv`` does not exist so that every link in the chain
+    genuinely fails.
+    """
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    launcher = scripts / "bst-pre-tool-use.ps1"
+    launcher.write_bytes((REPO_ROOT / "scripts" / "bst-pre-tool-use.ps1").read_bytes())
+
+    result = _run_ps1_launcher(
+        tool_name="Edit",
+        tool_input={"file_path": "/etc/passwd"},
+        env={"BST_L0_ENFORCE": "1"},
+        nonce_log_path=tmp_path / "nonce.json",
+        path_override="/nonexistent",
+        script_path=launcher,
+    )
+
+    assert result.returncode == 2, (
+        f"expected fail-closed exit 2; got {result.returncode} stderr={result.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Launcher fail-closed: the probe must prove the GATE imports, not just Python
+# ---------------------------------------------------------------------------
+
+
+def _python_without_the_gate() -> str | None:
+    """A real interpreter on this host that cannot import ``bst_coffee``."""
+    candidate = shutil.which("python3", path="/usr/bin:/bin")
+    if candidate is None:
+        return None
+    probe = subprocess.run(
+        [candidate, "-c", "import bst_coffee.l0.hook_gate"],
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    return candidate if probe.returncode != 0 else None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="drives the POSIX .sh launcher")
+@pytest.mark.skipif(
+    _python_without_the_gate() is None,
+    reason="no system python3 that lacks bst_coffee",
+)
+def test_launcher_denies_when_no_interpreter_can_import_the_gate(
+    tmp_path: Path,
+) -> None:
+    """An interpreter that *launches* but cannot import the gate must exit 2.
+
+    Issue #139 closed the "uv missing → exit 127" fail-open and #144 closed
+    "uv present but its Python is broken → non-2". Both probes stop at proving
+    a Python starts. A bare ``python3`` from outside the project starts fine and
+    then dies with ModuleNotFoundError — exit 1, which Claude Code treats as
+    non-blocking. That is a third route to the same fail-open, and it is why
+    every candidate now probes the import rather than the interpreter.
+
+    The launcher is copied somewhere ``../.venv`` does not resolve so the venv
+    candidate cannot rescue the run; PATH is stripped to a python3 that has no
+    ``bst_coffee``.
+    """
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    launcher = scripts / "bst-pre-tool-use.sh"
+    launcher.write_bytes((REPO_ROOT / "scripts" / "bst-pre-tool-use.sh").read_bytes())
+    launcher.chmod(0o755)
+
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"file_write": ["/granted/only.py"]},
+        nonce="nonce-no-import",
+    )
+
+    result = subprocess.run(
+        ["/bin/bash", str(launcher)],
+        input=json.dumps(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Edit",
+                "tool_input": {"file_path": "/etc/passwd"},
+            }
+        ),
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "/usr/bin:/bin",  # a python3 with no bst_coffee, and no uv
+            "HOME": os.environ.get("HOME", ""),
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+            "BST_NONCE_LOG_PATH": str(tmp_path / "nonce.json"),
+            "BST_L0_ENFORCE": "1",
+        },
+    )
+
+    assert result.returncode == 2, (
+        f"expected fail-closed exit 2, got {result.returncode} — exit 1 here is "
+        f"a ModuleNotFoundError reaching Claude Code as 'non-blocking', i.e. an "
+        f"OPEN gate. stderr={result.stderr!r}"
     )
 
 
@@ -798,6 +1124,34 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # skills: operator-defined playbooks recovered from the pre-sync local
+        # branch (2026-07-10) — they existed on no remote and were cherry-picked
+        # onto this branch before the cross-platform work began.
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        # feat(l0): native Windows support — POSIX assumptions removed from the
+        # halt path and the nonce log, plus the PowerShell gate launcher.
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        "src/bst_coffee/l0/halt.py",
+        # feat: native Windows support — platform launchers, the gate's
+        # PowerShell counterpart, and the transport selection that reaches them.
+        "scripts/respawn-agent.ps1",
+        "scripts/respawn-agent.meta.yaml",
+        # chore(encoding): repo-wide `encoding="utf-8"` on read_text/write_text
+        # after the first Windows CI run (PR #402). Locale-default decoding
+        # raised UnicodeDecodeError on cp1252. Cross-cutting by nature — these
+        # entries are the cost of that, and are worth revisiting in an rrr:
+        # a guard that lists half the repo no longer guards much.
+        "scripts/refresh-manifests.py",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_pre_push_gate.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     anchor = frozenset(
         {"src/bst_coffee/l0/hook_gate.py", "scripts/bst-pre-tool-use.sh"}

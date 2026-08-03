@@ -190,12 +190,12 @@ def _append_promotions(agents_text: str, promotions: list[dict]) -> str:
 
 def _read_state(state_path: Path) -> dict:
     if state_path.exists():
-        return json.loads(state_path.read_text())
+        return json.loads(state_path.read_text(encoding="utf-8"))
     return {"merges_at_last_consolidation": 0, "pending_pr": False}
 
 
 def _write_state(state_path: Path, state: dict) -> None:
-    state_path.write_text(json.dumps(state, indent=2))
+    state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
 def mark_consolidation_merged(state_path: Path, current_total_merges: int) -> None:
@@ -260,18 +260,20 @@ def run_consolidation_pass(
         "merges_at_last_consolidation", 0
     )
 
-    memory_text = memory_path.read_text()
+    memory_text = memory_path.read_text(encoding="utf-8")
     memory_size_lines = len(memory_text.splitlines())
 
     if not should_trigger(merges_since_last, memory_size_lines, config):
         return {"status": "no-op", "reason": "below_both_thresholds"}
 
-    agents_text = agents_path.read_text() if agents_path.exists() else ""
+    agents_text = (
+        agents_path.read_text(encoding="utf-8") if agents_path.exists() else ""
+    )
     result = consolidate_memory(memory_text, agents_text)
 
-    memory_path.write_text(result.new_memory_text)
+    memory_path.write_text(result.new_memory_text, encoding="utf-8")
     if result.promotions:
-        agents_path.write_text(result.new_agents_text)
+        agents_path.write_text(result.new_agents_text, encoding="utf-8")
 
     runner(["git", "switch", "--create", branch_name])
     runner(["git", "add", str(memory_path), str(agents_path)])

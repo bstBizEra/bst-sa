@@ -26,7 +26,7 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess:
 
 def _csv(tmp_path: Path, lines: list[str]) -> Path:
     p = tmp_path / "prices.csv"
-    p.write_text("\n".join(lines))
+    p.write_text("\n".join(lines), encoding="utf-8")
     return p
 
 

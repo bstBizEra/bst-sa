@@ -305,7 +305,7 @@ def _run_recipe(mission_text: str, pubkey_path: Path, *, seat: int = _TEST_SEAT)
     """
     recipe = templates_mod._VERIFY_RECIPE.replace("<YOUR-SEAT>", str(seat))
     Path("mission.txt").write_text(
-        mission_text
+        mission_text, encoding="utf-8"
     )  # recipe reads cwd-relative mission.txt
     os.environ["BST_OPERATOR_PUBKEY_PATH"] = str(pubkey_path)
     buf = io.StringIO()
@@ -382,7 +382,7 @@ def test_step0_recipe_runs_under_uv_run_python(tmp_path) -> None:
     pub_path = tmp_path / "operator.pub.pem"
     pub_path.write_bytes(public_pem)
     mission_text, _ = _signed_dispatch(private_pem)
-    (tmp_path / "mission.txt").write_text(mission_text)
+    (tmp_path / "mission.txt").write_text(mission_text, encoding="utf-8")
     recipe = templates_mod._VERIFY_RECIPE.replace("<YOUR-SEAT>", str(_TEST_SEAT))
 
     try:
@@ -924,6 +924,26 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # chore(encoding): repo-wide `encoding="utf-8"` on read_text/write_text
+        # after the first Windows CI run (PR #402). Locale-default decoding
+        # raised UnicodeDecodeError on cp1252. Cross-cutting by nature — these
+        # entries are the cost of that, and are worth revisiting in an rrr:
+        # a guard that lists half the repo no longer guards much.
+        ".mcp.json",
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/refresh-manifests.py",
+        "scripts/respawn-agent.ps1",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_pre_push_gate.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     anchor = frozenset({"src/bst_coffee/maw/templates.py"})
     if not files & anchor:

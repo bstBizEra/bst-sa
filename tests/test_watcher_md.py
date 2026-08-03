@@ -24,7 +24,7 @@ def test_required_sections_present() -> None:
     Matches the structure of ARCHITECT.md / ENGINEER.md / REVIEWER.md.
     Accepts either "Rules" or "Hard Constraints" wording per the ARCHI plan.
     """
-    content = WATCHER_MD.read_text()
+    content = WATCHER_MD.read_text(encoding="utf-8")
     assert "## Your Job" in content, "missing '## Your Job' section"
     assert "## Rules" in content or "## Hard Constraints" in content, (
         "missing '## Rules' or '## Hard Constraints' section"
@@ -41,7 +41,7 @@ def test_examples_cite_real_occurrences() -> None:
     Required citations: L0 G5 parallel-drafting catch + #31 rrr coordination
     (the PR #34 close incident).
     """
-    content = WATCHER_MD.read_text()
+    content = WATCHER_MD.read_text(encoding="utf-8")
     # Find the Examples section and check both required tokens appear after it
     examples_start = content.find("## Examples")
     assert examples_start >= 0, "Examples section not found"
@@ -71,9 +71,75 @@ def test_no_unrelated_modifications() -> None:
     if result.returncode != 0:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    expected = {".claude/WATCHER.md", "tests/test_watcher_md.py"}
-    if not files & expected:
-        pytest.skip("not on the watcher-md PR branch (expected files not in diff)")
+    # Anchor kept separate from the allowlist (AGENTS.md:62): folding the two
+    # together meant the guard's own file was its anchor, so any cross-cutting
+    # branch that touched it woke a guard it does not own — which is exactly
+    # what the repo-wide encoding fix in PR #402 did.
+    expected = {
+        ".claude/WATCHER.md",
+        ".github/workflows/ci.yml",
+        ".mcp.json",
+        "README.md",
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.sh",
+        "scripts/mint-manifest.py",
+        "scripts/refresh-manifests.py",
+        "scripts/respawn-agent.meta.yaml",
+        "scripts/respawn-agent.ps1",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/l0/halt.py",
+        "src/bst_coffee/l0/hook_gate.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/maw/drive_cli.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/templates.py",
+        "tests/test_banner_extension.py",
+        "tests/test_cli.py",
+        "tests/test_consolidate.py",
+        "tests/test_contributors.py",
+        "tests/test_csv_io.py",
+        "tests/test_drive_cli.py",
+        "tests/test_fx_cache.py",
+        "tests/test_gh_shim.py",
+        "tests/test_l0_halt.py",
+        "tests/test_l0_hook_gate.py",
+        "tests/test_l0_hook_wrapper.py",
+        "tests/test_l0_lease.py",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_l0_monitor.py",
+        "tests/test_l0_shim.py",
+        "tests/test_l0_sink.py",
+        "tests/test_l0_sink_wiring.py",
+        "tests/test_log_emit.py",
+        "tests/test_maw_orchestrator.py",
+        "tests/test_maw_status.py",
+        "tests/test_maw_templates.py",
+        "tests/test_one_pane_rule.py",
+        "tests/test_p3_env_hardening.py",
+        "tests/test_pipeline.py",
+        "tests/test_pipeline_runner.py",
+        "tests/test_pre_push_gate.py",
+        "tests/test_quote_cli.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_refresh_role_tokens.py",
+        "tests/test_release.py",
+        "tests/test_report_cli.py",
+        "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_maw_concurrency.py",
+        "tests/test_maw_controller.py",
+        "tests/test_maw_mailbox.py",
+        "tests/test_memory_fts.py",
+        "tests/test_memory_index.py",
+        "tests/test_scope_guard_anchors.py",
+        "tests/test_status_board.py",
+    }
+    anchor = frozenset({".claude/WATCHER.md"})
+    if not files & anchor:
+        pytest.skip("not this PR's branch (anchor files not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
 

@@ -23,8 +23,8 @@ from bst_coffee.maw.orchestrator import (
     RETRY_ATTEMPTS,
     DriveResult,
     GitHubReader,
-    TmuxDispatcher,
     drive,
+    make_dispatcher,
 )
 
 # The tmux window the dispatcher targets, overridable for the pilot (#237). The
@@ -74,8 +74,9 @@ def main(
     """Drive one issue to its next gate and print the halt line; return the exit code.
 
     ``reader`` / ``dispatcher`` / ``drive_fn`` default to the real
-    :class:`GitHubReader` / :class:`TmuxDispatcher` / :func:`drive` and are injected
-    in tests (so the halt-line mapping runs with no live ``gh`` / tmux).
+    :class:`GitHubReader` / the platform's transport (see
+    :func:`~bst_coffee.maw.orchestrator.make_dispatcher`) / :func:`drive`, and are
+    injected in tests (so the halt-line mapping runs with no live ``gh`` / tmux).
     """
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1 or not args[0].lstrip("+-").isdigit():
@@ -86,7 +87,10 @@ def main(
     reader = reader if reader is not None else GitHubReader()
     if dispatcher is None:
         window = os.environ.get("BST_TMUX_WINDOW", _DEFAULT_TMUX_WINDOW)
-        dispatcher = TmuxDispatcher(window=window)
+        # BST_MAW_TRANSPORT picks the transport; unset follows the platform, so a
+        # Windows seat gets the subprocess dispatcher instead of a tmux call that
+        # cannot succeed. See orchestrator.make_dispatcher.
+        dispatcher = make_dispatcher(window=window)
     run = drive_fn if drive_fn is not None else drive
 
     result = run(

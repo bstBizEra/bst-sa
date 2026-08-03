@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from bst_coffee.l0.shim import SpentNonceLog, ToolShim, Verdict
@@ -51,6 +52,7 @@ _PASSTHROUGH_TOOLS = frozenset(
         "TodoRead",
         "NotebookRead",
         "TodoWrite",  # metadata only, no file mutation
+        "ToolSearch",  # deferred-tool schema loader; read-only metadata
     }
 )
 
@@ -61,6 +63,10 @@ def _extract(tool_name: str, tool_input: dict) -> tuple[str, str]:
         return "file_write", str(tool_input.get("file_path", ""))
     if tool_name == "Bash":
         return "bash_exec", str(tool_input.get("command", ""))
+    # MCP tools (mcp__<server>__<tool>) → capability "mcp_tool", target = tool name.
+    # Manifests grant patterns like "mcp__gitea__*" under the "mcp_tool" key.
+    if tool_name.startswith("mcp__"):
+        return "mcp_tool", tool_name.lower()
     return tool_name.lower(), json.dumps(tool_input, sort_keys=True)
 
 
@@ -86,7 +92,11 @@ def _nonce_log_path() -> Path:
     if env_path:
         return Path(env_path)
     ppid = os.getppid()
-    return Path(f"/tmp/bst-nonce-{ppid}.json")
+    # tempfile.gettempdir() rather than a literal "/tmp": on Windows there is no
+    # /tmp, so the literal produced an unwritable path, _save_nonce_log()
+    # swallowed the OSError, and replay protection silently degraded to
+    # single-call scope. Resolves to /tmp on POSIX, %TEMP% on Windows.
+    return Path(tempfile.gettempdir()) / f"bst-nonce-{ppid}.json"
 
 
 def _load_nonce_log() -> SpentNonceLog:
@@ -94,7 +104,7 @@ def _load_nonce_log() -> SpentNonceLog:
     log = SpentNonceLog()
     if path.exists():
         try:
-            spent = json.loads(path.read_text())
+            spent = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(spent, list):
                 for nonce in spent:
                     log.record(nonce)
@@ -108,7 +118,7 @@ def _save_nonce_log(log: SpentNonceLog) -> None:
     spent = list(log.all_nonces())
     tmp = path.with_suffix(".tmp")
     try:
-        tmp.write_text(json.dumps(spent))
+        tmp.write_text(json.dumps(spent), encoding="utf-8")
         tmp.replace(path)
     except OSError:
         pass

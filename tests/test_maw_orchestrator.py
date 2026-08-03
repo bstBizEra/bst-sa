@@ -223,7 +223,7 @@ def test_dry_run_dispatches_nothing() -> None:
 def test_kill_switch_halts(tmp_path: Path) -> None:
     """A present .maw/HALT sentinel stops drive immediately; dispatcher empty."""
     halt = tmp_path / "HALT"
-    halt.write_text("stop")
+    halt.write_text("stop", encoding="utf-8")
     disp = RecordingDispatcher()
     reader = FakeReader(EMPTY_ISSUE_RAW)
     result = drive(
@@ -1400,6 +1400,179 @@ def test_p6_hmac_header_format(
     )
 
 
+# --- SubprocessDispatcher: the portable transport (native Windows) ----------
+
+
+def _recording_runner(
+    returncode: int = 0, stderr: str = ""
+) -> tuple[list[tuple[list[str], dict]], object]:
+    """A ``runner`` double that records its call instead of spawning an agent."""
+    calls: list[tuple[list[str], dict]] = []
+
+    def runner(argv, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append((list(argv), kwargs))
+        return subprocess.CompletedProcess(argv, returncode, "", stderr)
+
+    return calls, runner
+
+
+def test_subprocess_dispatcher_sends_the_signed_body_on_stdin() -> None:
+    """The agent is invoked once, with the signed mission arriving on stdin.
+
+    stdin rather than argv is load-bearing: mission bodies are multi-line and can
+    exceed argv limits, and argv is world-readable in the process table.
+    """
+    calls, runner = _recording_runner()
+    signed_box: dict[str, MissionEnvelope] = {}
+
+    def fake_signer(env: MissionEnvelope) -> MissionEnvelope:
+        signed = dataclasses.replace(env, sig="ab" * 32)
+        signed_box["env"] = signed
+        return signed
+
+    orchestrator_mod.SubprocessDispatcher(
+        runner=runner, signer=fake_signer, hmac_secret_loader=lambda: None
+    ).dispatch(2, "MISSION-BODY", issue=166)
+
+    assert len(calls) == 1, f"expected exactly one agent invocation; got {len(calls)}"
+    argv, kwargs = calls[0]
+    assert argv == ["claude", "-p"]
+    assert kwargs["input"] == render_signed(signed_box["env"])
+    assert kwargs["text"] is True
+
+
+def test_subprocess_dispatcher_signs_identically_to_the_tmux_transport() -> None:
+    """Both transports must hand the agent the same bytes.
+
+    The transport is not the security boundary; the envelope is. If these two
+    ever diverge, a seat's verification result would depend on which platform
+    dispatched to it — which is exactly the property the shared signing base
+    exists to prevent.
+    """
+    frozen = dataclasses.replace  # alias for readability below
+
+    def signer(env: MissionEnvelope) -> MissionEnvelope:
+        return frozen(env, sig="cd" * 32)
+
+    def pinned(dispatcher: object) -> None:
+        # Pin the impure clock/randomness so only the transport can differ.
+        dispatcher._mint_ts = lambda: "2026-08-02T00:00:00+00:00"  # type: ignore[attr-defined]
+        dispatcher._mint_nonce = lambda: "00" * 16  # type: ignore[attr-defined]
+
+    sub_calls, runner = _recording_runner()
+    sub = orchestrator_mod.SubprocessDispatcher(
+        runner=runner, signer=signer, hmac_secret_loader=lambda: b"secret"
+    )
+    pinned(sub)
+    sub.dispatch(3, "PARITY-BODY", issue=400)
+
+    tmux_calls: list[tuple[list[str], dict]] = []
+
+    def recording_run(argv, **kwargs):  # type: ignore[no-untyped-def]
+        tmux_calls.append((list(argv), kwargs))
+        return None
+
+    import unittest.mock
+
+    with unittest.mock.patch.object(orchestrator_mod.subprocess, "run", recording_run):
+        tmux = TmuxDispatcher(
+            clear_settle=0, signer=signer, hmac_secret_loader=lambda: b"secret"
+        )
+        pinned(tmux)
+        tmux.dispatch(3, "PARITY-BODY", issue=400)
+
+    assert sub_calls[0][1]["input"] == _mission_text(tmux_calls), (
+        "the two transports disagree on the signed bytes"
+    )
+
+
+def test_subprocess_dispatcher_raises_when_the_agent_fails() -> None:
+    """A failed dispatch must raise, never return quietly.
+
+    Returning on failure would leave the controller believing a seat is working
+    on a mission it never received, and the loop would wait on it forever.
+    """
+    _, runner = _recording_runner(returncode=1, stderr="boom")
+
+    with pytest.raises(RuntimeError, match="seat 1"):
+        orchestrator_mod.SubprocessDispatcher(
+            runner=runner,
+            signer=lambda env: dataclasses.replace(env, sig="ef" * 32),
+            hmac_secret_loader=lambda: None,
+        ).dispatch(1, "WILL-FAIL", issue=401)
+
+
+def test_subprocess_dispatcher_runs_each_seat_in_its_own_worktree() -> None:
+    """A seat operates on its own checkout, exactly as a pane-bound agent does."""
+    calls, runner = _recording_runner()
+
+    orchestrator_mod.SubprocessDispatcher(
+        runner=runner,
+        signer=lambda env: dataclasses.replace(env, sig="11" * 32),
+        hmac_secret_loader=lambda: None,
+    ).dispatch(2, "CWD-CHECK", issue=402)
+
+    assert calls[0][1]["cwd"].endswith("/agents/2") or calls[0][1]["cwd"].endswith(
+        "\\agents\\2"
+    ), f"seat 2 must run in its own worktree; got {calls[0][1]['cwd']!r}"
+
+
+# --- make_dispatcher: transport selection ----------------------------------
+
+
+def test_make_dispatcher_defaults_to_tmux_on_posix() -> None:
+    """Unset env on POSIX keeps the existing behaviour — no silent switch."""
+    d = orchestrator_mod.make_dispatcher(env={}, platform="linux")
+    assert isinstance(d, TmuxDispatcher)
+
+
+def test_make_dispatcher_defaults_to_subprocess_on_windows() -> None:
+    """Windows gets the portable transport without needing configuration.
+
+    Defaulting to tmux there would surface as a FileNotFoundError from inside a
+    dispatch — long after the run looked healthy — rather than as a decision.
+    """
+    d = orchestrator_mod.make_dispatcher(env={}, platform="win32")
+    assert isinstance(d, orchestrator_mod.SubprocessDispatcher)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("subprocess", "SubprocessDispatcher"),
+        ("tmux", "TmuxDispatcher"),
+        ("  SubProcess  ", "SubprocessDispatcher"),  # trimmed + case-folded
+    ],
+)
+def test_make_dispatcher_honours_an_explicit_transport(
+    value: str, expected: str
+) -> None:
+    d = orchestrator_mod.make_dispatcher(
+        env={orchestrator_mod.TRANSPORT_ENV: value}, platform="linux"
+    )
+    assert type(d).__name__ == expected
+
+
+def test_make_dispatcher_rejects_an_unknown_transport() -> None:
+    """A typo must fail loudly, never fall back to the default.
+
+    Silently defaulting would deliver missions by a mechanism the operator did
+    not choose, on the one seam where that matters most.
+    """
+    with pytest.raises(ValueError, match="unknown"):
+        orchestrator_mod.make_dispatcher(
+            env={orchestrator_mod.TRANSPORT_ENV: "tmix"}, platform="linux"
+        )
+
+
+def test_make_dispatcher_rejects_tmux_on_windows() -> None:
+    """Explicitly asking for tmux on Windows is refused at startup, not at dispatch."""
+    with pytest.raises(ValueError, match="not available on Windows"):
+        orchestrator_mod.make_dispatcher(
+            env={orchestrator_mod.TRANSPORT_ENV: "tmux"}, platform="win32"
+        )
+
+
 def test_no_unrelated_modifications() -> None:
     """Branch diff vs main only touches the orchestrator surface (#151).
 
@@ -1768,6 +1941,34 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # skills: operator-defined playbooks recovered from the pre-sync local
+        # branch (2026-07-10) — they existed on no remote and were cherry-picked
+        # onto this branch before the cross-platform work began.
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        # feat(l0)/feat(maw): native Windows support — the PowerShell gate
+        # launcher and the gitea-mcp command fix that came with it.
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        ".mcp.json",
+        # feat: native Windows support — platform launchers, the gate's
+        # PowerShell counterpart, and the transport selection that reaches them.
+        "scripts/respawn-agent.ps1",
+        "scripts/respawn-agent.meta.yaml",
+        # chore(encoding): repo-wide `encoding="utf-8"` on read_text/write_text
+        # after the first Windows CI run (PR #402). Locale-default decoding
+        # raised UnicodeDecodeError on cp1252. Cross-cutting by nature — these
+        # entries are the cost of that, and are worth revisiting in an rrr:
+        # a guard that lists half the repo no longer guards much.
+        "scripts/refresh-manifests.py",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_pre_push_gate.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     anchor = frozenset({"src/bst_coffee/maw/orchestrator.py"})
     if not files & anchor:

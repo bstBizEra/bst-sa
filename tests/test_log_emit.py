@@ -11,7 +11,7 @@ from bst_coffee.pipeline_runner import pipeline_run
 
 def _csv(tmp_path: Path, lines: list[str], name: str = "prices.csv") -> Path:
     p = tmp_path / name
-    p.write_text("\n".join(lines))
+    p.write_text("\n".join(lines), encoding="utf-8")
     return p
 
 

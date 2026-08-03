@@ -8,10 +8,20 @@ respawn wrapper.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
+
+# Windows: skip the whole module — these cover the POSIX-only layer
+# recorded in README's Platform support table (bash scripts, the exec bit,
+# and POSIX file modes). Not xfail: on Windows the behaviour under test does
+# not exist to be tested.
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX-only: bash scripts / exec bit / POSIX file modes",
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "scripts"
@@ -27,7 +37,7 @@ def test_respawn_agent_is_executable() -> None:
 
 def test_respawn_agent_sets_venv_path() -> None:
     """respawn-agent.sh must export the bst_Intel_VC venv PATH."""
-    text = (SCRIPTS / "respawn-agent.sh").read_text()
+    text = (SCRIPTS / "respawn-agent.sh").read_text(encoding="utf-8")
     assert "/opt/bst_Intel_VC/.venv_hub/bin" in text, (
         "respawn-agent.sh must set PATH to include venv_hub/bin"
     )
@@ -35,7 +45,7 @@ def test_respawn_agent_sets_venv_path() -> None:
 
 def test_respawn_agent_execs_claude() -> None:
     """respawn-agent.sh must use exec claude --continue to hand off."""
-    text = (SCRIPTS / "respawn-agent.sh").read_text()
+    text = (SCRIPTS / "respawn-agent.sh").read_text(encoding="utf-8")
     assert "exec claude --continue" in text, (
         "respawn-agent.sh must exec claude --continue"
     )
@@ -50,7 +60,7 @@ def test_probe_token_is_executable() -> None:
 
 def test_probe_token_references_broker_file() -> None:
     """probe-token.sh must read from the canonical broker token path."""
-    text = (SCRIPTS / "probe-token.sh").read_text()
+    text = (SCRIPTS / "probe-token.sh").read_text(encoding="utf-8")
     assert "keys/.gh-token" in text, (
         "probe-token.sh must reference keys/.gh-token (the broker token file)"
     )
@@ -86,7 +96,7 @@ def test_probe_token_meta_yaml_exists() -> None:
 
 def test_playbook_references_respawn_script() -> None:
     """fenced-pane-operations.md must reference scripts/respawn-agent.sh."""
-    text = PLAYBOOK.read_text()
+    text = PLAYBOOK.read_text(encoding="utf-8")
     assert "respawn-agent.sh" in text, (
         "fenced-pane-operations.md must reference scripts/respawn-agent.sh"
     )
@@ -161,6 +171,42 @@ def test_no_unrelated_modifications() -> None:
         "docs/adr/0002-context-compression-gateway.md",
         "docs/adr/0003-ico-differential-default.md",
         "docs/adr/0006-multi-issue-concurrency.md",
+        # chore(encoding): repo-wide utf-8 fix after the first Windows CI run
+        # (PR #402). Cross-cutting by nature; worth revisiting in an rrr.
+        ".github/workflows/ci.yml",
+        ".mcp.json",
+        "README.md",
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.sh",
+        "scripts/mint-manifest.py",
+        "scripts/refresh-manifests.py",
+        "scripts/respawn-agent.ps1",
+        "src/bst_coffee/consolidate.py",
+        "src/bst_coffee/l0/halt.py",
+        "src/bst_coffee/l0/hook_gate.py",
+        "src/bst_coffee/l0/sink_server.py",
+        "src/bst_coffee/maw/drive_cli.py",
+        "src/bst_coffee/maw/orchestrator.py",
+        "src/bst_coffee/maw/templates.py",
+        "tests/test_cli.py",
+        "tests/test_consolidate.py",
+        "tests/test_csv_io.py",
+        "tests/test_fx_cache.py",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_log_emit.py",
+        "tests/test_pipeline.py",
+        "tests/test_quote_cli.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_refresh_role_tokens.py",
+        "tests/test_release.py",
+        "tests/test_report_cli.py",
+        "tests/test_watcher_md.py",
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable

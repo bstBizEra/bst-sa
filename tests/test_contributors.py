@@ -17,14 +17,14 @@ def test_contributors_file_exists() -> None:
 
 def test_three_agent_entries() -> None:
     """File contains entries for agent-1 / agent-2 / agent-3 (plan AC #2)."""
-    content = CONTRIBUTORS.read_text()
+    content = CONTRIBUTORS.read_text(encoding="utf-8")
     for alias in ("agent-1", "agent-2", "agent-3"):
         assert f"## {alias}" in content, f"missing entry for {alias}"
 
 
 def test_role_and_banner_per_entry() -> None:
     """Each entry includes role label + banner emoji + pane number (plan AC #3)."""
-    content = CONTRIBUTORS.read_text()
+    content = CONTRIBUTORS.read_text(encoding="utf-8")
     for alias in ("agent-1", "agent-2", "agent-3"):
         start = content.find(f"## {alias}")
         nxt = content.find("\n## ", start + 1)
@@ -40,7 +40,7 @@ def test_role_and_banner_per_entry() -> None:
 
 def test_caveat_block_present() -> None:
     """Caveat about labels-vs-authorization is present (plan AC #4)."""
-    content = CONTRIBUTORS.read_text()
+    content = CONTRIBUTORS.read_text(encoding="utf-8")
     assert "Labels, not authorization" in content
 
 
@@ -286,6 +286,26 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # chore(encoding): repo-wide `encoding="utf-8"` on read_text/write_text
+        # after the first Windows CI run (PR #402). Locale-default decoding
+        # raised UnicodeDecodeError on cp1252. Cross-cutting by nature — these
+        # entries are the cost of that, and are worth revisiting in an rrr:
+        # a guard that lists half the repo no longer guards much.
+        ".mcp.json",
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.sh",
+        "scripts/refresh-manifests.py",
+        "scripts/respawn-agent.ps1",
+        "src/bst_coffee/l0/halt.py",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     anchor = frozenset({"CONTRIBUTORS.md"})
     if not files & anchor:

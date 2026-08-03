@@ -39,8 +39,9 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
@@ -991,7 +992,62 @@ def _load_hmac_secret() -> bytes | None:
         return None
 
 
-class TmuxDispatcher:
+class _SignedDispatcherBase:
+    """Operator-side signing shared by every :class:`Dispatcher` transport.
+
+    Signing is the security boundary; the transport is not. Keeping the envelope
+    construction here means a second transport cannot quietly ship a weaker
+    envelope than the first — a new backend inherits the ts/nonce minting, the
+    operator signature and the P7 HMAC header, and can only choose how the
+    already-signed bytes travel.
+
+    Subclasses implement ``dispatch`` and call :meth:`_sign_mission` for the body.
+    """
+
+    def __init__(
+        self,
+        signer: Signer | None = None,
+        hmac_secret_loader: Callable[[], bytes | None] | None = None,
+    ) -> None:
+        # Operator-side signer (impure: touches the private key). Default reads
+        # operator.key.pem; injectable for tests (record-and-passthrough).
+        self.signer: Signer = signer if signer is not None else _operator_key_signer
+        # P6 (#346): HMAC-SHA256 secret loader — injectable for tests (no real
+        # key file needed). Default reads BST_OPERATOR_KEY path at dispatch time.
+        self._hmac_secret_loader: Callable[[], bytes | None] = (
+            hmac_secret_loader if hmac_secret_loader is not None else _load_hmac_secret
+        )
+
+    def _sign_mission(self, pane: int, text: str, *, issue: int) -> str:
+        """Build, sign and render the verify-first mission body for ``pane``."""
+        unsigned = MissionEnvelope(
+            issue=issue,
+            agent=pane,
+            steps=text,
+            ts=self._mint_ts(),
+            nonce=self._mint_nonce(),
+            sig="",
+        )
+        # P7 (#378): collapse HMAC prepend into render_signed — pure layer owns both.
+        # Graceful degradation: absent/unreadable key → WARNING, no X-BST-Sig header.
+        secret = self._hmac_secret_loader()
+        if secret is None:
+            _log.warning("BST_OPERATOR_KEY not set — dispatching without X-BST-Sig")
+            hmac_hex: str | None = None
+        else:
+            hmac_hex = sign_dispatch(unsigned, secret)
+        return render_signed(self.signer(unsigned), hmac_hex=hmac_hex)
+
+    def _mint_ts(self) -> str:
+        """Mint an ISO-8601 UTC timestamp for the envelope (impure clock)."""
+        return datetime.now(UTC).isoformat()
+
+    def _mint_nonce(self) -> str:
+        """Mint a random hex nonce for the envelope (impure randomness)."""
+        return secrets.token_hex(16)
+
+
+class TmuxDispatcher(_SignedDispatcherBase):
     """Real :class:`Dispatcher`: signs a mission, then ``tmux send-keys`` to a pane.
 
     Targets ``{window}.{pane}`` (window ``brain`` by default), as the
@@ -1013,6 +1069,7 @@ class TmuxDispatcher:
         signer: Signer | None = None,
         hmac_secret_loader: Callable[[], bytes | None] | None = None,
     ) -> None:
+        super().__init__(signer=signer, hmac_secret_loader=hmac_secret_loader)
         self.window = window
         # Tiny inter-Enter pause (impure shell only) so Claude Code registers the
         # first submit before the second; it is NOT a send-keys and must stay out
@@ -1023,14 +1080,6 @@ class TmuxDispatcher:
         # Impure shell only; like enter_gap it is NOT a tmux call and stays out of
         # the asserted command sequence (its ordering is asserted via a sentinel).
         self.clear_settle = clear_settle
-        # Operator-side signer (impure: touches the private key). Default reads
-        # operator.key.pem; injectable for tests (record-and-passthrough).
-        self.signer: Signer = signer if signer is not None else _operator_key_signer
-        # P6 (#346): HMAC-SHA256 secret loader — injectable for tests (no real
-        # key file needed). Default reads BST_OPERATOR_KEY path at dispatch time.
-        self._hmac_secret_loader: Callable[[], bytes | None] = (
-            hmac_secret_loader if hmac_secret_loader is not None else _load_hmac_secret
-        )
 
     def dispatch(self, pane: int, text: str, *, issue: int) -> None:
         """Sign ``text`` then autonomously dispatch it to ``{window}.{pane}``.
@@ -1064,23 +1113,7 @@ class TmuxDispatcher:
         The only non-tmux actions are the negligible settle / inter-Enter pauses,
         kept in this impure shell and absent from the asserted call list.
         """
-        unsigned = MissionEnvelope(
-            issue=issue,
-            agent=pane,
-            steps=text,
-            ts=self._mint_ts(),
-            nonce=self._mint_nonce(),
-            sig="",
-        )
-        # P7 (#378): collapse HMAC prepend into render_signed — pure layer owns both.
-        # Graceful degradation: absent/unreadable key → WARNING, no X-BST-Sig header.
-        secret = self._hmac_secret_loader()
-        if secret is None:
-            _log.warning("BST_OPERATOR_KEY not set — dispatching without X-BST-Sig")
-            hmac_hex: str | None = None
-        else:
-            hmac_hex = sign_dispatch(unsigned, secret)
-        body = render_signed(self.signer(unsigned), hmac_hex=hmac_hex)
+        body = self._sign_mission(pane, text, issue=issue)
 
         target = f"{self.window}.{pane}"
         buffer_name = f"maw-{pane}"
@@ -1131,14 +1164,6 @@ class TmuxDispatcher:
         self._pause()  # inter-Enter gap (NOT a send-keys)
         send("Enter")  # 7. submit (2nd; defeats paste-collapse)
 
-    def _mint_ts(self) -> str:
-        """Mint an ISO-8601 UTC timestamp for the envelope (impure clock)."""
-        return datetime.now(UTC).isoformat()
-
-    def _mint_nonce(self) -> str:
-        """Mint a random hex nonce for the envelope (impure randomness)."""
-        return secrets.token_hex(16)
-
     def _settle(self) -> None:
         """Pause after the /clear Enter so the fresh prompt is ready before paste.
 
@@ -1157,3 +1182,144 @@ class TmuxDispatcher:
             import time
 
             time.sleep(self.enter_gap)
+
+
+class SubprocessDispatcher(_SignedDispatcherBase):
+    """Cross-platform :class:`Dispatcher`: runs the agent with the mission on stdin.
+
+    :class:`TmuxDispatcher` delivers a mission by typing it into a live TUI —
+    Escape, ``C-u``, ``/clear``, a settle pause, a bracketed buffer paste, then two
+    Enters. Every step of that exists to survive a terminal, and tmux has no
+    Windows equivalent: Windows Terminal exposes no scriptable ``send-keys`` or
+    ``load-buffer``. Rather than reconstruct keystroke injection on a platform that
+    resists it, this transport hands the signed bytes to the agent process
+    directly.
+
+    That removes the failure modes the keystroke path had to be hardened against
+    — no race between ``/clear`` and the mission body (#192 Part 1), no
+    paste-collapse needing a second Enter, no settle pause to tune — and it is
+    unit-testable without a terminal, because the whole transport is one
+    ``runner`` call. ``mission.py`` already records that the pane channel is
+    unauthenticated; this one is no more authenticated, but it is at least
+    deterministic.
+
+    **The signed envelope is unchanged.** Signing lives in
+    :class:`_SignedDispatcherBase`, so the agent verifies exactly the same bytes
+    it would have received through a pane. What differs is only the pipe.
+
+    What is genuinely lost: an operator cannot watch three panes work. The
+    trade is observability for portability and determinism, and it is a runtime
+    choice — both transports satisfy the same Protocol, so a deployment picks one
+    without either being compiled in.
+    """
+
+    #: Default headless agent invocation. The mission arrives on stdin rather than
+    #: as an argv element: mission bodies are multi-line and can exceed argv limits,
+    #: and stdin keeps the signed text out of the process table.
+    DEFAULT_AGENT_CMD: tuple[str, ...] = ("claude", "-p")
+
+    def __init__(
+        self,
+        agent_cmd: Sequence[str] | None = None,
+        seat_cwd: Callable[[int], Path] | None = None,
+        timeout: float | None = 1800.0,
+        runner: Callable[..., subprocess.CompletedProcess] | None = None,
+        signer: Signer | None = None,
+        hmac_secret_loader: Callable[[], bytes | None] | None = None,
+    ) -> None:
+        super().__init__(signer=signer, hmac_secret_loader=hmac_secret_loader)
+        self.agent_cmd = tuple(agent_cmd) if agent_cmd else self.DEFAULT_AGENT_CMD
+        # Seat number -> working directory. Defaults to the agent worktree layout
+        # (agents/<n>) so a seat keeps operating on its own checkout, exactly as a
+        # pane-bound agent does.
+        self._seat_cwd = seat_cwd if seat_cwd is not None else _default_seat_cwd
+        self.timeout = timeout
+        # Injectable so tests exercise the transport without spawning an agent.
+        self._runner: Callable[..., subprocess.CompletedProcess] = (
+            runner if runner is not None else subprocess.run
+        )
+
+    def dispatch(self, pane: int, text: str, *, issue: int) -> None:
+        """Sign ``text`` and run the agent for ``pane`` with the body on stdin.
+
+        Fails LOUDLY. A dispatch that silently did nothing would leave the
+        controller believing a seat is working when it is not, and the loop would
+        wait on a mission that was never delivered — the same class of silent lie
+        ``mailbox.py`` documents for the cross-fence pane channel.
+        """
+        body = self._sign_mission(pane, text, issue=issue)
+        cwd = self._seat_cwd(pane)
+
+        result = _with_retry(
+            lambda: self._runner(
+                list(self.agent_cmd),
+                input=body,
+                text=True,
+                capture_output=True,
+                cwd=str(cwd),
+                timeout=self.timeout,
+            ),
+            attempts=2,
+            base_delay=0.2,
+            retry_on=lambda exc: isinstance(
+                exc, subprocess.TimeoutExpired | subprocess.CalledProcessError
+            ),
+        )
+
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"dispatch to seat {pane} (issue #{issue}) failed: "
+                f"{' '.join(self.agent_cmd)} exited {result.returncode}; "
+                f"stderr={(result.stderr or '')[-500:]!r}"
+            )
+
+
+def _default_seat_cwd(pane: int) -> Path:
+    """Worktree for a seat: ``<repo>/agents/<pane>``, mirroring the pane layout."""
+    return Path(__file__).resolve().parents[3] / "agents" / str(pane)
+
+
+#: Selects the mission transport. Unset follows the platform.
+TRANSPORT_ENV: str = "BST_MAW_TRANSPORT"
+_TRANSPORTS: tuple[str, ...] = ("tmux", "subprocess")
+
+
+def make_dispatcher(
+    *,
+    window: str = "brain",
+    env: Mapping[str, str] | None = None,
+    platform: str | None = None,
+) -> Dispatcher:
+    """Build the mission transport this deployment should use.
+
+    ``BST_MAW_TRANSPORT`` chooses explicitly — ``tmux`` or ``subprocess``. Unset,
+    the choice follows the platform: tmux does not exist on Windows, so defaulting
+    to it there would surface as a FileNotFoundError from a subprocess call in the
+    middle of a dispatch, long after the run looked healthy. Choosing at startup
+    turns that into a decision rather than a crash.
+
+    An unrecognised value is a hard error, never a silent fallback to the default:
+    a typo in the deployment env would otherwise select a transport the operator
+    did not ask for, which on this seam means missions delivered by a mechanism
+    nobody chose.
+    """
+    env = os.environ if env is None else env
+    platform = sys.platform if platform is None else platform
+
+    choice = env.get(TRANSPORT_ENV, "").strip().lower()
+    if not choice:
+        choice = "subprocess" if platform == "win32" else "tmux"
+
+    if choice == "subprocess":
+        return SubprocessDispatcher()
+    if choice == "tmux":
+        if platform == "win32":
+            raise ValueError(
+                f"{TRANSPORT_ENV}=tmux is not available on Windows — "
+                f"tmux has no Windows build; use 'subprocess'"
+            )
+        return TmuxDispatcher(window=window)
+
+    raise ValueError(
+        f"unknown {TRANSPORT_ENV}={choice!r}; expected one of {_TRANSPORTS}"
+    )

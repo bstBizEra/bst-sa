@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -138,12 +139,12 @@ def test_dry_run_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture) -
     _write_keypair(keys)
     mpath = keys / "manifest-agent1.json"
     before = json.dumps(_manifest(), indent=2)
-    mpath.write_text(before)
+    mpath.write_text(before, encoding="utf-8")
 
     rc = rm.renew(keys, ttl=604800.0, now=1000.0, dry_run=True)
 
     assert rc == 0
-    assert mpath.read_text() == before  # untouched
+    assert mpath.read_text(encoding="utf-8") == before  # untouched
     assert not (keys / "archive").exists()  # no archive on dry-run
     assert "would renew" in capsys.readouterr().out
 
@@ -153,12 +154,12 @@ def test_renew_writes_archives_and_verifies(tmp_path: Path) -> None:
     key = _write_keypair(keys)
     mpath = keys / "manifest-agent1.json"
     src = _manifest()
-    mpath.write_text(json.dumps(src, indent=2))
+    mpath.write_text(json.dumps(src, indent=2), encoding="utf-8")
 
     rc = rm.renew(keys, ttl=604800.0, now=1000.0, dry_run=False)
 
     assert rc == 0
-    new_doc = json.loads(mpath.read_text())
+    new_doc = json.loads(mpath.read_text(encoding="utf-8"))
     assert new_doc["issued_at"] == 1000.0
     assert new_doc["expires_at"] == 1000.0 + 604800.0
     assert new_doc["actor"] == src["actor"]
@@ -168,9 +169,17 @@ def test_renew_writes_archives_and_verifies(tmp_path: Path) -> None:
     # the pre-renewal file was archived verbatim
     archived = list((keys / "archive").glob("manifest-agent1.*.json"))
     assert len(archived) == 1
-    assert json.loads(archived[0].read_text())["nonce"] == src["nonce"]
+    assert json.loads(archived[0].read_text(encoding="utf-8"))["nonce"] == src["nonce"]
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason=(
+        "POSIX file modes: Windows chmod only toggles the read-only bit, so "
+        "0o600 is unrepresentable. keys/ protection there is an ACL concern — "
+        "see README's Platform support table."
+    ),
+)
 def test_renew_preserves_file_permissions(tmp_path: Path) -> None:
     keys = tmp_path / "keys"
     _write_keypair(keys)
@@ -195,7 +204,7 @@ def test_renew_all_manifests(tmp_path: Path) -> None:
 
     assert rc == 0
     for i in (1, 2, 3):
-        doc = json.loads((keys / f"manifest-agent{i}.json").read_text())
+        doc = json.loads((keys / f"manifest-agent{i}.json").read_text(encoding="utf-8"))
         assert doc["expires_at"] == 1000.0 + 604800.0
         assert doc["actor"] == f"agent-{i}"
 
@@ -228,12 +237,14 @@ def test_renew_fails_closed_on_pubkey_mismatch(tmp_path: Path) -> None:
     )
     mpath = keys / "manifest-agent1.json"
     before = json.dumps(_manifest(), indent=2)
-    mpath.write_text(before)
+    mpath.write_text(before, encoding="utf-8")
 
     rc = rm.renew(keys, ttl=604800.0, now=1000.0, dry_run=False)
 
     assert rc == 1
-    assert mpath.read_text() == before  # fail-closed: original untouched
+    assert (
+        mpath.read_text(encoding="utf-8") == before
+    )  # fail-closed: original untouched
     assert not (keys / "archive").exists()
 
 

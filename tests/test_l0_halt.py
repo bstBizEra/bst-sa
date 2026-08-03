@@ -13,7 +13,9 @@ re-consulting the manifest.
 from __future__ import annotations
 
 import json
+import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from bst_coffee.l0.halt import (
     DEFAULT_DRAIN_SECS,
+    HALT_HARD_EXIT_CODE,
     RecordingHaltController,
     _NullHaltController,
 )
@@ -90,7 +93,7 @@ def build_signed_manifest(
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     doc["signature"] = priv.sign(payload).hex()
     path = tmp_path / file_name
-    path.write_text(json.dumps(doc))
+    path.write_text(json.dumps(doc), encoding="utf-8")
     return path
 
 
@@ -270,6 +273,89 @@ def test_halt_hard_after_halt_soft(
     )
     # Hard halt was never called.
     assert controller.hard_calls == []
+
+
+# --- Cross-platform halt (native Windows support) ---
+
+
+def _run_halt_in_subprocess(platform_value: str | None, drain_secs: float) -> int:
+    """Call the real ``halt_hard`` in a child, optionally forcing ``sys.platform``.
+
+    ``halt_hard`` ends its process by design, so it cannot be exercised in the
+    test process. The child reports the outcome through its exit status, which
+    is exactly the contract under test.
+
+    The platform override is applied *after* the imports: assigning
+    ``sys.platform = "win32"`` before them makes stdlib modules (``shutil``)
+    try to import ``_winapi`` and fail. halt_hard reads ``sys.platform`` at call
+    time, so patching it late still selects the branch under test.
+    """
+    spoof = f"import sys; sys.platform = {platform_value!r}\n" if platform_value else ""
+    program = (
+        "from bst_coffee.l0.halt import HaltController\n"
+        f"{spoof}"
+        f"HaltController(drain_secs={drain_secs!r}).halt_hard()\n"
+        "raise SystemExit(0)  # unreachable: halt_hard must never return\n"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", program],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+    ).returncode
+
+
+def test_halt_hard_exits_64_on_windows_without_sigkill() -> None:
+    """On win32 the halt path must still end the process with exit 64.
+
+    Windows has no ``signal.SIGKILL``; the pre-existing POSIX sequence raised
+    AttributeError there, which on a fail-closed path means the process would
+    have *survived* a HALT_HARD verdict. Exit 64 — not 1, not a traceback —
+    is the whole guarantee.
+    """
+    assert _run_halt_in_subprocess("win32", 0.0) == HALT_HARD_EXIT_CODE
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal path")
+def test_halt_hard_still_terminates_on_posix() -> None:
+    """The POSIX SIGTERM → SIGKILL sequence is untouched by the win32 branch.
+
+    With a zero drain the process dies *from SIGTERM*, so the child's status is
+    ``-SIGTERM`` rather than 64 — exit 64 is only the fallback for signals that
+    failed to deliver. Both are halts; exit 0 is the single forbidden outcome,
+    because it would mean ``halt_hard`` returned to its caller.
+    """
+    rc = _run_halt_in_subprocess(None, 0.0)
+    assert rc in (-signal.SIGTERM, -signal.SIGKILL, HALT_HARD_EXIT_CODE), (
+        f"POSIX halt must terminate the process; got returncode {rc}"
+    )
+
+
+def test_nonce_log_path_is_not_hardcoded_to_slash_tmp(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The default nonce log lands in the platform temp dir, not a literal /tmp.
+
+    On Windows a literal ``/tmp/...`` is unwritable, ``_save_nonce_log`` swallows
+    the OSError, and replay protection silently degrades to a single call — a
+    failure that is invisible in the suite output, which R5 forbids.
+    """
+    from bst_coffee.l0 import hook_gate
+
+    monkeypatch.delenv("BST_NONCE_LOG_PATH", raising=False)
+    # tmp_path rather than a literal POSIX string: Path normalises separators per
+    # platform, so a "/some/temp" prefix comparison passes on Linux and fails on
+    # Windows for a path that is in fact correct. Compare Paths, not strings.
+    fake_tmp = tmp_path / "platform-temp"
+    monkeypatch.setattr(hook_gate.tempfile, "gettempdir", lambda: str(fake_tmp))
+
+    path = hook_gate._nonce_log_path()
+
+    assert path.parent == fake_tmp, (
+        f"nonce log must sit in the platform temp dir; got {path}"
+    )
+    assert path.name.startswith("bst-nonce-")
 
 
 # --- Scope guard ---
@@ -668,6 +754,32 @@ def test_no_unrelated_modifications() -> None:
         # docs(collab): #5 M-BPRO-1 bPro transfer notes (T1+T3).
         "docs/collab/bpro/TRANSFER-001-controller-purity.md",
         "docs/collab/bpro/TRANSFER-003-execution-fencing.md",
+        # skills: operator-defined playbooks recovered from the pre-sync local
+        # branch (2026-07-10) — they existed on no remote and were cherry-picked
+        # onto this branch before the cross-platform work began.
+        "knowledge/playbooks/flowux-skill.md",
+        "knowledge/playbooks/uxcss-skill.md",
+        # feat(l0): native Windows support — the PowerShell gate launcher.
+        "scripts/bst-pre-tool-use.ps1",
+        "scripts/bst-pre-tool-use.meta.yaml",
+        # feat: native Windows support — platform launchers, the gate's
+        # PowerShell counterpart, and the transport selection that reaches them.
+        "scripts/respawn-agent.ps1",
+        "scripts/respawn-agent.meta.yaml",
+        # chore(encoding): repo-wide `encoding="utf-8"` on read_text/write_text
+        # after the first Windows CI run (PR #402). Locale-default decoding
+        # raised UnicodeDecodeError on cp1252. Cross-cutting by nature — these
+        # entries are the cost of that, and are worth revisiting in an rrr:
+        # a guard that lists half the repo no longer guards much.
+        "scripts/refresh-manifests.py",
+        "tests/test_l0_m6_adversarial.py",
+        "tests/test_pre_push_gate.py",
+        "tests/test_refresh_manifests.py",
+        "tests/test_watcher_md.py",
+        # guard-allowlist fixpoint: the guards' own files entered the diff
+        "tests/test_maw_concurrency.py",
+        "tests/test_memory_fts.py",
+        "tests/test_status_board.py",
     }
     anchor = frozenset({"src/bst_coffee/l0/halt.py"})
     if not files & anchor:

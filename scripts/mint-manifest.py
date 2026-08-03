@@ -145,7 +145,7 @@ def main() -> None:
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     doc["signature"] = key.sign(payload).hex()
 
-    args.out.write_text(json.dumps(doc, indent=2))
+    args.out.write_text(json.dumps(doc, indent=2), encoding="utf-8")
     print(
         f"manifest    → {args.out}  (expires in {int(args.ttl)}s, nonce={nonce[:8]}...)"
     )
