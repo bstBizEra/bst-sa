@@ -93,6 +93,13 @@ jobs:
       - name: Run tests
         # Exit code 5 = "no tests collected" → OK during Phase 0.
         # Any real test failure (exit 1) fails the job.
+        env:
+          # test_roadmap_truthfulness.py asks GitHub whether the issues
+          # roadmap.html calls "live" are actually open. Unauthenticated, `gh`
+          # fails and that test SKIPS — so without this the check would only ever
+          # run on a developer's machine, which is the same "nothing enforces it"
+          # hole that let the page go six releases stale (#408). Read-only.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
           uv run pytest -q
