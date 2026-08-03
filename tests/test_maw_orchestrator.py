@@ -1517,6 +1517,117 @@ def test_subprocess_dispatcher_runs_each_seat_in_its_own_worktree() -> None:
     ), f"seat 2 must run in its own worktree; got {calls[0][1]['cwd']!r}"
 
 
+def test_subprocess_dispatcher_records_a_transcript(tmp_path: Path) -> None:
+    """A successful dispatch must leave a trace of what the agent did.
+
+    A pane-bound agent is observable for free — an operator attaches and reads it.
+    This transport captured stdout and stderr and discarded both unless the run
+    failed, so a successful mission left no record at all: strictly *less*
+    observable than the transport it replaces, which was never part of the trade.
+    """
+    calls: list[tuple[list[str], dict]] = []
+
+    def runner(argv, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append((list(argv), kwargs))
+        return subprocess.CompletedProcess(
+            argv, 0, "agent said this", "and warned this"
+        )
+
+    orchestrator_mod.SubprocessDispatcher(
+        runner=runner,
+        transcript_dir=tmp_path,
+        signer=lambda env: dataclasses.replace(env, sig="ab" * 32),
+        hmac_secret_loader=lambda: None,
+    ).dispatch(2, "BODY", issue=500)
+
+    log = (tmp_path / "seat-2.log").read_text(encoding="utf-8")
+    assert "agent said this" in log
+    assert "and warned this" in log
+    assert "seat 2" in log and "#500" in log and "exit 0" in log
+
+
+def test_the_transcript_is_append_only(tmp_path: Path) -> None:
+    """A seat's record is not rewritten by what it does next (extend-only)."""
+
+    def runner_for(text: str):  # type: ignore[no-untyped-def]
+        return lambda argv, **kw: subprocess.CompletedProcess(argv, 0, text, "")
+
+    for body in ("first mission", "second mission"):
+        orchestrator_mod.SubprocessDispatcher(
+            runner=runner_for(body),
+            transcript_dir=tmp_path,
+            signer=lambda env: dataclasses.replace(env, sig="cd" * 32),
+            hmac_secret_loader=lambda: None,
+        ).dispatch(1, "BODY", issue=501)
+
+    log = (tmp_path / "seat-1.log").read_text(encoding="utf-8")
+    assert "first mission" in log and "second mission" in log
+
+
+def test_a_failed_dispatch_is_still_recorded(tmp_path: Path) -> None:
+    """The failing run is the one most worth having a record of."""
+
+    def runner(argv, **kwargs):  # type: ignore[no-untyped-def]
+        return subprocess.CompletedProcess(argv, 3, "partial work", "boom")
+
+    with pytest.raises(RuntimeError):
+        orchestrator_mod.SubprocessDispatcher(
+            runner=runner,
+            transcript_dir=tmp_path,
+            signer=lambda env: dataclasses.replace(env, sig="ef" * 32),
+            hmac_secret_loader=lambda: None,
+        ).dispatch(3, "BODY", issue=502)
+
+    log = (tmp_path / "seat-3.log").read_text(encoding="utf-8")
+    assert "boom" in log and "exit 3" in log
+
+
+def test_an_unwritable_transcript_does_not_fail_the_dispatch(tmp_path: Path) -> None:
+    """Observability must not become a new way for a good dispatch to fail.
+
+    Best-effort, but not silent: the warning is what keeps "no record" from being
+    indistinguishable from "no work".
+    """
+    blocked = tmp_path / "not-a-directory"
+    blocked.write_text("", encoding="utf-8")  # mkdir under a file must fail
+
+    def runner(argv, **kwargs):  # type: ignore[no-untyped-def]
+        return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+    orchestrator_mod.SubprocessDispatcher(
+        runner=runner,
+        transcript_dir=blocked / "seats",
+        signer=lambda env: dataclasses.replace(env, sig="11" * 32),
+        hmac_secret_loader=lambda: None,
+    ).dispatch(1, "BODY", issue=503)  # must not raise
+
+
+def test_transcripts_can_be_disabled_explicitly(tmp_path: Path) -> None:
+    """None means off — and is distinguishable from "argument omitted"."""
+
+    def runner(argv, **kwargs):  # type: ignore[no-untyped-def]
+        return subprocess.CompletedProcess(argv, 0, "quiet", "")
+
+    dispatcher = orchestrator_mod.SubprocessDispatcher(
+        runner=runner,
+        transcript_dir=None,
+        signer=lambda env: dataclasses.replace(env, sig="22" * 32),
+        hmac_secret_loader=lambda: None,
+    )
+    assert dispatcher.transcript_dir is None
+    dispatcher.dispatch(1, "BODY", issue=504)
+    assert not list(tmp_path.iterdir()), "nothing should have been written"
+
+
+def test_the_default_transcript_dir_is_under_runs() -> None:
+    """Omitting the argument enables transcripts rather than disabling them."""
+    dispatcher = orchestrator_mod.SubprocessDispatcher(
+        runner=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "")
+    )
+    assert dispatcher.transcript_dir is not None
+    assert dispatcher.transcript_dir.parts[-2:] == ("runs", "transcripts")
+
+
 # --- make_dispatcher: transport selection ----------------------------------
 
 
