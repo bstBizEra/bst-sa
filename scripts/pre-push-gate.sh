@@ -66,16 +66,23 @@ if $memory_staged; then
     #
     # So test the intent directly: regenerate into a scratch copy and compare. A
     # matching index IS fresh, whether or not this commit touched it.
-    # check-memory-index.py answers "is it stale?" and writes nothing.
-    # gen-memory-index.py cannot be used here: it always writes, and it resolves
-    # its target from __file__ rather than its arguments, so calling it would
-    # rewrite the real index as a side effect of asking a question.
-    # cd to this script's own project for `uv run` — REPO_ROOT is overridable for
-    # tests and may hold only a memory/ fixture, with no project for uv to resolve.
+    # Delegate to test_index_is_fresh — the suite ALREADY renders over the real
+    # memory.md and asserts byte-equality with the committed index. Reimplementing
+    # that here would be a second implementation of one contract, which is exactly
+    # what scripts/shim/broker-token's header warns against ("no second place for
+    # the read to silently differ"). The gate's value is firing earlier, not
+    # checking differently. ~0.5s.
+    #
+    # gen-memory-index.py deliberately NOT used: it always writes, so a check
+    # calling it would rewrite the real index as a side effect of asking a
+    # question.
+    #
+    # cd to this script's own project — `uv run` needs the project, and REPO_ROOT
+    # is overridable for tests.
     elif w4_here="$(cd "$(dirname "$0")/.." && pwd)" \
         && command -v uv >/dev/null 2>&1 \
-        && (cd "$w4_here" && uv run python scripts/check-memory-index.py "$REPO_ROOT") >/dev/null 2>&1; then
-        printf 'BST-GATE [OK]   W4: memory/INDEX.md is already current\n'
+        && (cd "$w4_here" && uv run pytest tests/test_memory_index.py::test_index_is_fresh -q) >/dev/null 2>&1; then
+        printf 'BST-GATE [OK]   W4: memory/INDEX.md is current (test_index_is_fresh)\n'
     else
         printf 'BST-GATE [FAIL] W4: memory.md staged and memory/INDEX.md is stale — regen: uv run python scripts/gen-memory-index.py\n' >&2
         FAILED=1

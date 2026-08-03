@@ -109,6 +109,55 @@ def test_index_is_fresh() -> None:
     )
 
 
+def test_main_writes_to_the_root_it_is_given(tmp_path: Path) -> None:
+    """The advertised arguments must actually select the target.
+
+    The banner in every generated index reads
+    ``gen-memory-index.py . memory.md``, and until 2026-08-03 both arguments were
+    discarded — ``main`` derived every path from ``__file__``. Anything calling it
+    with a different root got the *real* repository's index rewritten instead,
+    silently. That is how a read-only freshness check nearly became a mutation:
+    a first attempt at the W4 gate regenerated "into a scratch directory" and
+    would have overwritten memory/INDEX.md on every pre-push.
+
+    Documented arguments that are discarded are worse than no arguments, because
+    they invite exactly that mistake.
+    """
+    root = tmp_path / "repo"
+    (root / "memory").mkdir(parents=True)
+    (root / "memory.md").write_text(
+        "# memory\n\n## Status\n\nfixture\n", encoding="utf-8"
+    )
+
+    real_index = (REPO_ROOT / "memory" / "INDEX.md").read_text(encoding="utf-8")
+
+    assert gen.main([str(root), str(root / "memory.md")]) == 0
+
+    written = (root / "memory" / "INDEX.md").read_text(encoding="utf-8")
+    assert written, "the index must be written under the given root"
+    assert written == gen.build_index("# memory\n\n## Status\n\nfixture\n", [])
+    assert (REPO_ROOT / "memory" / "INDEX.md").read_text(
+        encoding="utf-8"
+    ) == real_index, (
+        "generating into another root must not touch this repository's index"
+    )
+
+
+def test_main_reads_the_memory_file_it_is_given(tmp_path: Path) -> None:
+    """The second argument selects the source, not just the destination."""
+    root = tmp_path / "repo"
+    (root / "memory").mkdir(parents=True)
+    elsewhere = tmp_path / "other-memory.md"
+    elsewhere.write_text("# memory\n\n## Elsewhere\n\nsourced\n", encoding="utf-8")
+
+    assert gen.main([str(root), str(elsewhere)]) == 0
+
+    written = (root / "memory" / "INDEX.md").read_text(encoding="utf-8")
+    assert "elsewhere" in written.lower(), (
+        f"index should derive from the given memory.md; got:\n{written}"
+    )
+
+
 def test_core_has_no_io() -> None:
     """Static guard: the module's top-level imports are pure (no IO modules).
 
