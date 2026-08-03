@@ -236,6 +236,10 @@ def test_no_unrelated_modifications() -> None:
         "scripts/win-hosts.meta.yaml",
         "scripts/win-ps.meta.yaml",
         "scripts/win-service.meta.yaml",
+        # Rule 13a made executable: fails on a tracked one_time_fix script
+        # (which is how fix_mcp_gitea_tokens.sh reached this branch) and on a
+        # script with no sidecar. Added deliberately, not by bulk-widening.
+        "tests/test_script_retention.py",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable
