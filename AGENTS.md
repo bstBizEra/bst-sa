@@ -138,7 +138,7 @@ Example:
 - **Branches:** `feat/<task-slug>`, `fix/<task-slug>`. Never commit directly to `main`.
 - **Commits:** Conventional (`feat:`, `fix:`, `test:`, `chore:`, `docs:`).
 - **PRs:** Linked to an issue, small, with a clear description. Merged by a human after Reviewer approval.
-- **`main` is protected:** requires a PR + green CI before merge.
+- **`main` is NOT branch-protected — the gate is human, not mechanical.** The GitHub API returns `403 Upgrade to GitHub Pro or make this repository public` for `branches/main/protection`, so nothing stops a merge: not a red CI run, not a missing review. What actually holds the line is the 💬 rule above (a human merges, never an agent) plus REV's verdict. **CI is a signal, not a gate — read it before merging; it will not stop you.** *Corrected 2026-08-03 under issue #407: this line previously asserted protection was in force. `memory.md` had recorded the truth for weeks while this file asserted the opposite, and an agent reading the constitution concluded the repo had a safety net it does not have — the same defect class as §67 naming a test that did not exist. If the plan is ever upgraded and protection enabled, revert this line and the matching note in `ci.yml`.*
 
 ## Version Policy (SemVer)
 
