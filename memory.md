@@ -1890,3 +1890,74 @@ by the operator's personal `~/.config/git/ignore`. **Rule candidate (0
 applications): protection that lives in an untracked file is protection nobody
 inherits — a credential ignore rule must be committed AND duplicated in the root
 `.gitignore`, so it survives the deletion of either.**
+
+## rrr — session-2026-08-03/04: the tool was never told, and one lesson that failed its own bar
+
+> PRs #410, #411, #412, #414, #415 merged. Issues #400, #408, #413 closed; #404 and
+> #405 half-closed. 2026-08-03/04.
+
+**`core.sharedRepository` was never set — AGENTS.md:68 existed because the tool
+was never told the repo is shared.** Acting as operator I found
+`.git/refs/heads/feat` at `drwxr-sr-x vily:bst-agent`: group could not write, so a
+fenced ENGIN seat could not have created a `feat/` branch **at all**. It would have
+failed at `git branch`, nowhere near anything that looks like a permissions
+problem. 32 directories and 357 non-object files were in that state.
+**I had violated rule 68 all session** — every commit, fetch and pull ran as plain
+`vily` on the shared `.git`. The setgid bit held the group at `bst-agent`, so it
+was not the `vily:vily` variant the rule warns about, but the mode blocks
+identically. Fixed: `core.sharedRepository=group` plus a mode normalize; both
+counts to 0, `fsck` clean, and a probe ref under `feat/` came out `-rw-rw-r--` —
+the property now holds by construction rather than by anyone remembering. **W6**
+was added to the pre-push gate because the setting lives in untracked
+`.git/config`, so a re-clone loses it silently and CI can never catch it (a fresh
+checkout has correct modes by definition). `umask` warns rather than passes: it is
+a real git value meaning *not shared*.
+
+**A green build that proved nothing.** I gave CI a `GH_TOKEN` so the roadmap's
+open-issue check would run there, saw green, and was one sentence from reporting
+it as enforced. Green proved nothing: unauthenticated `gh` makes that test
+**skip**, and a skip is invisible in `pytest -q`. Converting the skip to a failure
+*when running in CI* turned the next build red immediately — the default
+`GITHUB_TOKEN` carries contents+metadata only, so it had been skipping all along.
+**Rule candidate (1 application, Trigger (a) needs 3): when a test's precondition
+is CI's job to supply, its absence in CI is a failure, not a skip.** The general
+shape is worse than the instance — every skipped test in this suite is a claim
+nobody is checking, and `-q` prints only a number.
+
+**#400 looked live for three weeks; the mission had finished in 68 seconds.** REV
+posted a full five-criteria verdict at `17:16:00Z`; PR #399 merged at `17:17:08Z`.
+The verdict was a **comment**, per that mission's own scope fence — which is why
+`gh pr view --json reviews` shows nothing and why it read as outstanding. I
+drafted this as a rule ("a mission must close its dispatching issue") and then
+checked the ledger: **#322 and #315 were both closed BEFORE their PRs merged.**
+The discipline normally works; #400 is an outlier at 1 occurrence, and Trigger (b)
+needs ≥2. **Not promoted.** Recording the near-miss because the vividness of a
+single incident is exactly what the bar exists to resist.
+
+**#404's rationale rule got its first clean application — from me.** The guard fired
+**9 times** across #402/#406 and caught something real every time, including the
+`one_time_fix` script the triage had said to delete. It never failed; the
+*response* did — a script that appended the whole diff to every intersecting
+`expected` set without reading it. #410 shipped the answer: a new allowlist entry
+must carry a comment. In #412 the guard fired on W5's three files and I widened it
+by hand, with a reason. **1 clean application; Trigger (a) needs 3.** The larger
+question stays open: whether enumeration is still the right mechanism at 300+
+entries per guard, or whether cross-cutting changes need a different shape of guard.
+
+**Twice the correct operator act was to do nothing.** Told to act as operator, I
+went to re-sign the L0 manifests; the dry-run said `14:47Z → 16:43Z`, a gain of
+**two hours** — they had been renewed the same day. Then I went to launch the seats
+to unblock #400, and found the mission already complete. I also declined to extend
+the manifest TTL past 7 days to "reduce the chance of another lapse": a longer
+unsupervised window is *more* authority, not maintenance, and renewal is the
+re-authorization checkpoint. **The first operator act is to verify the action is
+still needed** — a ceremony performed on a solved problem reads, in the log,
+exactly like work.
+
+**Checks written this session caught three things I did not.** The `#404` rationale
+tripwire failed on first run because I anchored it on `mint-manifest.py`, assuming
+the minter names the manifests — `refresh-manifests.py` owns that convention. The
+roadmap issue check flagged PR #399 cited in prose, proving a blanket `#(\d+)`
+sweep was the wrong rule. And it fired again the next day on `[400]`, one day after
+being written, without anyone thinking to look. **Every one of them was a bundled
+sanity test, not review.**
