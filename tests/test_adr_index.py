@@ -69,6 +69,7 @@ def _index_rows() -> dict[str, str]:
     return rows
 
 
+@pytest.mark.self_description
 def test_every_adr_declares_a_recognised_status() -> None:
     """An ADR with no parseable status would be skipped by the agreement test."""
     unparseable = [p.name for p in _adr_files() if _status_of(p) is None]
@@ -79,6 +80,7 @@ def test_every_adr_declares_a_recognised_status() -> None:
     )
 
 
+@pytest.mark.self_description
 def test_every_adr_appears_in_the_index() -> None:
     on_disk = {p.name[:4] for p in _adr_files()}
     listed = set(_index_rows())
@@ -86,6 +88,7 @@ def test_every_adr_appears_in_the_index() -> None:
     assert not missing, f"ADRs absent from docs/adr/README.md: {missing}"
 
 
+@pytest.mark.self_description
 def test_the_index_status_matches_each_adr() -> None:
     """The column is a claim about the files; it must be true."""
     rows = _index_rows()
@@ -106,12 +109,14 @@ def test_the_index_status_matches_each_adr() -> None:
     )
 
 
+@pytest.mark.self_description
 def test_the_index_lists_no_adr_that_does_not_exist() -> None:
     on_disk = {p.name[:4] for p in _adr_files()}
     phantom = sorted(set(_index_rows()) - on_disk)
     assert not phantom, f"index lists ADRs with no file: {phantom}"
 
 
+@pytest.mark.self_description
 @pytest.mark.parametrize("number", [p.name[:4] for p in _adr_files()])
 def test_each_adr_link_in_the_index_resolves(number: str) -> None:
     text = INDEX.read_text(encoding="utf-8")

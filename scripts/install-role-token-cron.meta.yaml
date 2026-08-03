@@ -1,0 +1,11 @@
+name: "install-role-token-cron.sh"
+description: "Prints (never installs) the vily user-cron that refreshes all four token files — the three per-role bot tokens plus the bst-sa-agent broker — every 30 min via refresh-role-tokens.sh (OS-1 / #232). Operator-side: it shows exactly what to add; adding it is the operator's step."
+author: "sarchi"
+created_at: "2026-08-03T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "deployment"
+approved_by: []
+has_tests: false
+security_reviewed: false

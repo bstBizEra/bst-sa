@@ -19,6 +19,8 @@ import importlib.util
 import inspect
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "gen-memory-index.py"
 
@@ -90,6 +92,7 @@ def test_render_is_idempotent() -> None:
     assert gen.build_index(text) == gen.build_index(text)
 
 
+@pytest.mark.self_description
 def test_index_is_fresh() -> None:
     """The committed memory/INDEX.md equals a fresh render over the real memory.md.
 
@@ -143,6 +146,7 @@ def test_main_writes_to_the_root_it_is_given(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.self_description
 def test_the_banner_command_is_cwd_independent() -> None:
     """The banner must not tell a reader to run the cwd-dependent form.
 

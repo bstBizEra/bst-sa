@@ -1,0 +1,11 @@
+name: "migrate_memory_md.py"
+description: "One-way import of memory.md sections into the memory SQLite store. Usage: uv run python3 scripts/migrate_memory_md.py [memory.md] [memory.db]."
+author: "sarchi"
+created_at: "2026-08-03T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "utility"
+approved_by: []
+has_tests: false
+security_reviewed: false
