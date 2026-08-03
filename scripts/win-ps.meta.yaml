@@ -1,0 +1,11 @@
+name: "win-ps.sh"
+description: "Runs a PowerShell command or .ps1 file from WSL bash, with cmd/file/elev modes. A transport only: it grants nothing the caller did not already have."
+author: "claude"
+created_at: "2026-08-03T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "utility"
+approved_by: []
+has_tests: false
+security_reviewed: false

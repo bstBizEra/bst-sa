@@ -55,4 +55,11 @@ files = [
 testpaths = ["tests"]
 markers = [
     "mission_evals: machine-checkable acceptance evals for a mission (D4, issue #6)",
+    # Perception, not behaviour: each of these asserts that something this repo
+    # SAYS about itself is still true. An audit on 2026-08-02 found essentially
+    # none of them were — README six releases stale, the ADR index wrong on 5 of
+    # 7 rows, AGENTS.md requiring a test that did not exist. The marker exists so
+    # the set is enumerable: `pytest -m self_description --co -q` answers "which
+    # claims do we actually check?", which nothing could answer before.
+    "self_description: asserts a documented claim about this repo is still true",
 ]

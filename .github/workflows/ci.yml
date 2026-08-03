@@ -1,7 +1,18 @@
 name: CI
 
 # The fitness function. Tests green or red — no opinions needed.
-# A PR cannot merge into main with red CI (enforced by branch protection).
+#
+# This used to claim "a PR cannot merge into main with red CI (enforced by branch
+# protection)". Branch protection is NOT in force: the API returns 403 —
+# "Upgrade to GitHub Pro or make this repository public to enable this feature."
+# Red CI is therefore visible, not blocking; what actually stops a bad merge is
+# the human gate (AGENTS.md: a human merges, never an agent) plus REV's verdict.
+#
+# AGENTS.md:141 still carries the same false claim. Correcting it is a rule edit,
+# which AGENTS.md:106 reserves for an rrr — so it is flagged there rather than
+# fixed here. Either the plan gets upgraded or the rule gets amended; leaving two
+# documents asserting a protection that does not exist is the one option that
+# should not survive.
 
 on:
   push:

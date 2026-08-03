@@ -32,6 +32,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 _SEMVER = r"(\d+\.\d+\.\d+)"
@@ -54,6 +56,7 @@ def _changelog_latest() -> str:
     return match.group(1)
 
 
+@pytest.mark.self_description
 def test_changelog_and_pyproject_agree_on_the_current_version() -> None:
     """A release that bumps one and not the other leaves two answers to 'what version is this'."""
     assert _changelog_latest() == _pyproject_version(), (
@@ -62,6 +65,7 @@ def test_changelog_and_pyproject_agree_on_the_current_version() -> None:
     )
 
 
+@pytest.mark.self_description
 def test_the_readme_status_names_the_current_version() -> None:
     """README is the entry point; a stale version there misleads first.
 
@@ -81,6 +85,7 @@ def test_the_readme_status_names_the_current_version() -> None:
     )
 
 
+@pytest.mark.self_description
 def test_the_memory_status_names_the_current_version() -> None:
     """memory.md's Status is what an agent reads to learn 'where are we'.
 
@@ -128,6 +133,7 @@ def _ledger_rows() -> list[str]:
     return rows
 
 
+@pytest.mark.self_description
 def test_the_promoted_rules_ledger_covers_every_promotion() -> None:
     """The ledger claims to mirror AGENTS.md — "all in AGENTS.md" is its own heading.
 

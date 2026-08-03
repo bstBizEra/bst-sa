@@ -1,0 +1,11 @@
+name: "shim/broker-token"
+description: "The single fail-closed token resolver for the #185 gh shim. A missing, empty or whitespace-only broker file exits 69 with NOTHING on stdout, so a refresh failure fails CLOSED rather than emitting an anonymous token. #280 adds a one-shot self-heal: re-mint via refresh-role-tokens.sh when the file is missing or older than BST_GH_TOKEN_MAX_AGE, recursion-guarded and best-effort. Secrets discipline: never echoed to stderr or a log, no set -x. WSL2-only by design: PATH-injected into the tmux-fenced panes and reads a 0640 vily:bst-agent broker file whose POSIX mode IS the protection — see README Platform support."
+author: "sarchi"
+created_at: "2026-08-03T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "validation"
+approved_by: []
+has_tests: true
+security_reviewed: true

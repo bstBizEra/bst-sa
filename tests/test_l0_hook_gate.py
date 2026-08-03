@@ -658,6 +658,7 @@ def test_powershell_launcher_fails_closed_with_no_interpreter(tmp_path: Path) ->
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.self_description
 def test_agents_md_only_names_tests_that_exist() -> None:
     """Every ``test_*`` AGENTS.md requires must be collectable.
 
