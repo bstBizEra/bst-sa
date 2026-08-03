@@ -75,26 +75,6 @@ def test_w2_fails_on_rebase_apply_dir(tmp_path: Path) -> None:
     assert "W2" in result.stderr and "FAIL" in result.stderr
 
 
-def test_w4_fails_when_the_index_is_missing_entirely(tmp_path: Path) -> None:
-    """W4: exit 1 when memory.md is staged and no index exists at all.
-
-    Supersedes an earlier test that asserted "memory.md staged but INDEX.md not
-    staged → fail". That was the proxy, not the property: a memory.md edit
-    outside the indexed sections leaves the index correct and unstageable, so the
-    proxy made the gate unsatisfiable. W4 now checks freshness directly.
-    """
-    root = tmp_path / "repo"
-    (root / "memory").mkdir(parents=True)
-    (root / "memory.md").write_text("# memory\n", encoding="utf-8")
-
-    result = _run(
-        env_extra={"BST_STAGED_FILES": "memory.md", "BST_REPO_ROOT": str(root)},
-        tmp_path=tmp_path,
-    )
-    assert result.returncode == 1
-    assert "W4" in result.stderr and "FAIL" in result.stderr
-
-
 def test_w4_passes_when_both_staged(tmp_path: Path) -> None:
     """W4: exit 0 when memory.md and memory/INDEX.md are both staged."""
     result = _run(
@@ -116,32 +96,6 @@ def test_w3_fails_on_non_clean_mergeable_state(tmp_path: Path) -> None:
     assert "W3" in result.stderr and "FAIL" in result.stderr
 
 
-def _memory_fixture(root: Path, *, stale: bool) -> None:
-    """A repo-shaped root: memory.md plus a correct (or deliberately stale) index.
-
-    The index is built with the generator's own ``build_index`` rather than by
-    running ``gen-memory-index.py``: that script resolves its target from
-    ``__file__`` and ignores its arguments, so invoking it would rewrite the real
-    repository's index instead of the fixture's.
-    """
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "gen_memory_index", REPO_ROOT / "scripts" / "gen-memory-index.py"
-    )
-    assert spec and spec.loader
-    generator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(generator)
-
-    (root / "memory").mkdir(parents=True)
-    text = "# memory\n\n## Status\n\nfixture\n"
-    (root / "memory.md").write_text(text, encoding="utf-8")
-    index = generator.build_index(text, [])
-    (root / "memory" / "INDEX.md").write_text(
-        index + ("STALE\n" if stale else ""), encoding="utf-8"
-    )
-
-
 def test_w4_passes_when_the_index_is_current_but_unstaged(tmp_path: Path) -> None:
     """A memory.md edit outside the indexed sections must not be unpushable.
 
@@ -150,33 +104,14 @@ def test_w4_passes_when_the_index_is_current_but_unstaged(tmp_path: Path) -> Non
     produced no diff, nothing could be staged, and the only way past the gate was
     --no-verify — which also disables W2 and W3. A gate that can only be obeyed by
     switching it off is worse than no gate.
-    """
-    root = tmp_path / "repo"
-    root.mkdir()
-    _memory_fixture(root, stale=False)
 
-    result = _run(
-        env_extra={"BST_STAGED_FILES": "memory.md", "BST_REPO_ROOT": str(root)},
-        tmp_path=tmp_path,
-    )
+    W4 now delegates to ``test_index_is_fresh``, which owns the staleness contract;
+    the negative case is covered there rather than duplicated here.
+    """
+    result = _run(env_extra={"BST_STAGED_FILES": "memory.md"}, tmp_path=tmp_path)
 
     assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
     assert "W4" in result.stdout and "current" in result.stdout
-
-
-def test_w4_still_fails_when_the_index_is_actually_stale(tmp_path: Path) -> None:
-    """Relaxing the proxy must not relax the property it stood for."""
-    root = tmp_path / "repo"
-    root.mkdir()
-    _memory_fixture(root, stale=True)
-
-    result = _run(
-        env_extra={"BST_STAGED_FILES": "memory.md", "BST_REPO_ROOT": str(root)},
-        tmp_path=tmp_path,
-    )
-
-    assert result.returncode == 1
-    assert "W4" in result.stderr and "stale" in result.stderr
 
 
 # --- install-git-hooks.sh: arming the gate -------------------------------

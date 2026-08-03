@@ -1,0 +1,16 @@
+name: "refresh-gitea-mirror.sh"
+description: "Re-arm bstGitea pull-mirror of BizEraERP/bst-sa with a fresh GitHub App token, trigger sync, verify main advanced (fail-loud)."
+author: "Claude(SARCHI)"
+created_at: "2026-07-08T00:25:00+07:00"
+used_count: 1
+last_used: "2026-07-08T00:25:00+07:00"
+one_time_fix: false
+utility_classification: "maintenance"
+approved_by: ["cortex"]
+has_tests: false
+security_reviewed: true
+notes: >
+  No hardcoded secrets: mints token via keys/agent-token.sh (vily-600), reads
+  Gitea PAT from keys/gitea-pat-agent. Writes only the mirror's server-side
+  git remote URL and calls localhost Gitea API. Root cause + provenance in
+  docs/governance/Progress_Log.md 2026-07-08 entry and team-exercise issue #1.
