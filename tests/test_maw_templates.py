@@ -960,6 +960,16 @@ def test_no_unrelated_modifications() -> None:
         "scripts/win-hosts.sh",
         "scripts/win-ps.sh",
         "scripts/win-service.sh",
+        "scripts/install-role-token-cron.meta.yaml",
+        "scripts/install-token-cron.meta.yaml",
+        "scripts/migrate_memory_md.meta.yaml",
+        "scripts/mint-manifest.meta.yaml",
+        "scripts/shim/broker-token.meta.yaml",
+        "scripts/shim/gh.meta.yaml",
+        "scripts/shim/git-credential-broker.meta.yaml",
+        "scripts/win-hosts.meta.yaml",
+        "scripts/win-ps.meta.yaml",
+        "scripts/win-service.meta.yaml",
     }
     anchor = frozenset({"src/bst_coffee/maw/templates.py"})
     if not files & anchor:
