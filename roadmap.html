@@ -287,7 +287,7 @@
     <header>
       <h1>BST-SA Project Roadmap</h1>
       <p class="subtitle">
-        A shipped <strong>Multi-Agent Workflow OS</strong> — the fenced 3-agent loop, one task at a time, ~300 PRs in.
+        A shipped <strong>Multi-Agent Workflow OS</strong> — the fenced 3-agent loop, one task at a time, 240+ merged PRs in.
         <strong>The tool was the starting line. Long since passed.</strong>
       </p>
     </header>
@@ -296,11 +296,11 @@
     <div class="phase-section">
       <div class="phase-header">
         <div class="phase-badge phase1">NOW</div>
-        <h2>Shipped: a Multi-Agent Workflow OS · v0.35.0</h2>
+        <!-- VERSION:BEGIN --><h2>Shipped: a Multi-Agent Workflow OS · v0.41.0</h2><!-- VERSION:END -->
       </div>
 
       <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
-        bstSA is no longer "a tool getting ready" — it is a working OS that <strong>builds and ships itself</strong> under a hard fence. ~300 merged PRs.
+        bstSA is no longer "a tool getting ready" — it is a working OS that <strong>builds and ships itself</strong> under a hard fence, on <strong>Linux and Windows</strong>.
       </p>
 
       <div class="content-grid">
@@ -320,7 +320,26 @@
           <ul>
             <li><code>bst-coffee</code> complete: export build-up, <code>quote</code>, <code>breakeven</code>, ICO pricing</li>
             <li>FX + pipeline + private GitHub-Release distribution</li>
-            <li><strong>629 tests across 49 files</strong>, CI green-gated</li>
+            <li><strong>800+ tests</strong>, CI green on Linux <em>and</em> Windows</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>The Platform</h4>
+          <ul>
+            <li>Runs <strong>natively on Windows and WSL2</strong> — no translation layer</li>
+            <li>L0 gate fail-closed on both: <code>bst-pre-tool-use.sh</code> / <code>.ps1</code></li>
+            <li>MAW transport follows the platform: tmux on Linux, subprocess on Windows (<code>BST_MAW_TRANSPORT</code> overrides)</li>
+            <li><strong>Known asymmetry:</strong> the 3-pane seat view is tmux, so it stays WSL2-only. Windows drives the same loop without the shared pane view.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>The Perception</h4>
+          <ul>
+            <li>An audit on 2026-08-02 found nearly every self-description false — README six releases stale, the ADR index wrong on 5 of 7 rows, AGENTS.md requiring a test that did not exist</li>
+            <li>Cause: a written claim with no mechanical consequence rots silently</li>
+            <li>Now <strong>21 <code>self_description</code> tests</strong> assert the repo's claims about itself, including this page</li>
           </ul>
         </div>
 
@@ -361,7 +380,7 @@
           <div class="timeline-dot"></div>
           <div class="timeline-content">
             <strong>✓ Phase 1 — First Shipped Task (the coffee-calc proof)</strong>
-            <p>The milestone the birth roadmap said BST-SA "never reached" — reached, then far exceeded. <em>Became:</em> the complete <code>bst-coffee</code> product (export / quote / breakeven / ICO, 629 tests).</p>
+            <p>The milestone the birth roadmap said BST-SA "never reached" — reached, then far exceeded. <em>Became:</em> the complete <code>bst-coffee</code> product (export / quote / breakeven / ICO, 800+ tests).</p>
           </div>
         </div>
 
@@ -369,7 +388,7 @@
           <div class="timeline-dot"></div>
           <div class="timeline-content">
             <strong>✓ Phase 2 — Establish Rhythm (tasks 2–5)</strong>
-            <p>The loop became boring and reliable. <em>Became:</em> ~300 merged PRs and a lightweight <code>memory.md</code> + the <code>rrr</code> retro discipline, now formalized.</p>
+            <p>The loop became boring and reliable. <em>Became:</em> 240+ merged PRs and a lightweight <code>memory.md</code> + the <code>rrr</code> retro discipline, now formalized.</p>
           </div>
         </div>
 
@@ -440,37 +459,70 @@
       </div>
 
       <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
-        The real forward plan is not a phase chart — it is the open GitHub issues, each <strong>trigger-gated</strong> (built only when a real need fires). Four open, today:
+        The real forward plan is not a phase chart — it is the open GitHub issues, each <strong>trigger-gated</strong> (built only when a real need fires).
+        The previous version of this page listed four items as <em>open</em> when all four had been closed; <code>test_roadmap_truthfulness.py</code> now fails the build if that happens again.
       </p>
 
+      <!--
+        LIVE:BEGIN — the issue named in each entry's <strong> headline must be an
+        OPEN issue. Enforced by tests/test_roadmap_truthfulness.py. Body prose may
+        cite anything (a merged PR, a closed predecessor); only the headline is a
+        claim that the work is live. When an entry's issue closes, the check fails
+        and this section gets updated — move it above, into the shipped sections,
+        where past tense is the point.
+      -->
       <div class="timeline">
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>#280 — Token-cron resilience <span style="color: var(--warning);">(IN FLIGHT)</span></strong>
-            <p>OS-1: the token cron pauses during WSL / host suspend → a stale token blocks git auth until the next tick. Hardening the broker / refresh against suspend.</p>
+            <strong>#405 — L0 manifest expiry <span style="color: var(--warning);">(OPERATOR-ONLY)</span></strong>
+            <p>Half closed: manifests were renewed and the <code>bst_memory</code> grant that could never match any tool was removed. What stays open is the reason it was found at all — <strong>expiry has no alarm</strong>. All three manifests sat 19 days dead before a human noticed. Re-signing needs the operator key, so no agent can close this.</p>
           </div>
         </div>
 
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>#230 — Mature the MAW OS</strong>
-            <p>Auto-tokens, self-driving graduation, broker scope-down (the post-training pivot) — the OS-maturity umbrella.</p>
+            <strong>#404 — the scope-guard model at 300+ entries</strong>
+            <p>Option 2 shipped: a new allowlist entry must now carry a comment saying why. The larger question is still open for the <code>rrr</code> — whether enumerating every touched path is still the right mechanism, or whether cross-cutting changes need a different shape of guard entirely.</p>
           </div>
         </div>
 
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>#207 / #243 — Lifecycle-Aware Memory</strong>
-            <p>#207 the umbrella (PaperGuru-inspired; foundation now, heavy layers trigger-gated); #243 the lightest slice — keyword + metadata + recency retrieval over the memory index. No vector DB / RAG until a real trigger (<code>DEC-STAGE-005</code> + <code>ADR-0002</code>).</p>
+            <strong>#401 — protected Gitea path for bOPEN, governed bMAW bootstrap</strong>
+            <p>ARCHI coordination handoff. Reached a security gate that requires bstSA team ownership; evidence lives in the bstAH vault (hardening incident 2026-07-13).</p>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>#400 — REV mission: review PR #399 (rrr session-jul11)</strong>
+            <p>A dispatched seat mission with a scope fence, waiting on the REV seat. Blocked on the same thing the seats are blocked on: launching the three panes as the fenced <code>bst-agent</code> user.</p>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <strong>#316 — Track-B: carry the MAW kit into bstAH</strong>
+            <p>The multi-repo exercise. A real sibling repo run through the 14-stage glossary to find out which parts of the governance kit are actually portable and which were only ever true of this repo.</p>
           </div>
         </div>
       </div>
+      <!-- LIVE:END -->
 
       <div class="key-insight">
         <strong>Trigger-gated by design.</strong> Nothing here is built on a schedule — each ships only when a real workload makes it necessary. The backlog is small on purpose.
+      </div>
+
+      <div class="guardrail" style="margin-top: 1.5rem;">
+        <strong>⚠ What this page does NOT state — and will not invent</strong>
+        The list above is the <em>current</em> backlog, read off GitHub. It is not a <em>plan</em>: no priority order, no sequencing, no "what comes after these five."
+        That is ARCHI's call and the operator's, and it is deliberately absent rather than guessed — the whole reason this page needed rewriting is that it once
+        asserted things nobody had checked. An empty space that says "undecided" is worth more than a confident chart that is wrong.
       </div>
     </div>
 
@@ -566,7 +618,12 @@
 
     <footer class="footer">
       <p>BST-SA Project Roadmap • Multi-Agent Workflow OS (maw)</p>
-      <p style="margin-top: 0.5rem; font-size: 0.9rem;">v0.35.0 • ~300 PRs • self-driving fenced 3-agent loop • bst-coffee complete (629 tests) • governance lifecycle 1–15 recorded, 16–20 deferred • forward plan = the issue-native backlog</p>
+      <p style="margin-top: 0.5rem; font-size: 0.9rem;">v0.41.0 • 240+ PRs • self-driving fenced 3-agent loop, native on Windows and WSL2 • bst-coffee complete (800+ tests) • governance lifecycle 1–15 recorded, 16–20 deferred • forward plan = the issue-native backlog</p>
+      <p style="margin-top: 0.75rem; font-size: 0.85rem; opacity: 0.75;">
+        The version, the platform claim and the open-issue list on this page are asserted by
+        <code>tests/test_roadmap_truthfulness.py</code>. Counts are written as floors (<em>240+</em>, <em>800+</em>) on purpose:
+        an exact number here would go stale between releases and nothing would notice — which is how this page came to be six versions behind.
+      </p>
     </footer>
 
   </div>

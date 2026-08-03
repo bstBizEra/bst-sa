@@ -23,6 +23,13 @@ jobs:
   test:
     name: pytest (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      # The default GITHUB_TOKEN carries contents+metadata only, so `gh issue
+      # list` returned nothing readable and test_roadmap_truthfulness.py's
+      # open-issue check could not run. It asked for issues:read by failing;
+      # this grants exactly that and nothing else.
+      contents: read
+      issues: read
     strategy:
       # Both legs always report. A Windows-only regression must not be masked
       # by cancelling the Linux leg, and vice versa.
@@ -93,6 +100,13 @@ jobs:
       - name: Run tests
         # Exit code 5 = "no tests collected" → OK during Phase 0.
         # Any real test failure (exit 1) fails the job.
+        env:
+          # test_roadmap_truthfulness.py asks GitHub whether the issues
+          # roadmap.html calls "live" are actually open. Unauthenticated, `gh`
+          # fails and that test SKIPS — so without this the check would only ever
+          # run on a developer's machine, which is the same "nothing enforces it"
+          # hole that let the page go six releases stale (#408). Read-only.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
           uv run pytest -q
