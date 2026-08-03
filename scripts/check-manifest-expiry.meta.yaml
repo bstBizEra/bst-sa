@@ -1,0 +1,11 @@
+name: "check-manifest-expiry.py"
+description: "Reports how many days the L0 mission manifests have left; never signs. Exit 0 ok / 1 expiring / 2 expired / 3 none found — the exit code is the interface, since the caller is the pre-push gate's W5 warden. Added for #405, where all three manifests sat 19 days expired before a human noticed because the only prompt was a calendar reminder."
+author: "claude (motor agent)"
+created_at: "2026-08-03T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "monitoring"
+approved_by: ["sarchi"]
+has_tests: true
+security_reviewed: true

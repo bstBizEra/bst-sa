@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# pre-push-gate.sh — 3-check gate before pushing or opening a PR.
+# pre-push-gate.sh — 4-check gate before pushing or opening a PR.
 #
 # Checks (all independent; all failures reported before exit):
 #   W2  stale-rebase-state   .git/rebase-merge or .git/rebase-apply must not exist
 #   W4  INDEX-freshness      memory.md staged → memory/INDEX.md must also be staged
 #   W3  mergeability-API     --pr N: gh api repos/.../pulls/N mergeable_state=clean
+#   W5  L0-manifest-expiry   ADVISORY: countdown to manifest expiry (never blocks)
 #
 # Usage: bash scripts/pre-push-gate.sh [--pr <PR_NUMBER>]
 # Exit:  0 = all enabled checks pass.  1 = one or more checks failed.
@@ -15,6 +16,7 @@
 #   BST_STAGED_FILES newline-sep staged filenames for W4 (overrides git diff --cached)
 #   BST_MERGEABLE    mergeable_state string for W3 (overrides gh api call)
 #   BST_REPO         owner/repo slug for W3 (default: bstBizEra/bst-sa)
+#   BST_MANIFEST_EXIT exit code for W5 (overrides check-manifest-expiry.py)
 set -u
 
 REPO_ROOT="${BST_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -109,5 +111,32 @@ if [ -n "$PR_NUM" ]; then
 else
     printf 'BST-GATE [SKIP] W3: --pr not supplied — mergeability check skipped\n'
 fi
+
+# ── W5: L0-manifest-expiry ──────────────────────────────────────────────────────
+# ADVISORY ONLY — never sets FAILED. Manifest expiry has nothing to do with the
+# push being made, and only the operator holds the key to clear it, so failing
+# here would block an agent on something it cannot fix and teach --no-verify —
+# which would disable W2, W3 and W4 too (see the note in W4).
+#
+# Reporting is the whole point: all three manifests sat 19 days expired before a
+# human noticed (#405), because the only prompt was a calendar reminder. A line
+# on every push is small, but unlike a reminder it cannot be missed silently.
+if [ -n "${BST_MANIFEST_EXIT+x}" ]; then
+    MANIFEST_EXIT="$BST_MANIFEST_EXIT"          # test injection
+    MANIFEST_OUT=""
+else
+    MANIFEST_OUT="$(cd "$REPO_ROOT" && python3 scripts/check-manifest-expiry.py --quiet 2>&1)"
+    MANIFEST_EXIT=$?
+fi
+case "$MANIFEST_EXIT" in
+    0) printf 'BST-GATE [OK]   W5: L0 manifests valid\n' ;;
+    1) printf 'BST-GATE [WARN] W5: an L0 manifest expires soon — operator: uv run python scripts/refresh-manifests.py\n%s\n' \
+           "$MANIFEST_OUT" >&2 ;;
+    2) printf 'BST-GATE [WARN] W5: an L0 manifest has EXPIRED — the fenced seats cannot write until the operator re-signs\n%s\n' \
+           "$MANIFEST_OUT" >&2 ;;
+    3) printf 'BST-GATE [SKIP] W5: no manifests present (keys/ is gitignored) — expiry not checked\n' ;;
+    *) printf 'BST-GATE [SKIP] W5: expiry checker unavailable (exit %s) — expiry not checked\n' \
+           "$MANIFEST_EXIT" ;;
+esac
 
 exit "$FAILED"
