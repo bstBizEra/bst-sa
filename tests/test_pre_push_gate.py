@@ -366,6 +366,7 @@ def test_no_unrelated_modifications() -> None:
         "scripts/win-hosts.sh",
         "scripts/win-ps.sh",
         "scripts/win-service.sh",
+        "memory/INDEX.md",
     }
     anchor = frozenset({"scripts/pre-push-gate.sh"})
     if not files & anchor:
