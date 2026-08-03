@@ -64,9 +64,16 @@ __all__ = [
 
 # The generated-file banner. Regeneration command is named verbatim so a reader
 # who edits the wrong file (or sees a stale index) knows exactly how to fix it.
+#
+# Deliberately argument-free. The banner used to read `... . memory.md`, which was
+# harmless only because main() discarded both arguments. Now that they are
+# honoured, that form depends on the caller's cwd: run from scripts/ it would
+# write scripts/memory/INDEX.md and leave the real index stale. The bare form
+# targets this file's own repository from anywhere, and matches what
+# test_index_is_fresh already tells you to run when it fails.
 BANNER = (
     "<!-- GENERATED — DO NOT EDIT. Regenerate: uv run python "
-    "scripts/gen-memory-index.py . memory.md + git stay canonical. -->"
+    "scripts/gen-memory-index.py + git stay canonical. -->"
 )
 
 

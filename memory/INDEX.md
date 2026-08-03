@@ -1,4 +1,4 @@
-<!-- GENERATED — DO NOT EDIT. Regenerate: uv run python scripts/gen-memory-index.py . memory.md + git stay canonical. -->
+<!-- GENERATED — DO NOT EDIT. Regenerate: uv run python scripts/gen-memory-index.py + git stay canonical. -->
 
 # Memory Index
 

@@ -143,6 +143,29 @@ def test_main_writes_to_the_root_it_is_given(tmp_path: Path) -> None:
     )
 
 
+def test_the_banner_command_is_cwd_independent() -> None:
+    """The banner must not tell a reader to run the cwd-dependent form.
+
+    It used to read ``gen-memory-index.py . memory.md``, which was harmless only
+    because the arguments were discarded. Once they were honoured that same line
+    became a footgun: run from ``scripts/`` it writes ``scripts/memory/INDEX.md``
+    and leaves the real index stale — which is exactly what happened while
+    verifying the fix.
+
+    The bare form resolves from the script's own location and is correct from any
+    directory. This test exists because the regression is silent: the wrong index
+    still gets written, just somewhere nobody looks.
+    """
+    banner = gen.BANNER
+    assert "gen-memory-index.py" in banner
+    command = banner.split("gen-memory-index.py", 1)[1]
+    leading = command.split("+", 1)[0].strip()
+    assert not leading, (
+        f"the banner passes {leading!r} to the generator, which makes the command "
+        f"depend on the caller's cwd. Keep it argument-free."
+    )
+
+
 def test_main_reads_the_memory_file_it_is_given(tmp_path: Path) -> None:
     """The second argument selects the source, not just the destination."""
     root = tmp_path / "repo"
