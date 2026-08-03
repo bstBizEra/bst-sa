@@ -240,6 +240,11 @@ def test_no_unrelated_modifications() -> None:
         # (which is how fix_mcp_gitea_tokens.sh reached this branch) and on a
         # script with no sidecar. Added deliberately, not by bulk-widening.
         "tests/test_script_retention.py",
+        # 14 credential files under keys/ were ignored only by an UNTRACKED
+        # keys/.gitignore. It is committed here, and the root .gitignore now
+        # carries the same patterns so the protection survives its deletion.
+        "keys/.gitignore",
+        "tests/test_keys_are_ignored.py",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable
