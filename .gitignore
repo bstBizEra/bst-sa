@@ -47,6 +47,22 @@ agents/.bst-agent-gh-token
 keys/manifest-agent*.json
 keys/archive/
 
+# keys/ secret material — belt AND braces (added 2026-08-03).
+#
+# keys/.gitignore ("*" + "!.gitignore") was the ONLY thing ignoring the files
+# below, and it was itself untracked: delete it, or clone fresh without it, and
+# 14 credential files become commit-eligible — Gitea PATs, four bot passwords,
+# the bootstrap token. Protection that lives in an untracked file is protection
+# nobody inherits.
+#
+# keys/.gitignore is now committed as well. These patterns are the redundancy:
+# they survive its removal, which the previous arrangement did not.
+keys/*.pass
+keys/gitea-pat-*
+keys/*.token-name
+keys/agent-token.sh
+keys/role-token.sh
+
 # Working trees, vendored binaries and runner state (added 2026-08-02).
 #
 # These were untracked but NOT ignored, which is a different and worse thing: a
