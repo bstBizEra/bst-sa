@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# pre-push-gate.sh — 4-check gate before pushing or opening a PR.
+# pre-push-gate.sh — 5-check gate before pushing or opening a PR.
 #
 # Checks (all independent; all failures reported before exit):
 #   W2  stale-rebase-state   .git/rebase-merge or .git/rebase-apply must not exist
 #   W4  INDEX-freshness      memory.md staged → memory/INDEX.md must also be staged
 #   W3  mergeability-API     --pr N: gh api repos/.../pulls/N mergeable_state=clean
 #   W5  L0-manifest-expiry   ADVISORY: countdown to manifest expiry (never blocks)
+#   W6  shared-repo-mode     ADVISORY: core.sharedRepository must stay group-sharing
 #
 # Usage: bash scripts/pre-push-gate.sh [--pr <PR_NUMBER>]
 # Exit:  0 = all enabled checks pass.  1 = one or more checks failed.
@@ -17,6 +18,7 @@
 #   BST_MERGEABLE    mergeable_state string for W3 (overrides gh api call)
 #   BST_REPO         owner/repo slug for W3 (default: bstBizEra/bst-sa)
 #   BST_MANIFEST_EXIT exit code for W5 (overrides check-manifest-expiry.py)
+#   BST_SHARED_MODE   core.sharedRepository value for W6 (overrides git config)
 set -u
 
 REPO_ROOT="${BST_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -137,6 +139,34 @@ case "$MANIFEST_EXIT" in
     3) printf 'BST-GATE [SKIP] W5: no manifests present (keys/ is gitignored) — expiry not checked\n' ;;
     *) printf 'BST-GATE [SKIP] W5: expiry checker unavailable (exit %s) — expiry not checked\n' \
            "$MANIFEST_EXIT" ;;
+esac
+
+# ── W6: shared-repo-mode ────────────────────────────────────────────────────────
+# ADVISORY, same reasoning as W5.
+#
+# /opt/bst-sa/.git is shared between the operator (vily) and the fenced seats
+# (bst-agent). `core.sharedRepository` was never set, so every file git created
+# took the writer's umask — and an operator write left 32 directories and 357
+# files group-unwritable, including refs/heads/feat/. A fenced ENGIN seat could
+# not have created a feat/ branch at all: it would have failed at `git branch`,
+# nowhere near anything that looks like a permissions problem (#413).
+#
+# That is also why AGENTS.md:68 exists as human discipline — the tool was never
+# told the repository is shared, so the only safeguard was somebody remembering.
+# Now that it IS told, this checks the setting is still there. The setting lives
+# in .git/config, which is untracked: a fresh clone or a re-init silently loses
+# it, and nothing else in the repo would notice.
+if [ -n "${BST_SHARED_MODE+x}" ]; then
+    SHARED_MODE="$BST_SHARED_MODE"              # test injection
+else
+    SHARED_MODE="$(cd "$REPO_ROOT" && git config --get core.sharedRepository 2>/dev/null)"
+fi
+case "$SHARED_MODE" in
+    group|true|1|world|all|everybody|[0-7][0-7][0-7]*)
+        printf 'BST-GATE [OK]   W6: core.sharedRepository=%s\n' "$SHARED_MODE" ;;
+    "") printf 'BST-GATE [WARN] W6: core.sharedRepository is unset — new git metadata will not be group-writable, and the fenced seats will fail to create refs. Fix: git config core.sharedRepository group  (see #413)\n' >&2 ;;
+    *)  printf 'BST-GATE [WARN] W6: core.sharedRepository=%s is not a group-sharing mode (see #413)\n' \
+            "$SHARED_MODE" >&2 ;;
 esac
 
 exit "$FAILED"
