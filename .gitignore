@@ -66,6 +66,9 @@ agents/
 bin/
 runner/
 repo_sources/
+# runs/  — SubprocessDispatcher seat transcripts and other run output. Runtime
+#          artefacts of doing the work, not the work.
+runs/
 
 # Claude Code's per-machine permission file. It is machine-local by definition
 # and has carried an inline GH_TOKEN in the allow-list. Until now it was shielded

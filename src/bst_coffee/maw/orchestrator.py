@@ -44,7 +44,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol, cast
 
 from bst_coffee.maw.controller import Action, MawState, next_action
 from bst_coffee.maw.interrupts import (
@@ -61,6 +61,10 @@ from bst_coffee.maw.mailbox import Message, format_message, parse_inbox
 from bst_coffee.maw.mission import MissionEnvelope, sign_mission
 from bst_coffee.maw.signing import sign_dispatch
 from bst_coffee.maw.templates import render, render_signed, template_for
+
+#: Distinguishes "argument omitted" from an explicit None, where None is a
+#: meaningful value in its own right (transcripts disabled).
+_UNSET: object = object()
 
 # The only action kinds that may reach the Dispatcher — exactly the routing
 # kinds next_action can emit. The controller's gate/terminal kinds
@@ -1224,10 +1228,18 @@ class SubprocessDispatcher(_SignedDispatcherBase):
         seat_cwd: Callable[[int], Path] | None = None,
         timeout: float | None = 1800.0,
         runner: Callable[..., subprocess.CompletedProcess] | None = None,
+        transcript_dir: Path | None | object = _UNSET,
         signer: Signer | None = None,
         hmac_secret_loader: Callable[[], bytes | None] | None = None,
     ) -> None:
         super().__init__(signer=signer, hmac_secret_loader=hmac_secret_loader)
+        # Sentinel, not None: None is a meaningful value here (transcripts off),
+        # so it cannot double as "caller said nothing".
+        self.transcript_dir: Path | None = (
+            _default_transcript_dir()
+            if transcript_dir is _UNSET
+            else cast("Path | None", transcript_dir)
+        )
         self.agent_cmd = tuple(agent_cmd) if agent_cmd else self.DEFAULT_AGENT_CMD
         # Seat number -> working directory. Defaults to the agent worktree layout
         # (agents/<n>) so a seat keeps operating on its own checkout, exactly as a
@@ -1266,12 +1278,55 @@ class SubprocessDispatcher(_SignedDispatcherBase):
             ),
         )
 
+        self._record(pane, issue, result)
+
         if result.returncode != 0:
             raise RuntimeError(
                 f"dispatch to seat {pane} (issue #{issue}) failed: "
                 f"{' '.join(self.agent_cmd)} exited {result.returncode}; "
                 f"stderr={(result.stderr or '')[-500:]!r}"
             )
+
+    def _record(self, pane: int, issue: int, result: object) -> None:
+        """Append this dispatch's output to the seat's transcript.
+
+        A pane-bound agent is observable for free: an operator attaches and reads
+        it. This transport captured stdout and stderr and then discarded both
+        unless the run failed, so a successful mission left no trace of what the
+        agent actually did — strictly less observable than the transport it
+        replaces, which was not part of the trade.
+
+        Append-only, one file per seat, matching the repo's extend-only doctrine:
+        the record of what a seat did is not rewritten by what it does next.
+
+        Best-effort but never silent. A transcript is observability, not
+        enforcement, so a full disk must not turn a successful dispatch into a
+        failure — but it must not vanish quietly either, or the absence of a
+        record becomes indistinguishable from the absence of work.
+        """
+        directory = self.transcript_dir
+        if directory is None:
+            return
+        stdout = getattr(result, "stdout", "") or ""
+        stderr = getattr(result, "stderr", "") or ""
+        code = getattr(result, "returncode", "?")
+        entry = (
+            f"\n===== seat {pane} · issue #{issue} · {self._mint_ts()} · "
+            f"exit {code} =====\n"
+            f"--- stdout ---\n{stdout}\n"
+            f"--- stderr ---\n{stderr}\n"
+        )
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            with (directory / f"seat-{pane}.log").open("a", encoding="utf-8") as handle:
+                handle.write(entry)
+        except OSError as exc:
+            _log.warning("transcript for seat %s not written (%s)", pane, exc)
+
+
+def _default_transcript_dir() -> Path:
+    """``<repo>/runs/transcripts`` — runtime output, gitignored."""
+    return Path(__file__).resolve().parents[3] / "runs" / "transcripts"
 
 
 def _default_seat_cwd(pane: int) -> Path:
