@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -330,7 +331,7 @@ def test_two_hook_calls_same_session_both_allow(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_enforcement_mode_e2e(tmp_path: Path) -> None:
+def test_m6_enforcement_e2e(tmp_path: Path) -> None:
     """M6 standing AC: 4-call end-to-end enforcement gate with shared nonce-log.
 
     Proves enforcement at the actual deployment boundary (subprocess, file I/O,
@@ -649,6 +650,51 @@ def test_powershell_launcher_fails_closed_with_no_interpreter(tmp_path: Path) ->
 
     assert result.returncode == 2, (
         f"expected fail-closed exit 2; got {result.returncode} stderr={result.stderr!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The constitution may not name a test that does not exist
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.self_description
+def test_agents_md_only_names_tests_that_exist() -> None:
+    """Every ``test_*`` AGENTS.md requires must be collectable.
+
+    AGENTS.md:67 makes ``test_m6_enforcement_e2e`` a hard REV stop: "REV **must
+    Request-Changes** if this test is absent or weakened". For weeks the suite
+    spelled it ``test_enforcement_mode_e2e``, so the documented command selected
+    nothing and exited "no tests ran" — a reviewer following the rule literally
+    got a silent pass on the repo's most safety-critical gate. That is the exact
+    vacuous-pass failure the enforcement playbook itself warns about.
+
+    Renaming the test fixed the instance. This test fixes the *class*: a rule
+    that names a test is now a checkable claim rather than a hopeful one. It
+    reads AGENTS.md rather than hard-coding names, so a future rule citing a new
+    test is covered the day it is written.
+    """
+    agents_md = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    cited = set(re.findall(r"\btest_[a-z0-9_]+\b", agents_md))
+    # Names that are module or directory references, not test functions.
+    cited = {n for n in cited if not n.startswith("tests")}
+    if not cited:
+        pytest.skip("AGENTS.md cites no test names")
+
+    defined: set[str] = set()
+    for path in (REPO_ROOT / "tests").glob("test_*.py"):
+        defined.update(
+            re.findall(
+                r"^def (test_[a-z0-9_]+)", path.read_text(encoding="utf-8"), re.M
+            )
+        )
+
+    missing = sorted(cited - defined)
+    assert not missing, (
+        f"AGENTS.md names tests that do not exist: {missing}. A rule that cites a "
+        f"non-existent test cannot be enforced — the command selects nothing and "
+        f"reports success. Rename the test to match the rule, or amend the rule "
+        f"in an rrr (AGENTS.md:106)."
     )
 
 
@@ -1152,6 +1198,41 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_concurrency.py",
         "tests/test_memory_fts.py",
         "tests/test_status_board.py",
+        # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
+        "CLAUDE.md",
+        "scripts/install-git-hooks.meta.yaml",
+        "scripts/install-git-hooks.sh",
+        "tests/test_adr_index.py",
+        "scripts/check-memory-index.meta.yaml",
+        "scripts/check-memory-index.py",
+        "scripts/pre-push-gate.sh",
+        "tests/test_self_description.py",
+        "scripts/fix_mcp_gitea_tokens.meta.yaml",
+        "scripts/fix_mcp_gitea_tokens.sh",
+        "scripts/refresh-gitea-mirror.meta.yaml",
+        "scripts/refresh-gitea-mirror.sh",
+        "scripts/win-hosts.sh",
+        "scripts/win-ps.sh",
+        "scripts/win-service.sh",
+        "scripts/install-role-token-cron.meta.yaml",
+        "scripts/install-token-cron.meta.yaml",
+        "scripts/migrate_memory_md.meta.yaml",
+        "scripts/mint-manifest.meta.yaml",
+        "scripts/shim/broker-token.meta.yaml",
+        "scripts/shim/gh.meta.yaml",
+        "scripts/shim/git-credential-broker.meta.yaml",
+        "scripts/win-hosts.meta.yaml",
+        "scripts/win-ps.meta.yaml",
+        "scripts/win-service.meta.yaml",
+        # Rule 13a made executable: fails on a tracked one_time_fix script
+        # (which is how fix_mcp_gitea_tokens.sh reached this branch) and on a
+        # script with no sidecar. Added deliberately, not by bulk-widening.
+        "tests/test_script_retention.py",
+        # 14 credential files under keys/ were ignored only by an UNTRACKED
+        # keys/.gitignore. It is committed here, and the root .gitignore now
+        # carries the same patterns so the protection survives its deletion.
+        "keys/.gitignore",
+        "tests/test_keys_are_ignored.py",
     }
     anchor = frozenset(
         {"src/bst_coffee/l0/hook_gate.py", "scripts/bst-pre-tool-use.sh"}

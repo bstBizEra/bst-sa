@@ -140,6 +140,12 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
-**v0.35.0 — self-driving MAW OS.** The `bst-coffee` product is complete, and the three-agent
-loop now drives the workflow itself. The governance layer has shipped: the DEV Glossary
-regulation plus Stage standards 1–4. See [roadmap.html](roadmap.html) for the plan.
+**v0.41.0 — eval-first missions.** The `bst-coffee` product is complete, and the three-agent
+loop drives the workflow itself. The governance layer has shipped: the DEV Glossary regulation
+plus Stage standards 1–4. Since v0.36 the work has been organised as Gitea "M-missions"; v0.41.0
+(2026-07-08) made missions eval-first — a mission now carries machine-checkable acceptance evals,
+and prose does not qualify.
+
+[CHANGELOG.md](CHANGELOG.md) is authoritative for what shipped; this line summarises it and
+[roadmap.html](roadmap.html) shows the plan. Note that the roadmap's forward issue list predates
+the M-mission vocabulary and has not been refreshed.

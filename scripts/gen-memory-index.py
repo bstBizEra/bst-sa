@@ -64,9 +64,16 @@ __all__ = [
 
 # The generated-file banner. Regeneration command is named verbatim so a reader
 # who edits the wrong file (or sees a stale index) knows exactly how to fix it.
+#
+# Deliberately argument-free. The banner used to read `... . memory.md`, which was
+# harmless only because main() discarded both arguments. Now that they are
+# honoured, that form depends on the caller's cwd: run from scripts/ it would
+# write scripts/memory/INDEX.md and leave the real index stale. The bare form
+# targets this file's own repository from anywhere, and matches what
+# test_index_is_fresh already tells you to run when it fails.
 BANNER = (
     "<!-- GENERATED — DO NOT EDIT. Regenerate: uv run python "
-    "scripts/gen-memory-index.py . memory.md + git stay canonical. -->"
+    "scripts/gen-memory-index.py + git stay canonical. -->"
 )
 
 
@@ -119,17 +126,31 @@ def build_index(
     return render_index(sections)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Thin IO wrapper: read ``memory.md`` (+ any ``memory/rrr-*.md``), write INDEX.
 
-    The only impure seam — all path/file IO lives here, behind ``__main__``. Paths
-    resolve from this file's location, so it runs correctly regardless of cwd.
+    The only impure seam — all path/file IO lives here, behind ``__main__``.
+
+    Usage: ``gen-memory-index.py [repo_root] [memory_md]``
+
+    Both arguments are optional and default to this file's own repository, so a
+    bare invocation behaves exactly as before. They are honoured rather than
+    ignored: the banner in the generated index has always advertised
+    ``gen-memory-index.py . memory.md``, and until 2026-08-03 those two arguments
+    did nothing at all — the paths were derived from ``__file__`` regardless. A
+    caller that passed a different root got the real repository's index rewritten
+    instead, silently. Documented arguments that are discarded are worse than no
+    arguments, because they invite exactly that mistake.
     """
     import glob
+    import sys
     from pathlib import Path
 
-    repo_root = Path(__file__).resolve().parent.parent
-    memory_text = (repo_root / "memory.md").read_text(encoding="utf-8")
+    args = list(sys.argv[1:] if argv is None else argv)
+    default_root = Path(__file__).resolve().parent.parent
+    repo_root = Path(args[0]).resolve() if args else default_root
+    memory_md = Path(args[1]).resolve() if len(args) > 1 else repo_root / "memory.md"
+    memory_text = memory_md.read_text(encoding="utf-8")
     rrr_files: list[tuple[str, str]] = []
     for path in sorted(glob.glob(str(repo_root / "memory" / "rrr-*.md"))):
         rrr_files.append((Path(path).name, Path(path).read_text(encoding="utf-8")))

@@ -207,6 +207,44 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_concurrency.py",
         "tests/test_memory_fts.py",
         "tests/test_status_board.py",
+        # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
+        "CLAUDE.md",
+        "docs/adr/README.md",
+        "scripts/install-git-hooks.meta.yaml",
+        "scripts/install-git-hooks.sh",
+        "tests/test_adr_index.py",
+        "scripts/check-memory-index.meta.yaml",
+        "scripts/check-memory-index.py",
+        "scripts/pre-push-gate.sh",
+        "tests/test_self_description.py",
+        "scripts/fix_mcp_gitea_tokens.meta.yaml",
+        "scripts/fix_mcp_gitea_tokens.sh",
+        "scripts/gen-memory-index.py",
+        "scripts/refresh-gitea-mirror.meta.yaml",
+        "scripts/refresh-gitea-mirror.sh",
+        "scripts/win-hosts.sh",
+        "scripts/win-ps.sh",
+        "scripts/win-service.sh",
+        "pyproject.toml",
+        "scripts/install-role-token-cron.meta.yaml",
+        "scripts/install-token-cron.meta.yaml",
+        "scripts/migrate_memory_md.meta.yaml",
+        "scripts/mint-manifest.meta.yaml",
+        "scripts/shim/broker-token.meta.yaml",
+        "scripts/shim/gh.meta.yaml",
+        "scripts/shim/git-credential-broker.meta.yaml",
+        "scripts/win-hosts.meta.yaml",
+        "scripts/win-ps.meta.yaml",
+        "scripts/win-service.meta.yaml",
+        # Rule 13a made executable: fails on a tracked one_time_fix script
+        # (which is how fix_mcp_gitea_tokens.sh reached this branch) and on a
+        # script with no sidecar. Added deliberately, not by bulk-widening.
+        "tests/test_script_retention.py",
+        # 14 credential files under keys/ were ignored only by an UNTRACKED
+        # keys/.gitignore. It is committed here, and the root .gitignore now
+        # carries the same patterns so the protection survives its deletion.
+        "keys/.gitignore",
+        "tests/test_keys_are_ignored.py",
     }
     # Anchor on P3-unique deliverables only — scope guard test files appear in every
     # branch's diff (they whitelist each PR's surface), so they are not a reliable

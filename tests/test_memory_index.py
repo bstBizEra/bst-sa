@@ -19,6 +19,8 @@ import importlib.util
 import inspect
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "gen-memory-index.py"
 
@@ -90,6 +92,7 @@ def test_render_is_idempotent() -> None:
     assert gen.build_index(text) == gen.build_index(text)
 
 
+@pytest.mark.self_description
 def test_index_is_fresh() -> None:
     """The committed memory/INDEX.md equals a fresh render over the real memory.md.
 
@@ -106,6 +109,79 @@ def test_index_is_fresh() -> None:
     assert committed == expected, (
         "memory/INDEX.md is stale — regenerate with: "
         "uv run python scripts/gen-memory-index.py"
+    )
+
+
+def test_main_writes_to_the_root_it_is_given(tmp_path: Path) -> None:
+    """The advertised arguments must actually select the target.
+
+    The banner in every generated index reads
+    ``gen-memory-index.py . memory.md``, and until 2026-08-03 both arguments were
+    discarded — ``main`` derived every path from ``__file__``. Anything calling it
+    with a different root got the *real* repository's index rewritten instead,
+    silently. That is how a read-only freshness check nearly became a mutation:
+    a first attempt at the W4 gate regenerated "into a scratch directory" and
+    would have overwritten memory/INDEX.md on every pre-push.
+
+    Documented arguments that are discarded are worse than no arguments, because
+    they invite exactly that mistake.
+    """
+    root = tmp_path / "repo"
+    (root / "memory").mkdir(parents=True)
+    (root / "memory.md").write_text(
+        "# memory\n\n## Status\n\nfixture\n", encoding="utf-8"
+    )
+
+    real_index = (REPO_ROOT / "memory" / "INDEX.md").read_text(encoding="utf-8")
+
+    assert gen.main([str(root), str(root / "memory.md")]) == 0
+
+    written = (root / "memory" / "INDEX.md").read_text(encoding="utf-8")
+    assert written, "the index must be written under the given root"
+    assert written == gen.build_index("# memory\n\n## Status\n\nfixture\n", [])
+    assert (REPO_ROOT / "memory" / "INDEX.md").read_text(
+        encoding="utf-8"
+    ) == real_index, (
+        "generating into another root must not touch this repository's index"
+    )
+
+
+@pytest.mark.self_description
+def test_the_banner_command_is_cwd_independent() -> None:
+    """The banner must not tell a reader to run the cwd-dependent form.
+
+    It used to read ``gen-memory-index.py . memory.md``, which was harmless only
+    because the arguments were discarded. Once they were honoured that same line
+    became a footgun: run from ``scripts/`` it writes ``scripts/memory/INDEX.md``
+    and leaves the real index stale — which is exactly what happened while
+    verifying the fix.
+
+    The bare form resolves from the script's own location and is correct from any
+    directory. This test exists because the regression is silent: the wrong index
+    still gets written, just somewhere nobody looks.
+    """
+    banner = gen.BANNER
+    assert "gen-memory-index.py" in banner
+    command = banner.split("gen-memory-index.py", 1)[1]
+    leading = command.split("+", 1)[0].strip()
+    assert not leading, (
+        f"the banner passes {leading!r} to the generator, which makes the command "
+        f"depend on the caller's cwd. Keep it argument-free."
+    )
+
+
+def test_main_reads_the_memory_file_it_is_given(tmp_path: Path) -> None:
+    """The second argument selects the source, not just the destination."""
+    root = tmp_path / "repo"
+    (root / "memory").mkdir(parents=True)
+    elsewhere = tmp_path / "other-memory.md"
+    elsewhere.write_text("# memory\n\n## Elsewhere\n\nsourced\n", encoding="utf-8")
+
+    assert gen.main([str(root), str(elsewhere)]) == 0
+
+    written = (root / "memory" / "INDEX.md").read_text(encoding="utf-8")
+    assert "elsewhere" in written.lower(), (
+        f"index should derive from the given memory.md; got:\n{written}"
     )
 
 
@@ -501,6 +577,41 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_maw_concurrency.py",
         "tests/test_memory_fts.py",
         "tests/test_status_board.py",
+        # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
+        "CLAUDE.md",
+        "scripts/install-git-hooks.meta.yaml",
+        "scripts/install-git-hooks.sh",
+        "tests/test_adr_index.py",
+        "scripts/check-memory-index.meta.yaml",
+        "scripts/check-memory-index.py",
+        "scripts/pre-push-gate.sh",
+        "tests/test_self_description.py",
+        "scripts/fix_mcp_gitea_tokens.meta.yaml",
+        "scripts/fix_mcp_gitea_tokens.sh",
+        "scripts/refresh-gitea-mirror.meta.yaml",
+        "scripts/refresh-gitea-mirror.sh",
+        "scripts/win-hosts.sh",
+        "scripts/win-ps.sh",
+        "scripts/win-service.sh",
+        "scripts/install-role-token-cron.meta.yaml",
+        "scripts/install-token-cron.meta.yaml",
+        "scripts/migrate_memory_md.meta.yaml",
+        "scripts/mint-manifest.meta.yaml",
+        "scripts/shim/broker-token.meta.yaml",
+        "scripts/shim/gh.meta.yaml",
+        "scripts/shim/git-credential-broker.meta.yaml",
+        "scripts/win-hosts.meta.yaml",
+        "scripts/win-ps.meta.yaml",
+        "scripts/win-service.meta.yaml",
+        # Rule 13a made executable: fails on a tracked one_time_fix script
+        # (which is how fix_mcp_gitea_tokens.sh reached this branch) and on a
+        # script with no sidecar. Added deliberately, not by bulk-widening.
+        "tests/test_script_retention.py",
+        # 14 credential files under keys/ were ignored only by an UNTRACKED
+        # keys/.gitignore. It is committed here, and the root .gitignore now
+        # carries the same patterns so the protection survives its deletion.
+        "keys/.gitignore",
+        "tests/test_keys_are_ignored.py",
     }
     anchor = frozenset(
         {"scripts/gen-memory-index.py", "scripts/gen-memory-index.meta.yaml"}

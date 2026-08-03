@@ -75,16 +75,6 @@ def test_w2_fails_on_rebase_apply_dir(tmp_path: Path) -> None:
     assert "W2" in result.stderr and "FAIL" in result.stderr
 
 
-def test_w4_fails_when_memory_staged_without_index(tmp_path: Path) -> None:
-    """W4: exit 1 when memory.md is staged but memory/INDEX.md is not."""
-    result = _run(
-        env_extra={"BST_STAGED_FILES": "memory.md\nCHANGELOG.md"},
-        tmp_path=tmp_path,
-    )
-    assert result.returncode == 1
-    assert "W4" in result.stderr and "FAIL" in result.stderr
-
-
 def test_w4_passes_when_both_staged(tmp_path: Path) -> None:
     """W4: exit 0 when memory.md and memory/INDEX.md are both staged."""
     result = _run(
@@ -104,6 +94,157 @@ def test_w3_fails_on_non_clean_mergeable_state(tmp_path: Path) -> None:
     )
     assert result.returncode == 1
     assert "W3" in result.stderr and "FAIL" in result.stderr
+
+
+def test_w4_passes_when_the_index_is_current_but_unstaged(tmp_path: Path) -> None:
+    """A memory.md edit outside the indexed sections must not be unpushable.
+
+    "INDEX staged" was a proxy for "INDEX fresh". Editing the Status header or the
+    promoted-rules ledger changes memory.md but not the index, so regenerating
+    produced no diff, nothing could be staged, and the only way past the gate was
+    --no-verify — which also disables W2 and W3. A gate that can only be obeyed by
+    switching it off is worse than no gate.
+
+    W4 now delegates to ``test_index_is_fresh``, which owns the staleness contract;
+    the negative case is covered there rather than duplicated here.
+    """
+    result = _run(env_extra={"BST_STAGED_FILES": "memory.md"}, tmp_path=tmp_path)
+
+    assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
+    assert "W4" in result.stdout and "current" in result.stdout
+
+
+# --- install-git-hooks.sh: arming the gate -------------------------------
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = REPO_ROOT / "scripts" / "install-git-hooks.sh"
+
+
+def _install(hooks_dir: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(INSTALLER), *args],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        env={**os.environ, "BST_HOOKS_DIR": str(hooks_dir)},
+    )
+
+
+def test_installer_writes_an_executable_pre_push_hook(tmp_path: Path) -> None:
+    """The gate existed and was tested for weeks while .git/hooks stayed empty.
+
+    A gate that is written but never armed enforces nothing, so the installer's
+    only real job is that the hook lands and is runnable.
+    """
+    hooks = tmp_path / "hooks"
+    result = _install(hooks)
+
+    assert result.returncode == 0, result.stderr
+    hook = hooks / "pre-push"
+    assert hook.exists()
+    assert os.access(hook, os.X_OK), "hook must be executable or git ignores it"
+    assert "pre-push-gate.sh" in hook.read_text(encoding="utf-8")
+
+
+def test_installing_twice_is_idempotent(tmp_path: Path) -> None:
+    hooks = tmp_path / "hooks"
+    assert _install(hooks).returncode == 0
+    first = (hooks / "pre-push").read_text(encoding="utf-8")
+    assert _install(hooks).returncode == 0
+    assert (hooks / "pre-push").read_text(encoding="utf-8") == first
+
+
+def test_installer_refuses_to_clobber_a_foreign_hook(tmp_path: Path) -> None:
+    """An operator's own hook is left alone.
+
+    Overwriting someone's pre-push hook to install a convenience is not a trade
+    this script gets to make silently — the refusal is the feature.
+    """
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    foreign = hooks / "pre-push"
+    foreign.write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
+
+    result = _install(hooks)
+
+    assert result.returncode == 1
+    assert "REFUSED" in result.stderr
+    assert foreign.read_text(encoding="utf-8") == "#!/bin/sh\necho mine\n"
+
+
+def test_force_replaces_a_foreign_hook(tmp_path: Path) -> None:
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    (hooks / "pre-push").write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
+
+    assert _install(hooks, "--force").returncode == 0
+    assert "pre-push-gate.sh" in (hooks / "pre-push").read_text(encoding="utf-8")
+
+
+def test_uninstall_removes_only_our_hook(tmp_path: Path) -> None:
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    foreign = hooks / "pre-push"
+    foreign.write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
+
+    assert _install(hooks, "--uninstall").returncode == 0
+    assert foreign.exists(), "a hook we did not install must survive --uninstall"
+
+    assert _install(hooks, "--force").returncode == 0
+    assert _install(hooks, "--uninstall").returncode == 0
+    assert not (hooks / "pre-push").exists()
+
+
+def test_the_installed_hook_fails_the_push_when_the_gate_fails(
+    tmp_path: Path,
+) -> None:
+    """A gate that warns and lets the push through is a log line, not a gate.
+
+    Drives the real hook with a stale rebase state (W2) and asserts a non-zero
+    exit, which is what git reads to abort the push.
+    """
+    hooks = tmp_path / "hooks"
+    assert _install(hooks).returncode == 0
+    fake_git = tmp_path / "fake-git"
+    (fake_git / "rebase-merge").mkdir(parents=True)
+
+    result = subprocess.run(
+        ["bash", str(hooks / "pre-push")],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        env={**os.environ, "BST_GIT_DIR": str(fake_git)},
+    )
+
+    assert result.returncode != 0, (
+        f"a failing gate must abort the push; got exit 0. stderr={result.stderr!r}"
+    )
+
+
+def test_the_installed_hook_reports_a_missing_gate_instead_of_dying(
+    tmp_path: Path,
+) -> None:
+    """A clone predating the gate must not have every push blocked by a stack trace.
+
+    The absence is reported on stderr and the push proceeds — loud, not silent,
+    and not fatal.
+    """
+    hooks = tmp_path / "hooks"
+    assert _install(hooks).returncode == 0
+    empty_repo = tmp_path / "empty"
+    empty_repo.mkdir()
+    subprocess.run(["git", "init", "-q", "."], cwd=str(empty_repo), check=True)
+
+    result = subprocess.run(
+        ["bash", str(hooks / "pre-push")],
+        capture_output=True,
+        text=True,
+        cwd=str(empty_repo),
+    )
+
+    assert result.returncode == 0
+    assert "SKIPPED" in result.stderr
 
 
 def test_no_unrelated_modifications() -> None:
@@ -205,6 +346,47 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_memory_index.py",
         "tests/test_scope_guard_anchors.py",
         "tests/test_status_board.py",
+        # fix(security): gitignore/token hygiene, M6 gate name, CLAUDE.md
+        ".gitignore",
+        "CLAUDE.md",
+        "tests/test_maw_mission_schema.py",
+        "docs/adr/README.md",
+        "scripts/install-git-hooks.meta.yaml",
+        "scripts/install-git-hooks.sh",
+        "tests/test_adr_index.py",
+        "memory.md",
+        "scripts/check-memory-index.meta.yaml",
+        "scripts/check-memory-index.py",
+        "tests/test_self_description.py",
+        "scripts/fix_mcp_gitea_tokens.meta.yaml",
+        "scripts/fix_mcp_gitea_tokens.sh",
+        "scripts/gen-memory-index.py",
+        "scripts/refresh-gitea-mirror.meta.yaml",
+        "scripts/refresh-gitea-mirror.sh",
+        "scripts/win-hosts.sh",
+        "scripts/win-ps.sh",
+        "scripts/win-service.sh",
+        "memory/INDEX.md",
+        "pyproject.toml",
+        "scripts/install-role-token-cron.meta.yaml",
+        "scripts/install-token-cron.meta.yaml",
+        "scripts/migrate_memory_md.meta.yaml",
+        "scripts/mint-manifest.meta.yaml",
+        "scripts/shim/broker-token.meta.yaml",
+        "scripts/shim/gh.meta.yaml",
+        "scripts/shim/git-credential-broker.meta.yaml",
+        "scripts/win-hosts.meta.yaml",
+        "scripts/win-ps.meta.yaml",
+        "scripts/win-service.meta.yaml",
+        # Rule 13a made executable: fails on a tracked one_time_fix script
+        # (which is how fix_mcp_gitea_tokens.sh reached this branch) and on a
+        # script with no sidecar. Added deliberately, not by bulk-widening.
+        "tests/test_script_retention.py",
+        # 14 credential files under keys/ were ignored only by an UNTRACKED
+        # keys/.gitignore. It is committed here, and the root .gitignore now
+        # carries the same patterns so the protection survives its deletion.
+        "keys/.gitignore",
+        "tests/test_keys_are_ignored.py",
     }
     anchor = frozenset({"scripts/pre-push-gate.sh"})
     if not files & anchor:

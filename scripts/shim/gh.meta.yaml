@@ -1,0 +1,11 @@
+name: "shim/gh"
+description: "PATH-injected shim invoked AS `gh`. Refreshes GH_TOKEN from broker-token per invocation, then execs the REAL gh by ABSOLUTE path so it can never re-resolve to itself. Makes every gh call use the current broker token regardless of the value baked into the launch env. Fail-closed: a non-zero broker-token exit propagates and gh is never exec'd with an empty token. WSL2-only by design: PATH-injected into the tmux-fenced panes and reads a 0640 vily:bst-agent broker file whose POSIX mode IS the protection — see README Platform support."
+author: "sarchi"
+created_at: "2026-08-03T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "validation"
+approved_by: []
+has_tests: true
+security_reviewed: true

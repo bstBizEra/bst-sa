@@ -1,0 +1,11 @@
+name: "win-hosts.sh"
+description: "Adds an entry to the Windows hosts file from WSL via gsudo (triggers UAC once; the operator must be at the Windows desktop). Idempotent — checks for the entry before and after writing."
+author: "claude"
+created_at: "2026-08-03T00:00:00Z"
+used_count: 0
+last_used: null
+one_time_fix: false
+utility_classification: "utility"
+approved_by: []
+has_tests: false
+security_reviewed: false

@@ -57,8 +57,34 @@ done <<< "$STAGED"
 if $memory_staged; then
     if $index_staged; then
         printf 'BST-GATE [OK]   W4: memory/INDEX.md staged alongside memory.md\n'
+    # "INDEX staged" was a proxy for "INDEX fresh", and the proxy is wrong for any
+    # memory.md edit outside the indexed sections — the Status header or the
+    # promoted-rules ledger, say. Regenerating then produces no diff, so there is
+    # nothing to stage and the check became unsatisfiable: the only way past it was
+    # --no-verify, which disables W2 and W3 as well. A gate that can only be
+    # obeyed by being switched off is worse than no gate.
+    #
+    # So test the intent directly: regenerate into a scratch copy and compare. A
+    # matching index IS fresh, whether or not this commit touched it.
+    # Delegate to test_index_is_fresh — the suite ALREADY renders over the real
+    # memory.md and asserts byte-equality with the committed index. Reimplementing
+    # that here would be a second implementation of one contract, which is exactly
+    # what scripts/shim/broker-token's header warns against ("no second place for
+    # the read to silently differ"). The gate's value is firing earlier, not
+    # checking differently. ~0.5s.
+    #
+    # gen-memory-index.py deliberately NOT used: it always writes, so a check
+    # calling it would rewrite the real index as a side effect of asking a
+    # question.
+    #
+    # cd to this script's own project — `uv run` needs the project, and REPO_ROOT
+    # is overridable for tests.
+    elif w4_here="$(cd "$(dirname "$0")/.." && pwd)" \
+        && command -v uv >/dev/null 2>&1 \
+        && (cd "$w4_here" && uv run pytest tests/test_memory_index.py::test_index_is_fresh -q) >/dev/null 2>&1; then
+        printf 'BST-GATE [OK]   W4: memory/INDEX.md is current (test_index_is_fresh)\n'
     else
-        printf 'BST-GATE [FAIL] W4: memory.md staged but memory/INDEX.md is not — regen: uv run python scripts/gen-memory-index.py . memory.md\n' >&2
+        printf 'BST-GATE [FAIL] W4: memory.md staged and memory/INDEX.md is stale — regen: uv run python scripts/gen-memory-index.py\n' >&2
         FAILED=1
     fi
 else
