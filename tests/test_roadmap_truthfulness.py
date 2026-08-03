@@ -31,6 +31,7 @@ which is how a check becomes ceremony (see #404).
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -132,6 +133,20 @@ def test_every_issue_the_page_calls_open_is_open() -> None:
     cited = _cited_issues()
     open_now = _open_issues()
     if open_now is None:
+        # Locally a skip is right: an offline checkout is not evidence the page
+        # is wrong. In CI it is NOT right. The workflow hands this step a
+        # GH_TOKEN precisely so the check runs there, and a skip would mean the
+        # enforcement silently reverted to developer-machine-only — which is the
+        # hole #408 is about. A green build that proved nothing is worse than a
+        # red one, so CI fails loudly instead.
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail(
+                "running in CI but `gh` could not read issue state, so the "
+                "open-issue check did not actually run. Check that the pytest "
+                "step still sets GH_TOKEN and that the token may read issues. "
+                "Do not convert this back to a skip: a skip here means the page "
+                "is unenforced and the build says nothing about it."
+            )
         pytest.skip("gh unavailable or unauthenticated — cannot read issue state")
 
     closed = [number for number in cited if number not in open_now]
