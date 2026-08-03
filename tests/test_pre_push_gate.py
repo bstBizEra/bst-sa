@@ -387,6 +387,14 @@ def test_no_unrelated_modifications() -> None:
         # carries the same patterns so the protection survives its deletion.
         "keys/.gitignore",
         "tests/test_keys_are_ignored.py",
+        # W5 (#405): the gate gained a manifest-expiry countdown, so the checker
+        # it calls and that checker's tests arrive with it. All three are new
+        # files for the one warden — this is the warden's own diff, not scope
+        # creep riding along on it. The sidecar is required by Rule 13a, which
+        # test_script_retention.py above enforces for any tracked script.
+        "scripts/check-manifest-expiry.py",
+        "scripts/check-manifest-expiry.meta.yaml",
+        "tests/test_manifest_expiry.py",
     }
     anchor = frozenset({"scripts/pre-push-gate.sh"})
     if not files & anchor:
