@@ -23,6 +23,13 @@ jobs:
   test:
     name: pytest (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      # The default GITHUB_TOKEN carries contents+metadata only, so `gh issue
+      # list` returned nothing readable and test_roadmap_truthfulness.py's
+      # open-issue check could not run. It asked for issues:read by failing;
+      # this grants exactly that and nothing else.
+      contents: read
+      issues: read
     strategy:
       # Both legs always report. A Windows-only regression must not be masked
       # by cancelling the Linux leg, and vice versa.
