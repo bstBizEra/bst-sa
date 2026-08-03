@@ -8,11 +8,10 @@ name: CI
 # Red CI is therefore visible, not blocking; what actually stops a bad merge is
 # the human gate (AGENTS.md: a human merges, never an agent) plus REV's verdict.
 #
-# AGENTS.md:141 still carries the same false claim. Correcting it is a rule edit,
-# which AGENTS.md:106 reserves for an rrr — so it is flagged there rather than
-# fixed here. Either the plan gets upgraded or the rule gets amended; leaving two
-# documents asserting a protection that does not exist is the one option that
-# should not survive.
+# AGENTS.md carried the same false claim and was corrected on 2026-08-03 under
+# issue #407, on explicit operator approval — AGENTS.md:106 otherwise reserves
+# rule edits for an rrr. The two documents now agree. If the plan is ever
+# upgraded and protection enabled, both this note and that rule revert together.
 
 on:
   push:
