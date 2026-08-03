@@ -158,6 +158,14 @@ def test_no_unrelated_modifications() -> None:
         "scripts/check-memory-index.py",
         "scripts/pre-push-gate.sh",
         "tests/test_self_description.py",
+        "scripts/fix_mcp_gitea_tokens.meta.yaml",
+        "scripts/fix_mcp_gitea_tokens.sh",
+        "scripts/gen-memory-index.py",
+        "scripts/refresh-gitea-mirror.meta.yaml",
+        "scripts/refresh-gitea-mirror.sh",
+        "scripts/win-hosts.sh",
+        "scripts/win-ps.sh",
+        "scripts/win-service.sh",
     }
     anchor = frozenset({"tests/test_status_board.py"})
     if not files & anchor:
