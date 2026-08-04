@@ -199,32 +199,52 @@ fi
 # this warden exists to catch. Verified: a repo with core.sharedRepository=0640
 # creates refs/heads/feat as drwxr-s---, the same shape that blocked a fenced
 # seat at `git branch`. The trailing * also passed `777junk`.
-# git's own vocabulary, not a guessed subset: the booleans are case-insensitive
-# and include yes/on; `1`=group and `2`=all are numeric aliases; anything else
-# numeric is an octal mode. Matching a hand-written word list made `2`, `yes`,
-# `on` and `07777` — all legal and all group-sharing — read as WARN.
-SHARED_LC="$(printf '%s' "$SHARED_MODE" | tr '[:upper:]' '[:lower:]')"
-case "$SHARED_LC" in
-    group|true|yes|on|1|world|all|everybody|2)
+# git's vocabulary, matched the way git matches it. Only the BOOLEANS are
+# case-insensitive (`git_parse_maybe_bool` → strcasecmp); the named modes go
+# through plain strcmp. Lower-casing the whole value made `GROUP`, `ALL` and
+# `World` read as [OK] on repositories where every git command dies with
+# "fatal: bad boolean config value" — the healthiest possible verdict over a
+# repo git refuses to touch. Verified against git 2.34.1, one fresh repo per
+# value: group/all/true/TRUE/yes/on/2/umask/0660/0620 work; GROUP/ALL/World and
+# 0060 are fatal.
+_w6_warn() {
+    printf 'BST-GATE [WARN] W6: %s Fix: git config core.sharedRepository group  (see #413)\n' "$1" >&2
+}
+case "$SHARED_MODE" in
+    group|all|world|everybody)
         printf 'BST-GATE [OK]   W6: core.sharedRepository=%s\n' "$SHARED_MODE" ;;
-    umask|false|no|off|0)
-        printf 'BST-GATE [WARN] W6: core.sharedRepository=%s means NOT shared — the fenced seats will fail to create refs. Fix: git config core.sharedRepository group  (see #413)\n' \
-            "$SHARED_MODE" >&2 ;;
-    "") printf 'BST-GATE [WARN] W6: core.sharedRepository is unset — new git metadata will not be group-writable, and the fenced seats will fail to create refs. Fix: git config core.sharedRepository group  (see #413)\n' >&2 ;;
-    *[!0-7]*)
-        printf 'BST-GATE [WARN] W6: core.sharedRepository=%s is not a value git accepts (see #413)\n' \
-            "$SHARED_MODE" >&2 ;;
-    *)  # An octal mode. The group field must be rw, not merely w: creating a ref
-        # needs write AND search on the directory, and git derives directory x
-        # from the read bit. 0620 yields drwx-wS--- — group can write nothing
-        # because it cannot enter. Testing the write bit alone reported OK for it,
-        # which is the same failure this warden exists to catch.
-        if [ "$(( 8#$SHARED_LC & 8#0060 ))" -eq "$(( 8#0060 ))" ]; then
-            printf 'BST-GATE [OK]   W6: core.sharedRepository=%s (group rw)\n' "$SHARED_MODE"
-        else
-            printf 'BST-GATE [WARN] W6: core.sharedRepository=%s does not give the group BOTH read and write — the fenced seats cannot create refs. Fix: git config core.sharedRepository group  (see #413)\n' \
-                "$SHARED_MODE" >&2
-        fi ;;
+    umask)
+        _w6_warn "core.sharedRepository=umask means NOT shared — the fenced seats will fail to create refs." ;;
+    "") _w6_warn "core.sharedRepository is unset — new git metadata will not be group-writable, and the fenced seats will fail to create refs." ;;
+    *)
+        SHARED_LC="$(printf '%s' "$SHARED_MODE" | tr '[:upper:]' '[:lower:]')"
+        case "$SHARED_LC" in
+            true|yes|on)
+                printf 'BST-GATE [OK]   W6: core.sharedRepository=%s\n' "$SHARED_MODE" ;;
+            false|no|off)
+                _w6_warn "core.sharedRepository=$SHARED_MODE means NOT shared." ;;
+            *[!0-7]*)
+                _w6_warn "core.sharedRepository=$SHARED_MODE is not a value git accepts — every git command in that repo will fatal." ;;
+            *)  # Numeric. 0/1/2 are the umask/group/everybody aliases; anything
+                # larger is an octal mode, and git REQUIRES the owner field to be
+                # rw (it dies on 0060) while the group field must be rw for a seat
+                # to create a ref — write alone yields drwx-wS---, which the group
+                # cannot enter. Checking only the group bits called 0060 healthy.
+                W6_N="$(( 8#$SHARED_LC ))"
+                if [ "$W6_N" -le 2 ]; then
+                    if [ "$W6_N" -eq 0 ]; then
+                        _w6_warn "core.sharedRepository=$SHARED_MODE means umask — NOT shared."
+                    else
+                        printf 'BST-GATE [OK]   W6: core.sharedRepository=%s\n' "$SHARED_MODE"
+                    fi
+                elif [ "$(( W6_N & 8#0600 ))" -ne "$(( 8#0600 ))" ]; then
+                    _w6_warn "core.sharedRepository=$SHARED_MODE leaves the OWNER without rw — git itself fatals on this value."
+                elif [ "$(( W6_N & 8#0060 ))" -ne "$(( 8#0060 ))" ]; then
+                    _w6_warn "core.sharedRepository=$SHARED_MODE does not give the group BOTH read and write — the fenced seats cannot create refs."
+                else
+                    printf 'BST-GATE [OK]   W6: core.sharedRepository=%s (owner rw, group rw)\n' "$SHARED_MODE"
+                fi ;;
+        esac ;;
 esac
 
 # The setting is not the property. `core.sharedRepository` is applied to refs,

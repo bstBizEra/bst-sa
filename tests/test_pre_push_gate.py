@@ -426,6 +426,7 @@ def test_no_unrelated_modifications() -> None:
         ("11", "[WARN] W5"),
         ("12", "[SKIP] W5"),
         ("13", "[SKIP] W5"),  # keys dir unreadable — a malfunction, not "none here"
+        ("99", "[SKIP] W5"),  # any unknown code is a fault, never a verdict
         # The codes below are NOT the checker's. 2 is what python3 returns for a
         # missing script and argparse for a bad flag; 1 is a bare exception.
         # While the checker used 0-3 these landed on "an L0 manifest has
@@ -465,16 +466,28 @@ def test_w5_reports_every_expiry_state(exit_code: str, marker: str) -> None:
         # 0640. Creating a ref needs group rw, and git derives directory x from
         # the read bit.
         ("0620", "[WARN] W6"),
-        # git's real vocabulary: booleans are case-insensitive and include
-        # yes/on; 1=group and 2=all are numeric aliases. A hand-written word
-        # list made all of these false-alarm on a warden whose only value is
-        # that people read its output.
-        ("GROUP", "[OK]   W6"),
+        # git's real vocabulary, matched the way git matches it. Only the
+        # BOOLEANS are case-insensitive; the named modes go through strcmp. An
+        # earlier fix lower-cased everything and pinned ("GROUP", OK) here —
+        # wrong in the worst direction: git dies with "fatal: bad boolean config
+        # value 'GROUP'", so the gate printed its healthiest verdict over a repo
+        # where every git command fails. Verified one fresh repo per value
+        # against git 2.34.1; all 22 now agree with git.
+        ("GROUP", "[WARN] W6"),
+        ("ALL", "[WARN] W6"),
+        ("World", "[WARN] W6"),
+        ("TRUE", "[OK]   W6"),  # booleans ARE case-insensitive
         ("yes", "[OK]   W6"),
         ("on", "[OK]   W6"),
+        ("1", "[OK]   W6"),
         ("2", "[OK]   W6"),
+        ("0", "[WARN] W6"),
+        ("everybody", "[OK]   W6"),
         ("07777", "[OK]   W6"),
         ("off", "[WARN] W6"),
+        # git REQUIRES the owner field to be rw and fatals on 0060. Checking
+        # only the group bits called it healthy.
+        ("0060", "[WARN] W6"),
     ],
 )
 def test_w6_reports_shared_repository_mode(mode: str, marker: str) -> None:

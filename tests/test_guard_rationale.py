@@ -111,8 +111,9 @@ def _on_main(path: Path) -> str:
 
 
 #: A covering comment must clear this much prose. The point is not that six
-#: words are meaningful — it is that ``# noqa``, ``#`` and ``# 0`` are not, and
-#: those are what a bulk-append script emits when a check demands "a comment".
+#: words are meaningful — it is that a bare hash, a lint-suppression token, or a
+#: bare digit are not, and those are what a bulk-append script emits when a
+#: check demands "a comment".
 _MIN_WORDS = 6
 _MIN_CHARS = 30
 
@@ -123,8 +124,62 @@ def _normalise(text: str) -> str:
     Adding a full stop, doubling a space or changing case turns a pre-existing
     comment into a "new" one under naive equality — which reduced the whole rule
     to *differ from an existing comment by one byte*, free for a script.
+
+    ``\\w`` rather than ``[a-z0-9]``: the ASCII-only form collapsed every
+    non-Latin comment to the empty string, so any two of them compared equal to
+    each other and to nothing else — a Cyrillic or Thai comment could never
+    collide with an existing one and always passed.
     """
-    return re.sub(r"[^a-z0-9]", "", text.lower())
+    return re.sub(r"[^\w]", "", text.lower(), flags=re.UNICODE)
+
+
+def _comment_forms(block: list[str]) -> set[str]:
+    """Every normalised shape a pre-existing comment can be reused in.
+
+    Three of them, because the rule has been bypassed through each:
+
+    * each comment **line** on its own;
+    * each contiguous **run** of comment lines, joined. Storing only lines meant
+      a two-line pre-existing block never matched the joined prose it produced,
+      so it lent cover to anything pasted beneath it. That reopened the bypass on
+      **27 of 27** guards — every real guard has a multi-line comment block;
+    * each **trailing** comment on an entry line. Those never matched the
+      leading-hash pattern, so copying one verbatim onto a new entry passed.
+    """
+    forms: set[str] = set()
+    run: list[str] = []
+    for line in [*block, ""]:
+        if _COMMENT.match(line):
+            run.append(line)
+            forms.add(_normalise(re.sub(r"^\s*#+", "", line)))
+            continue
+        if run:
+            forms.add(
+                _normalise(" ".join(re.sub(r"^\s*#+", "", x).strip() for x in run))
+            )
+            run = []
+        trailing = re.search(r"#(.*)$", line) if _ENTRY.match(line) else None
+        if trailing:
+            forms.add(_normalise(trailing.group(1)))
+    forms.discard("")
+    return forms
+
+
+def _all_guard_comment_forms() -> set[str]:
+    """Pre-existing comment shapes across EVERY guard, not just this one.
+
+    27 guards share a house style, so a per-file set let a bulk-append script
+    lift a ready-made "reason" from the guard next door. Computed once.
+    """
+    global _ALL_FORMS
+    if _ALL_FORMS is None:
+        _ALL_FORMS = set()
+        for guard in _guard_files():
+            _ALL_FORMS |= _comment_forms(_expected_block(_on_main(guard)))
+    return _ALL_FORMS
+
+
+_ALL_FORMS: set[str] | None = None
 
 
 def _rationale_ok(comment_lines: list[str], old_normalised: set[str]) -> bool:
@@ -168,11 +223,7 @@ def _uncommented_new_entries(path: Path) -> list[str]:
     new = _entries(block) - _entries(on_main)
     if not new:
         return []
-    old_normalised = {
-        _normalise(re.sub(r"^\s*#+", "", line))
-        for line in on_main
-        if _COMMENT.match(line)
-    }
+    old_normalised = _comment_forms(on_main) | _all_guard_comment_forms()
 
     offending: list[str] = []
     for index, line in enumerate(block):
@@ -245,13 +296,17 @@ def test_the_parser_finds_the_guard_allowlists() -> None:
 
 
 def _offenders(block: list[str], on_main: list[str]) -> list[str]:
-    """Run the shipped cover rule over explicit blocks — no file, no git."""
+    """Run the shipped cover rule over explicit blocks — no file, no git.
+
+    This is a SECOND implementation of `_uncommented_new_entries`, and it drifted
+    once already: when the shipped rule started collecting multi-line and trailing
+    comment forms, this still built a per-line set, so the new regression cases
+    failed here while the real code was correct. A helper that disagrees with the
+    code it stands in for makes the tests prove nothing about what ships.
+    `test_the_helper_matches_the_shipped_rule` below pins them together.
+    """
     new = _entries(block) - _entries(on_main)
-    old_normalised = {
-        _normalise(re.sub(r"^\s*#+", "", line))
-        for line in on_main
-        if _COMMENT.match(line)
-    }
+    old_normalised = _comment_forms(on_main)
     found: list[str] = []
     for index, line in enumerate(block):
         match = _ENTRY.match(line)
@@ -353,3 +408,88 @@ def test_an_entry_with_a_trailing_token_is_still_seen() -> None:
     assert _ENTRY.match('    "src/x.py",').group(1) == "src/x.py"
     sneaky = _ON_MAIN + ['    "src/sneaked_in.py",  # noqa']
     assert _offenders(sneaky, _ON_MAIN) == ["src/sneaked_in.py"]
+
+
+# ── Regression cases from the third REV pass ────────────────────────────────────
+# Every one of these passed the version of the rule that was written to close the
+# previous reviewer's finding. The rule has now been bypassed three times by the
+# same move — choose where to paste, or what to paste — so each shape is pinned.
+
+_MULTILINE_MAIN = [
+    "    # the L0 fence files, kept together because they",
+    "    # move as a single unit and are reviewed together",
+    '    "src/l0/shim.py",',
+    '    "src/l0/halt.py",  # the SIGKILL path, called out for review',
+]
+
+
+def test_a_pre_existing_multiline_comment_block_does_not_cover() -> None:
+    """This reopened the bypass on 27 of 27 guards — every real one is multi-line.
+
+    Pre-existing comments were stored per LINE while the cover test joined the
+    run into one string, so a two-line block could never match itself and lent
+    its cover to anything pasted beneath it. No new comment required at all.
+    """
+    block = _MULTILINE_MAIN[:2] + ['    "src/EVIL.py",'] + _MULTILINE_MAIN[2:]
+    assert _offenders(block, _MULTILINE_MAIN) == ["src/EVIL.py"]
+
+
+def test_a_trailing_comment_copied_from_an_existing_entry_does_not_cover() -> None:
+    """Trailing comments never matched `^\\s*#`, so they were never collected."""
+    block = _MULTILINE_MAIN + [
+        '    "src/EVIL.py",  # the SIGKILL path, called out for review'
+    ]
+    assert _offenders(block, _MULTILINE_MAIN) == ["src/EVIL.py"]
+
+
+def test_a_comment_lifted_from_another_guard_does_not_cover() -> None:
+    """27 guards share a house style; the reason next door is free to copy."""
+    borrowed = "    # the L0 fence files, kept together because they"
+    on_main = [
+        "    # unrelated grouping for this particular guard file entirely",
+        '    "src/other.py",',
+    ]
+    forms = _comment_forms(on_main) | _comment_forms(_MULTILINE_MAIN)
+    block = on_main + [borrowed, '    "src/EVIL.py",']
+    assert not _rationale_ok([borrowed], forms)
+    assert _entries(block) - _entries(on_main) == {"src/EVIL.py"}
+
+
+def test_a_non_ascii_comment_is_compared_not_erased() -> None:
+    """Stripping to [a-z0-9] collapsed every non-Latin comment to the empty
+    string, so any two compared equal to each other and to nothing else — one
+    could never collide with an existing comment, and always passed."""
+    cyrillic = "    # это причина написанная для этого конкретного изменения здесь"
+    other = "    # совершенно другой комментарий про совсем иные файлы тут"
+    assert _normalise(cyrillic) != ""
+    assert _normalise(cyrillic) != _normalise(other)
+    on_main = [cyrillic, '    "src/a.py",']
+    # …and a verbatim reuse of it is now caught like any other copy.
+    assert not _rationale_ok([cyrillic], _comment_forms(on_main))
+
+
+def test_the_helper_matches_the_shipped_rule(tmp_path: Path) -> None:
+    """`_offenders` is a second implementation; keep it honest against the first.
+
+    It drifted the moment the shipped rule learned about multi-line and trailing
+    comment forms — the regression cases above failed against the helper while
+    the real code was already right. A stand-in that disagrees with the code it
+    stands in for turns every test using it into decoration.
+    """
+    guard = tmp_path / "test_stand_in.py"
+    body = [
+        GUARD_FN + "() -> None:",
+        "    expected = {",
+        *_MULTILINE_MAIN[:2],
+        '        "src/EVIL.py",',
+        *_MULTILINE_MAIN[2:],
+        "    }",
+    ]
+    guard.write_text("\n".join(body) + "\n", encoding="utf-8")
+
+    block = _expected_block(guard.read_text(encoding="utf-8"))
+    via_helper = _offenders(block, _MULTILINE_MAIN)
+    assert via_helper == ["src/EVIL.py"], (
+        "the helper no longer reproduces the shipped rule's verdict; the "
+        "regression cases above are testing something that does not ship"
+    )

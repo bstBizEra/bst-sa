@@ -144,8 +144,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.keys_dir.is_dir() and not os.access(args.keys_dir, os.R_OK | os.X_OK):
-        print(f"cannot read {args.keys_dir} — expiry NOT checked", file=sys.stderr)
+    # Ask the filesystem instead of pre-judging with is_dir(). is_dir() is False
+    # for a symlink loop and for keys/ being a regular file, so both fell through
+    # to an empty glob and reported "no manifests present" — the malfunction-as-
+    # verdict this code exists to prevent, one boundary further down. Only a
+    # genuinely absent path is a verdict; everything else that fails is a fault.
+    try:
+        os.scandir(args.keys_dir).close()
+    except FileNotFoundError:
+        pass  # absent → EXIT_NO_MANIFESTS below, which is the honest answer
+    except OSError as exc:
+        print(
+            f"cannot read {args.keys_dir} ({exc.strerror}) — expiry NOT checked",
+            file=sys.stderr,
+        )
         return EXIT_KEYS_UNREADABLE
 
     statuses = collect(args.keys_dir, now=time.time())
