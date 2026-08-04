@@ -2095,3 +2095,93 @@ support, which is a minor bump), #406, #409–#415, #419 and #420 all shipped co
 here — it spans PRs beyond this one, so under ✅ *Review notes become issues* it
 is filed rather than swept into an rrr. This rrr is docs-only and does not bump,
 matching #416.
+
+## rrr — session-2026-08-04/05: the fence I trusted, the rule I proved and then ignored
+
+> Operator-mode session at the founder's direction, with the no-merge gate and
+> the process rules explicitly waived. Six PRs merged (#420, #422, #425, #427,
+> #428, #430); four issues opened (#423, #424, #426, #429). 2026-08-05.
+
+**`sg bst-agent` does not do what I spent the whole session believing it did.**
+I prefixed every git operation with it, reading `AGENTS.md:68` as "this is how
+you touch a `bst-agent`-owned worktree." It is not. `sg` changes the **group**;
+git's ownership check is on the **owner uid**. Verified: `sg bst-agent -c "cd
+agents/1 && git rev-parse"` still dies with *"detected dubious ownership."* Rule
+68 solves a different problem — group-writable **modes** on the shared `.git` —
+and it is genuinely required for that. Two rules, two problems, one prefix, and
+I conflated them for hours without the error ever firing, because from the root
+repo the ownership check never applies. **A habit that is correct for the wrong
+reason produces no feedback.**
+
+**The fence is open on one seat and nobody knew.** Found while checking whether
+the seats even receive the pre-push hook: `~/.gitconfig` carries
+`safe.directory = /opt/bst-sa/agents/2`. Seats 1 and 3 refuse a `vily` git
+command; seat 2 does not. All three are `bst-agent:bst-agent`. `AGENTS.md:68`
+names this exact mechanism as the thing never to do — and the entry is *not*
+blanket, which is presumably how it felt fine to whoever hit "dubious ownership"
+and wanted to get on with the task. **That is the failure mode: a fence bypassed
+one path at a time, by the person it constrains, at the moment it does its job.**
+Filed as #429, unfixed, because the workflow that added it has no provenance and
+guessing would just move the problem.
+
+**Three of this system's security properties live where CI cannot see them.**
+`core.sharedRepository` in untracked `.git/config` (#413). `safe.directory` in
+`~/.gitconfig` (#429). The capability manifests in gitignored `keys/` (#426).
+Each is machine-local, each is load-bearing, and each is invisible to every
+check that runs in CI. This is not three bugs; it is one shape. It is why #430
+puts the shell-escape refusal **before** the capability lookup rather than
+narrowing the grants: a narrow manifest is a claim no CI job can verify, and
+this repo has spent a week learning what those are worth.
+
+**A documented gap is not a mitigation.** `hook_gate`'s docstring said *"Bash
+command strings are used verbatim as the target. Operators must grant exact
+commands."* The shipped manifests granted `git *`. So the gap was written down,
+addressed to a human, with nothing enforcing it — and then walked into. `git -c
+alias.x='!sh' x` matched `git *` and was arbitrary shell, which put every other
+capability and the `file_write` fence downstream of a shell the grant already
+permitted. **The note was accurate the entire time and protected nothing.**
+
+**The official docs falsified a claim I had already merged.** #425 §2 asserted
+the reap stage had *no* mechanism. Git prunes the admin files of worktrees whose
+directory is missing, on `gc`, after `gc.worktreePruneExpire`. I had run
+`git worktree prune --dry-run` and seen nothing, and read "nothing to prune" as
+"no pruning exists" — the same shape as the `git grep` filter that manufactured
+an emptiness last session. Corrected in place. **Reading the reference cost
+twenty minutes and would have prevented the wrong claim entirely.**
+
+**Two of my own measurements were worthless and I nearly reported both.** A
+content-in-`main` check anchored on the first file of each diff hit
+`pyproject.toml`, which exists unconditionally — it would have returned a false
+clean over every branch. And `git branch --merged` reports this repo's live
+worktree branches as unmerged; they are merged, because the repo squash-merges.
+**Porcelain answers the question a human asks — is this an ancestor? — not the
+one a script needs: did this content ship?**
+
+**A test that fails on a coin flip repeals a hard rule.** #422, a docs-only PR
+touching `memory.md`, went red on Windows because the audit sink *allocated* its
+write port and then **guessed** the read port as `write_port + 1`. WinNAT
+reserves blocks of the ephemeral range, so the guess is a coin flip.
+`AGENTS.md` says "No merging red CI. Green only. Hard stop" — and a flaky test
+converts that into *re-run until green*, which is the #404 pattern exactly: an
+automated answer to a check that was working. I re-ran it, then fixed it (#427)
+rather than absorbing the habit. The adjacency bought nothing: **no caller
+passes either port parameter, and never has.**
+
+**The rule I proved and then did not follow.** #420's defect — a blank line that
+let a duplicated comment cover a bulk append — was found because I was a fresh
+context reading commits I had not written. That is the candidate rule in this
+file: *a check must be adversarially reviewed by someone who did not write it.*
+Every PR after that one I authored, reviewed and merged myself, five in a row,
+under a standing authorisation with no branch protection behind it. The
+compensations were real but procedural — wait for CI on the exact SHA, disable
+each fix and prove its tests fail without it (#427: 2 of 4; #430: 27 of 28) —
+and none of them is a second pair of eyes. **The session demonstrated the rule's
+value in its first hour and then ran seven hours without it.** Still 2 of 3
+applications. Not promoted.
+
+**The drift I filed got worse while I worked.** #423 records that
+`pyproject.toml` has read `0.41.0` since 2026-07-08 across shipped code. This
+session merged three more code PRs (#420, #427, #430) and bumped nothing, so the
+gap the issue describes is now larger than when it was written. Deliberate — the
+catch-up spans PRs and belongs in its own change — but worth naming rather than
+letting the issue quietly age.
