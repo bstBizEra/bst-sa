@@ -618,6 +618,157 @@ def test_second_from_env_same_nonce_allows(
     assert r2.verdict is Verdict.ALLOW
 
 
+# --- bash_exec shell-escape hazards (#426) ---
+#
+# The shipped manifests grant `bash_exec: ["git *"]`, matched by fnmatch against
+# the RAW command string. That admits `git -c alias.x='!sh' x`, which is
+# arbitrary shell — so every other grant, and the file_write fence, sit
+# downstream of a shell the manifest already permits.
+#
+# Narrowing the manifests is necessary and not sufficient: `keys/` is gitignored,
+# so no CI job can verify a manifest is narrow. These assert the property that
+# does not depend on operator-local data — that the hazard check runs BEFORE the
+# capability lookup and no grant can buy past it.
+
+_WIDEST_GRANT = {"bash_exec": ["*"], "file_write": ["/opt/bst-sa/agents/1/*"]}
+
+
+def _hazard_shim(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    capabilities: dict[str, list[str]],
+    nonce: str,
+) -> ToolShim:
+    manifest_path = build_signed_manifest(
+        keypair=keypair, tmp_path=tmp_path, capabilities=capabilities, nonce=nonce
+    )
+    return ToolShim.from_env(
+        env=env_for(manifest_path=manifest_path, pubkey_path=pubkey_path)
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "reason_prefix"),
+    [
+        ("git -c alias.pwn='!id -un' pwn", "git_global_option:-c"),
+        ("git -c core.hooksPath=/tmp/evil status", "git_global_option:-c"),
+        ("git --exec-path=/tmp/evil status", "git_global_option:--exec-path"),
+        ("git -C /etc status", "git_global_option:-C"),
+        ("git --git-dir=/other/.git log", "git_global_option:--git-dir"),
+        ("git rebase --exec 'id -un' origin/main", "git_exec_flag:--exec"),
+        ("git push --receive-pack=evil origin HEAD", "git_exec_flag:--receive-pack"),
+        ("git fetch --upload-pack=evil origin", "git_exec_flag:--upload-pack"),
+        ("git config core.sharedRepository umask", "git_config_write:"),
+        ("git config core.hooksPath /tmp/evil", "git_config_write:"),
+        ("git config alias.pwn '!sh'", "git_config_write:"),
+        (
+            "git config --global safe.directory /opt/bst-sa/agents/3",
+            "git_config_write:",
+        ),
+        ("git worktree add /tmp/escape", "worktree_outside_fence:"),
+        ("git log | tee /tmp/x", "shell_operator"),
+        ("git status; rm -rf /", "shell_operator"),
+        ("git log > /etc/passwd", "shell_operator"),
+        ("git commit -m 'unbalanced", "unparseable_command"),
+    ],
+)
+def test_hazardous_bash_exec_is_denied_under_the_widest_grant(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    reason_prefix: str,
+) -> None:
+    """`bash_exec: ["*"]` must not buy any of these."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-haz")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason is not None
+    assert result.reason.startswith(f"bash_exec_hazard:{reason_prefix}"), result.reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git status",
+        "git commit -c HEAD",  # subcommand -c, NOT global -c — reuses a message
+        "git commit -m 'a message'",
+        "git push origin HEAD",
+        "git fetch --prune origin",
+        "git rebase origin/main",
+        "git diff --name-only origin/main HEAD",
+        "git worktree add /opt/bst-sa/agents/1/.wt-new main",
+        "git worktree list",
+        "git config --get user.name",
+        "git config user.name 'BST Agent'",
+        "gh pr view 420 --json comments --jq '.comments[] | .body'",  # pipe IN A QUOTE
+        "uv run pytest -q",
+    ],
+)
+def test_ordinary_commands_still_allowed(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """The seats must keep working.
+
+    This half matters as much as the half above. #68-B3 shipped a fix that
+    passed its unit tests and bricked the second call in deployment; a
+    shell-escape check that also denies `git commit -c HEAD` or a `gh --jq`
+    filter containing a quoted pipe would take the seats down for a typo.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-ok")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.ALLOW, f"{command!r} → {result.reason}"
+
+
+def test_hazard_check_precedes_the_capability_lookup(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """The denial must not depend on the grant being narrow.
+
+    A manifest granting exactly the hazardous string still loses: `keys/` is
+    gitignored, so a narrow manifest is a claim no CI job can check.
+    """
+    shim = _hazard_shim(
+        keypair,
+        pubkey_path,
+        tmp_path,
+        {"bash_exec": ["git -c alias.pwn='!id -un' pwn"]},
+        "n-exact",
+    )
+    result = shim.check_call(tool="bash_exec", target="git -c alias.pwn='!id -un' pwn")
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "bash_exec_hazard:git_global_option:-c"
+
+
+def test_worktree_fence_is_read_from_the_file_write_grant(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """The fence boundary comes from the manifest, not from a constant."""
+    shim = _hazard_shim(
+        keypair,
+        pubkey_path,
+        tmp_path,
+        {"bash_exec": ["*"], "file_write": ["/opt/bst-sa/agents/2/*"]},
+        "n-fence",
+    )
+    assert (
+        shim.check_call(
+            tool="bash_exec", target="git worktree add /opt/bst-sa/agents/2/.wt-x"
+        ).verdict
+        is Verdict.ALLOW
+    )
+    assert (
+        shim.check_call(
+            tool="bash_exec", target="git worktree add /opt/bst-sa/agents/1/.wt-x"
+        ).verdict
+        is Verdict.DENY
+    )
+
+
 # --- Scope guard ---
 
 

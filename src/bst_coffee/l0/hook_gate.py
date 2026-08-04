@@ -25,9 +25,22 @@ on every subsequent invocation.
 
 Mapping gap
 -----------
-Bash command strings are used verbatim as the target.  Operators must grant
-exact commands (e.g. ``bash_exec: ["git status"]``).  Semantic Bash intent
-extraction (e.g. gh_pr_create → repo) is a follow-up (M0-G1 note).
+Bash command strings are used verbatim as the target, and the capability
+matcher is ``fnmatch``.  Semantic Bash intent extraction (e.g. gh_pr_create →
+repo) is still a follow-up (M0-G1 note).
+
+This note used to end "Operators must grant exact commands (e.g.
+``bash_exec: ["git status"]``)" — an instruction, to a human, with nothing
+enforcing it.  The shipped manifests granted ``git *``, which admits
+``git -c alias.x='!sh' x``: arbitrary shell, and therefore every other
+capability plus the ``file_write`` fence.  The gap was documented and then
+walked into, because a docstring is not a mechanism.
+
+Since #426 the shim refuses shell-escape forms in ``_bash_exec_hazard`` BEFORE
+consulting any capability, so no grant — however broad, and however
+un-reviewable, given ``keys/`` is gitignored — can authorize them.  Narrow
+grants remain good practice and are now defence in depth rather than the thing
+holding the line.
 """
 
 from __future__ import annotations

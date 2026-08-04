@@ -783,6 +783,102 @@ def test_launcher_denies_when_no_interpreter_can_import_the_gate(
 
 
 # ---------------------------------------------------------------------------
+# bash_exec shell-escape hazards, end to end (#426)
+#
+# AGENTS.md:67 — enforcement-path changes must be proven through the hook
+# SUBPROCESS with BST_L0_ENFORCE=1, not only through unit tests of shim.py.
+# #65 shipped a fail-open exit 1 and #68-B3 bricked the second call in a
+# session; both passed their unit tests. So these spawn the real hook, with a
+# manifest granting the WIDEST possible bash_exec, and assert on exit codes.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c alias.pwn='!id -un' pwn",
+        "git --exec-path=/tmp/evil status",
+        "git -C /etc status",
+        "git rebase --exec 'id -un' origin/main",
+        "git config core.sharedRepository umask",
+        "git config --global safe.directory /opt/bst-sa/agents/3",
+        "git worktree add /tmp/escape",
+        "git status; rm -rf /",
+    ],
+)
+def test_shell_escape_denied_end_to_end_under_enforce(
+    tmp_path: Path, command: str
+) -> None:
+    """Exit 2 = Claude Code cancels the call. Exit 1 would mean the shell ran."""
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        # Deliberately the widest grant expressible. If a narrow manifest were
+        # required for safety, the property would depend on operator-local data
+        # in gitignored keys/ that no CI job can inspect.
+        capabilities={"bash_exec": ["*"], "file_write": ["/opt/bst-sa/agents/1/*"]},
+        nonce=f"nonce-hazard-{abs(hash(command))}",
+    )
+    result = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": command},
+        env={
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+            "BST_L0_ENFORCE": "1",
+        },
+        nonce_log_path=tmp_path / "nonce.json",
+    )
+    assert result.returncode == 2, (
+        f"{command!r} must be BLOCKED (exit 2); got {result.returncode}. "
+        f"stderr={result.stderr!r}"
+    )
+
+
+def test_ordinary_git_still_runs_across_two_calls_in_one_session(
+    tmp_path: Path,
+) -> None:
+    """The seats must survive the fix — twice, on a shared nonce log.
+
+    This is the #68-B3 shape restated: that fix passed its unit tests and then
+    bricked call 2 in deployment because the file-backed nonce log was consulted
+    per call. A hazard check that denies ordinary git, or that only works once,
+    takes the seats down exactly as thoroughly as an open gate lets them out.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"bash_exec": ["git *"], "file_write": ["/opt/bst-sa/agents/1/*"]},
+        nonce="nonce-hazard-ordinary",
+    )
+    env = {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        "BST_L0_ENFORCE": "1",
+    }
+    for call, command in enumerate(("git status", "git commit -c HEAD"), start=1):
+        result = _run_hook(
+            tool_name="Bash",
+            tool_input={"command": command},
+            env=env,
+            nonce_log_path=nonce_log,
+        )
+        assert result.returncode == 0, (
+            f"call {call} ({command!r}) must be ALLOWED; got {result.returncode}. "
+            f"stderr={result.stderr!r}"
+        )
+
+
+# ---------------------------------------------------------------------------
 # Scope guard
 # ---------------------------------------------------------------------------
 
