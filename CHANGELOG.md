@@ -3,6 +3,48 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.42.0] — 2026-08-05
+
+**A catch-up release.** The version sat at `0.41.0` from 2026-07-08 while seven
+code-bearing PRs merged, because the Version Policy was stated in four places and
+enforced in none (#423). Rather than invent `0.42.0`…`0.48.0` retroactively for
+releases that never existed, this single section names every PR it covers. Minor
+tier because #402 added a feature; that is the floor for the span.
+
+### Added
+
+- **BST-SA runs natively on Windows** — the L0 gate, mission transport and seat
+  launcher no longer require WSL2. The tmux orchestration, `keys/` POSIX
+  permissions and the `bst-agent` user fence remain WSL2-only by design (#402).
+- **W5 · L0 manifest expiry** prints a countdown on every push. All three
+  manifests had sat 19 days expired before a human noticed, because the only
+  prompt was a calendar reminder (#405, #412).
+- **W6 · shared-repo mode** warns when `core.sharedRepository` stops being
+  group-sharing, and scans `.git` for the *property* rather than trusting the
+  setting — the setting does not cover linked-worktree metadata (#413, #414).
+
+### Fixed
+
+- **Live token exposure**, a **vacuous enforcement gate**, and a repo that could
+  not describe itself; adds the `self_description` pytest marker so the claims a
+  repo makes about itself are enumerable (#406).
+- **Three checks green-lit the defect they were built to catch.** W6 reported
+  `[OK]` for `0640`/`0600`; W5 announced "EXPIRED" when its own checker was
+  merely missing; the #410 rationale guard was bypassable by choosing where to
+  paste (#420).
+- **The audit sink guessed its read port** as `write_port + 1` — a port nobody
+  reserved. WinNAT reserves blocks of the ephemeral range, so this was a coin
+  flip that turned `windows-latest` red on unrelated PRs. Both ports are now
+  allocated (#424, #427).
+
+### Security
+
+- **`bash_exec: ["git *"]` admitted arbitrary shell.** Bash targets are matched
+  by `fnmatch` against the raw command string, so `git -c alias.x='!sh' x`
+  matched — placing every other capability and the `file_write` fence downstream
+  of a shell the grant already permitted. Shell-escape forms are now refused
+  **before** the capability lookup, so no grant can authorize them (#426, #430).
+
 ## [0.41.0] — 2026-07-08
 
 ### Added
