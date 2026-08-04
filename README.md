@@ -140,7 +140,10 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
-**v0.41.0 — eval-first missions.** The `bst-coffee` product is complete, and the three-agent
+**v0.42.0 — the fence, checked rather than asserted.** BST-SA now runs natively on Windows;
+the L0 gate refuses shell-escape forms before consulting any capability, so a broad grant
+cannot buy past it; and the pre-push gate scans `.git` for the group-writable *property*
+rather than trusting the setting. The `bst-coffee` product is complete, and the three-agent
 loop drives the workflow itself. The governance layer has shipped: the DEV Glossary regulation
 plus Stage standards 1–4. Since v0.36 the work has been organised as Gitea "M-missions"; v0.41.0
 (2026-07-08) made missions eval-first — a mission now carries machine-checkable acceptance evals,

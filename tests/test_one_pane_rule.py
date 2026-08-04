@@ -479,6 +479,11 @@ def test_no_unrelated_modifications() -> None:
         # remap; REV found it, and noted the irony that this PR's own memory
         # entry is about a grep whose file-type filter hid a .meta.yaml.
         "scripts/check-manifest-expiry.meta.yaml",
+        # The #423 version-policy check. It lands in THIS guard's diff only
+        # because a version bump edits memory.md's Status line, and memory.md
+        # is half this guard's anchor — so every release touches it whether or
+        # not the release has anything to do with the one-pane rule.
+        "tests/test_version_policy.py",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:
