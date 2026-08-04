@@ -292,7 +292,9 @@ _CITE_ROOTS = (
 )
 
 _CITE_PATTERN = re.compile(
-    r"(?<![\w/.-])((?:" + "|".join(re.escape(r) for r in _CITE_ROOTS) + r")[\w./-]+\.md)"
+    r"(?<![\w/.-])((?:"
+    + "|".join(re.escape(r) for r in _CITE_ROOTS)
+    + r")[\w./-]+\.md)"
 )
 
 #: Paths that are cited on purpose and are not expected to resolve. Each needs a
@@ -326,7 +328,8 @@ def test_every_md_path_cited_from_docs_resolves() -> None:
     citers = [
         f
         for f in _tracked_files()
-        if not f.startswith("tests/") and (f.endswith(".md") or f.endswith(".meta.yaml"))
+        if not f.startswith("tests/")
+        and (f.endswith(".md") or f.endswith(".meta.yaml"))
     ]
     assert citers, "no citing files found — the scan is testing nothing"
 
