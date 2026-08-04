@@ -20,9 +20,11 @@ Phase 1 scope
 - Two streams behind separate routes: ``POST /log/halt`` and
   ``POST /log/audit``. Both share the same log file + chain (a single
   monotonic chain is simpler and matches G4 §1).
-- Read-only ``GET /audit`` on ``write_port + 1``. The write token is NOT
-  accepted on the read port; a separate read token (or no token in Phase 1
-  since the read port is localhost only) gates reads.
+- Read-only ``GET /audit`` on a **separate port of its own**, reported as
+  ``SinkServerHandles.read_port``. It is not derived from the write port —
+  see ``start_servers`` for why the old ``write_port + 1`` rule was removed.
+  The write token is NOT accepted on the read port; a separate read token (or
+  no token in Phase 1 since the read port is localhost only) gates reads.
 - No ``DELETE``, no ``PATCH``, no overwrite routes.
 
 Out of scope (documented separately in the issue)
@@ -391,9 +393,25 @@ def start_servers(
 ) -> SinkServerHandles:
     """Start write + read servers on ``127.0.0.1``; return handles.
 
-    If ``write_port`` is 0, the OS picks a free port. If ``read_port`` is
-    None, it defaults to ``write_port + 1`` after binding; the explicit
-    parameter is for tests that need a specific port.
+    Port 0 means "ask the OS for a free port", and the OS guarantees the answer.
+    Both ports default to 0, so both are *allocated*.
+
+    They did not always be. ``read_port`` used to default to ``bound_write_port
+    + 1`` — a specific port nobody had reserved, chosen on the assumption that
+    the neighbour of a free port is also free. It usually is, which is why the
+    guess survived. On Windows it periodically is not: WinNAT reserves *blocks*
+    of the ephemeral range, and binding into an excluded block raises
+    ``PermissionError: [WinError 10013]`` rather than ``EADDRINUSE``. Landing on
+    an ``N`` whose ``N+1`` sits in a reserved block was a coin flip on every CI
+    run, and it came up on a docs-only PR (#424).
+
+    The adjacency bought nothing: no caller derives one port from the other —
+    they read :attr:`SinkServerHandles.read_port`. **Do not reintroduce it.**
+
+    Both parameters remain for a caller that needs fixed numbers; neither is
+    used anywhere in this repo today, so no adjacency compatibility is preserved
+    for the explicit case either — protecting a caller that does not exist is
+    the speculative generality the Lean gate exists to cut.
     """
     state = LogState(log_path=log_path, secret=secret)
     if fsync is not None:
@@ -403,10 +421,9 @@ def start_servers(
 
     write_handler = make_write_handler(state=state, write_token=write_token)
     write_server = _ThreadingServer(("127.0.0.1", write_port), write_handler)
-    bound_write_port = write_server.server_address[1]
 
     if read_port is None:
-        read_port = bound_write_port + 1
+        read_port = 0  # allocate, never derive — see the docstring
     read_handler = make_read_handler(
         state=state, read_token=read_token, write_token=write_token
     )
