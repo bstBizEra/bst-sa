@@ -236,6 +236,8 @@ def _uncommented_new_entries(path: Path) -> list[str]:
         run: list[str] = []
         for above in reversed(block[:index]):
             if not above.strip():
+                if run:
+                    break  # a blank line ENDS the covering block
                 continue
             if _COMMENT.match(above):
                 run.insert(0, above)
@@ -318,6 +320,8 @@ def _offenders(block: list[str], on_main: list[str]) -> list[str]:
         run: list[str] = []
         for above in reversed(block[:index]):
             if not above.strip():
+                if run:
+                    break  # a blank line ENDS the covering block
                 continue
             if _COMMENT.match(above):
                 run.insert(0, above)
