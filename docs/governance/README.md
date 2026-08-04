@@ -19,6 +19,10 @@ and restates no content; the linked documents are authoritative.
 
 - [research-awareness-procedure.md](research-awareness-procedure.md) — the **Research & Awareness Knowledge** procedure (Adopted): the capture→summarize→stage-map→score→review→classify→evidence→store flow + the level model (Noted/Aware/Planned/Adopted/Rejected/Archived) + **"Awareness ≠ Adoption"**, mapped onto existing machinery (`docs/research/` + the deep-research workflow + the Stage-Gate #263 + the Lean Gate #253 + ADR/DEC/rrr); forks nothing (`DEC-RESEARCH-AWARENESS-001`).
 
+## Historical records (frozen — not canonical)
+
+- [Progress_Log.md](Progress_Log.md) — **FROZEN, do not append.** A 2026-06/07 changelog kept under the legacy `/opt/bizera-smartthink` governance model, which **bstSA never adopted**. Preserved for its history (and for a Rule-13a sidecar that cites it); the canonical record is `memory.md` (`rrr`) + the issue trail + these decisions + `CHANGELOG.md` (`DEC-PROGRESS-LOG-001`).
+
 ## ARCHI stage-gate
 
 - [../../.claude/ARCHITECT.md](../../.claude/ARCHITECT.md) — the Architect role prompt: plan-not-build, post a plan, run the readiness gate, and wait for human approval before work proceeds.
@@ -59,6 +63,7 @@ Stage 17+ collect in one stage-agnostic doc (future optional stages **append wit
 Accepted decision records backing the regulation and stage standards.
 
 - [decisions/DEC-DEV-GLOSSARY-001-adopt-dev-glossary-as-bstsa-regulation.md](decisions/DEC-DEV-GLOSSARY-001-adopt-dev-glossary-as-bstsa-regulation.md) — adopt DEV Glossary v1.0 as a bstSA development governance regulation.
+- [decisions/DEC-PROGRESS-LOG-001-freeze-legacy-progress-log.md](decisions/DEC-PROGRESS-LOG-001-freeze-legacy-progress-log.md) — freeze the legacy `Progress_Log.md` and decline the legacy logging rule (preserve, do not adopt); track the two `docs/research/` origin records, which are **live, not historical**.
 - [decisions/DEC-RESEARCH-AWARENESS-001.md](decisions/DEC-RESEARCH-AWARENESS-001.md) — adopt the Research & Awareness Knowledge procedure (lean; map-don't-fork; "Awareness ≠ Adoption").
 - [decisions/DEC-STAGE-001-stage-1-foundation-readiness.md](decisions/DEC-STAGE-001-stage-1-foundation-readiness.md) — accept the Stage 1 Foundation & Repository Readiness standard.
 - [decisions/DEC-STAGE-002-product-scope.md](decisions/DEC-STAGE-002-product-scope.md) — accept the Stage 2 Product Scope & Module Definition.
