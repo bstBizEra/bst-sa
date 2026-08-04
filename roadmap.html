@@ -475,8 +475,8 @@
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>#405 — L0 manifest expiry <span style="color: var(--warning);">(OPERATOR-ONLY)</span></strong>
-            <p>Half closed: manifests were renewed and the <code>bst_memory</code> grant that could never match any tool was removed. What stays open is the reason it was found at all — <strong>expiry has no alarm</strong>. All three manifests sat 19 days dead before a human noticed. Re-signing needs the operator key, so no agent can close this.</p>
+            <strong>#429 — the fence is open on one seat, and nothing says so</strong>
+            <p><code>safe.directory</code> in <code>~/.gitconfig</code> names <code>agents/2</code>, so a coach-shell git command is refused inside seats 1 and 3 and accepted inside seat 2. All three are owned by <code>bst-agent</code>; the asymmetry is invisible, and the entry lives in an untracked file outside the repo where no CI job can reach it — the same blind spot as <code>core.sharedRepository</code>. The capability half of the fence was closed separately; this is the half that remains.</p>
           </div>
         </div>
 
