@@ -2185,3 +2185,49 @@ session merged three more code PRs (#420, #427, #430) and bumped nothing, so the
 gap the issue describes is now larger than when it was written. Deliberate — the
 catch-up spans PRs and belongs in its own change — but worth naming rather than
 letting the issue quietly age.
+
+## rrr — #423: the check that fired at the moment of the change, not four weeks later
+
+> Version catch-up to v0.42.0 (#432), closing the drift #423 recorded. Short,
+> because most of what happened went right. 2026-08-05.
+
+**The `self_description` markers earned themselves on the first change of mine
+they saw.** Bumping `pyproject.toml` to `0.42.0` turned three documents false in
+the same instant — README's Status, `memory.md`'s Status, and `roadmap.html`'s
+banner — and all three tests went red before CI ever ran. That marker set was
+added in #406 after an audit found essentially none of this repo's claims about
+itself were true (README six releases stale, the ADR index wrong on 5 of 7 rows,
+`AGENTS.md:67` requiring a test that did not exist). **The difference is timing,
+and timing is the whole value**: the same staleness that took four weeks and a
+by-hand read to notice was surfaced within seconds of being created.
+
+**Single bump, not a backfill.** Reconstructing `0.42.0`…`0.48.0` for the seven
+code-bearing PRs would have invented releases that never existed. One section
+naming every PR it covers is honest about what happened and loses only per-PR
+attribution, which the CHANGELOG text restores in prose.
+
+**What was deliberately left unmechanised.** No test can tell a feature from a
+fix, so the check asserts the *floor* — code changed, therefore something moved
+— and never the tier. A wrong tier is a plan defect that review catches. An
+absent bump is invisible, and only the invisible failure needs a machine. The
+escape hatch is `[NO-BUMP]` in a commit message, which this repo had already
+used 8 times; reusing the existing spelling beat inventing a config flag, and a
+marker in the history is something a reviewer sees rather than something a
+setting hides.
+
+**New evidence for #404, found by tripping over it.** The guard that fired on
+this PR was `test_one_pane_rule`, whose anchor is `{AGENTS.md, memory.md}`.
+Every `rrr` edits `memory.md`; every release edits `memory.md`'s Status line. So
+that guard wakes for changes with **nothing whatsoever to do with the one-pane
+rule** — which is precisely the failure `AGENTS.md` promoted a rule against
+after #343 (*"the anchor set must contain only files unique to that PR's
+deliverables — never files shared across branches"*). **A guard is violating the
+rule that was promoted to protect guards.** Recorded here rather than fixed,
+because the fix belongs to #404's decision about whether enumeration is the
+right mechanism at all.
+
+**`uv.lock` entered the diff without being touched.** The version bump
+regenerates it. `AGENTS.md:61` already carries this in its provenance — `uv.lock`
+woke all six L0 guards in PR #114 — and it is worth noting that the rule's own
+worked example reproduced exactly, a year of PRs later, on the first release
+after it was written.
