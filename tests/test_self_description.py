@@ -165,6 +165,23 @@ def test_the_promoted_rules_ledger_covers_every_promotion() -> None:
 FREEZE_DATE = "2026-07-08"
 PROGRESS_LOG = "docs/governance/Progress_Log.md"
 
+#: The log uses TWO entry formats, and the bracket form is the majority one:
+#:      '## 2026-07-08 — …'            section heading      (6 entries)
+#:      '[2026-06-28T00:17Z] …'        timestamp line      (15 entries)
+#: some of the latter bold-wrapped ('**[2026-06-27T16:15Z] …'). Anchored at line
+#: start so inline mentions inside an entry *body* — "expires 2026-06-27T18:57Z"
+#: on a '- ' bullet — are not miscounted as entries. `[ \t]*` rather than `\s*`
+#: so the pattern cannot run across a newline and merge two lines into one match.
+_LOG_ENTRY = re.compile(r"^[ \t]*(?:## |\*{0,2}\[)(\d{4}-\d{2}-\d{2})", re.M)
+
+#: Entries present at the freeze: 6 headings + 15 timestamps. Pinned as a FLOOR,
+#: not as "some dates parsed". The first version of this check matched only the
+#: '## ' form, so it found 6 of 21 — non-empty, green, and blind to the format
+#: most of the file is written in. An append in the house style would have sailed
+#: through. A floor makes any future narrowing of the pattern fail loudly instead
+#: of quietly guarding less, which is the failure mode this whole file exists for.
+FROZEN_ENTRY_COUNT = 21
+
 #: A tracked file citing a doc that no clone contained is the defect that got
 #: these three files committed. Keep the citations resolving. (path -> cited doc)
 _CITATIONS = {
@@ -202,11 +219,18 @@ def test_the_progress_log_gained_no_entries_after_the_freeze() -> None:
 
     Checks the dates rather than a content hash: a hash would fail on a typo fix
     and catch nothing this misses. A new dated entry is the actual violation.
+
+    Both entry formats are matched. Covering only the '## ' headings — as the
+    first version of this did — enforced the freeze against 6 of 21 entries and
+    left the log's dominant '[…T…]' style unguarded, so an append written the way
+    the file is mostly written would have passed in silence.
     """
-    dates = re.findall(r"^## (\d{4}-\d{2}-\d{2})", _read(PROGRESS_LOG), re.M)
-    assert dates, (
-        f"no '## YYYY-MM-DD' entries parsed from {PROGRESS_LOG} — if the entry "
-        f"format changed, this check silently stopped guarding anything."
+    dates = _LOG_ENTRY.findall(_read(PROGRESS_LOG))
+    assert len(dates) >= FROZEN_ENTRY_COUNT, (
+        f"parsed {len(dates)} dated entries from {PROGRESS_LOG}, but it held "
+        f"{FROZEN_ENTRY_COUNT} when frozen. Entries cannot go down in a frozen "
+        f"file, so the pattern has stopped seeing some of them and this check is "
+        f"now guarding less than it claims. Fix the pattern, not the number."
     )
     after = sorted({d for d in dates if d > FREEZE_DATE})
     assert not after, (
