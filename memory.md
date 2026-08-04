@@ -1961,3 +1961,62 @@ roadmap issue check flagged PR #399 cited in prose, proving a blanket `#(\d+)`
 sweep was the wrong rule. And it fired again the next day on `[400]`, one day after
 being written, without anyone thinking to look. **Every one of them was a bundled
 sanity test, not review.**
+
+## rrr — correction 2026-08-04: the same-day review that broke three of my own checks
+
+> Correction to the rrr immediately above, after an independent REV pass over
+> #410-#418. `AGENTS.md:68`'s amendment is revised; W5, W6 and the #410 guard are
+> fixed. 2026-08-04.
+
+**The amendment I wrote yesterday was falsified by this repo within twelve
+hours.** It claimed `core.sharedRepository=group` means "git creates
+group-writable metadata whoever writes it", and demoted the promoted `sg
+bst-agent` rule to a backstop on that basis. False: the setting is applied to
+refs, index, logs and new object dirs, but **not to linked-worktree metadata**.
+`git worktree add` creates `.git/worktrees/<name>/` at `2755` with the setting in
+full force, then writes `COMMIT_EDITMSG` and `rebase-merge/` into it during
+normal work. Since `agents/1-3` are worktrees, the failure the rule exists to
+prevent was never actually closed. The counterexample was **a worktree I ordered
+created twelve minutes after the fix** — the only group-unwritable directory left
+in `.git`, with W6 printing `[OK]` over it. The rule is un-demoted.
+
+**W6 reported OK for the exact configuration it exists to catch.** The octal
+branch matched `[0-7][0-7][0-7]*`, so `0640` and `0600` — legal git values whose
+group field has no write bit — passed, as did `777junk`. A repo set to `0640`
+creates `refs/heads/feat` as `drwxr-s---`, the identical shape the previous entry
+describes as blocking a seat at `git branch`. The parametrized test used `0660`,
+the one octal that happens to be correct.
+
+**W5 turned any checker malfunction into "an L0 manifest has EXPIRED".** Exit 2
+was the expired verdict, and 2 is also python3's code for a missing script and
+argparse's for a bad flag. A renamed script sent the operator to re-sign a fence
+nothing had opened. Verdict codes now start at 10 so a malfunction is
+**unrepresentable as a verdict**, and the test that claimed to cover this used
+127 — missing *interpreter*, not missing *script*, i.e. the benign case.
+
+**The #410 rationale check was bypassable by choosing where to paste.** It
+stopped at any comment, so five uncommented paths appended at the end were
+caught while the same five inserted under an existing comment returned `[]`. A
+bulk-append script picks its insertion point for free. Worse, `_ENTRY` required
+the line to end at the comma, so `"path",  # x` parsed as nothing at all —
+invisible to the rationale check *and* to the tripwire meant to stop the file
+degrading into a no-op.
+
+**The through-line.** Every one of these was written *as* a fix for exactly the
+defect it then contained: W6 green-lit the state it was built to detect, W5
+misreported the fence it was built to watch, the anti-bypass check was bypassable.
+Yesterday's entry claimed "every check written this session caught something I did
+not" — true, and the checks were **also** wrong, which no amount of self-review
+surfaced. **Rule candidate (1 application, Trigger (a) needs 3): a check must be
+adversarially reviewed by someone who did not write it, before it is cited as
+evidence that something holds.** The four findings above cost one review pass and
+none of them were reachable from the author's chair.
+
+**The other thing a third party caught: my premise, not just my code.** I told
+ENGIN that nothing referenced `Progress_Log.md`, having run
+`git grep -l Progress_Log -- '*.md' '*.py'`. The citation lives in a
+`.meta.yaml`. My own file-type filter produced the emptiness I then reported as a
+finding — and the two research documents I called historical are load-bearing:
+`memory/masking.py` names "SARCHI decision D3" in its docstring, and
+`pyproject.toml`'s `mission_evals` marker descends from D4. **A grep with a filter
+is a claim about the filter.**

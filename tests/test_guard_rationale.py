@@ -38,8 +38,15 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GUARD_FN = "def test_no_unrelated_modifications"
 
-#: Matches an allowlist line: leading indent, a quoted path, a comma.
-_ENTRY = re.compile(r'^\s*"([^"]+)",\s*$')
+#: Matches an allowlist line: leading indent, a quoted path, a comma, and
+#: optionally a trailing comment.
+#:
+#: The trailing part is not cosmetic. The first version anchored on ``,\s*$``, so
+#: ``"src/x.py",  # anything`` did not parse as an entry AT ALL — invisible to
+#: the rationale check below *and* to the non-empty tripwire at the bottom. A
+#: bulk-append script emitting one trailing token per line would have defeated
+#: both at once, which is the exact adversary #404 describes.
+_ENTRY = re.compile(r'^\s*"([^"]+)",\s*(?:#.*)?$')
 _COMMENT = re.compile(r"^\s*#")
 
 
@@ -97,20 +104,32 @@ def _on_main(path: Path) -> str:
 
 
 def _uncommented_new_entries(path: Path) -> list[str]:
-    """New-vs-main entries with no comment above them.
+    """New-vs-main entries not covered by a comment that is ALSO new.
 
     A comment covers every consecutive new entry beneath it, matching the group
-    style the guards already use. Scanning stops at the first entry that is NOT
-    new: a pre-existing path cannot lend its comment to something added later,
-    because that comment was written about something else.
+    style the guards already use. Two things do NOT count as cover:
+
+    * a pre-existing entry — it cannot lend its comment to something added
+      later, because that comment was written about something else;
+    * a **pre-existing comment**. The first version stopped at any comment at
+      all, so appending under an existing one passed silently. Verified: five
+      uncommented paths appended at the end were caught; the same five inserted
+      directly beneath an existing comment line returned ``[]``. Choosing the
+      insertion point defeated the whole check, and a bulk-append script picks
+      its insertion point for free.
+
+    Copying an existing comment's text verbatim would still pass. That is
+    forgery rather than momentum, and this check is aimed at momentum.
     """
     current = path.read_text(encoding="utf-8")
     block = _expected_block(current)
     if not block:
         return []
-    new = _entries(block) - _entries(_expected_block(_on_main(path)))
+    on_main = _expected_block(_on_main(path))
+    new = _entries(block) - _entries(on_main)
     if not new:
         return []
+    old_comments = {line.strip() for line in on_main if _COMMENT.match(line)}
 
     offending: list[str] = []
     for index, line in enumerate(block):
@@ -121,7 +140,10 @@ def _uncommented_new_entries(path: Path) -> list[str]:
             if not above.strip():
                 continue
             if _COMMENT.match(above):
-                break  # covered
+                if above.strip() not in old_comments:
+                    break  # covered by a comment written for this change
+                offending.append(match.group(1))  # pre-existing comment
+                break
             prior = _ENTRY.match(above)
             if prior and prior.group(1) in new:
                 continue  # same new group; keep looking for its comment
@@ -168,3 +190,77 @@ def test_the_parser_finds_the_guard_allowlists() -> None:
         f"these guards parsed to an EMPTY allowlist, so the rationale check would "
         f"never fire for them: {empty}"
     )
+
+
+# ── Regression cases from the #419-era REV audit ────────────────────────────────
+# An independent reviewer drove this parser against synthetic diffs and found two
+# ways past it. Both are pinned here because each was invisible to the suite: the
+# check reported success while doing nothing.
+
+
+def _offenders(block: list[str], on_main: list[str]) -> list[str]:
+    """Run the cover rule over explicit blocks — no file, no git."""
+    new = _entries(block) - _entries(on_main)
+    old_comments = {line.strip() for line in on_main if _COMMENT.match(line)}
+    found: list[str] = []
+    for index, line in enumerate(block):
+        match = _ENTRY.match(line)
+        if not match or match.group(1) not in new:
+            continue
+        for above in reversed(block[:index]):
+            if not above.strip():
+                continue
+            if _COMMENT.match(above):
+                if above.strip() not in old_comments:
+                    break
+                found.append(match.group(1))
+                break
+            prior = _ENTRY.match(above)
+            if prior and prior.group(1) in new:
+                continue
+            found.append(match.group(1))
+            break
+        else:
+            found.append(match.group(1))
+    return found
+
+
+_ON_MAIN = [
+    "    # the L0 fence files",
+    '    "src/l0/shim.py",',
+    '    "src/l0/halt.py",',
+]
+
+
+def test_an_existing_comment_does_not_cover_an_entry_added_under_it() -> None:
+    """Choosing the insertion point used to defeat the check entirely."""
+    tampered = [
+        "    # the L0 fence files",
+        '    "src/sneaked_in.py",',  # slipped under a comment about something else
+        '    "src/l0/shim.py",',
+        '    "src/l0/halt.py",',
+    ]
+    assert _offenders(tampered, _ON_MAIN) == ["src/sneaked_in.py"]
+
+
+def test_a_new_comment_still_covers_the_block_beneath_it() -> None:
+    """The fix must not break the legitimate group style the guards use."""
+    honest = _ON_MAIN + [
+        "    # W7: the new warden's files, added deliberately",
+        '    "scripts/w7.py",',
+        '    "tests/test_w7.py",',
+    ]
+    assert _offenders(honest, _ON_MAIN) == []
+
+
+def test_an_entry_with_a_trailing_token_is_still_seen() -> None:
+    """Invisible entries are worse than uncommented ones — they defeat the tripwire too.
+
+    `"path",  # anything` failed to parse as an entry at all, so it counted
+    neither as something needing a reason nor toward the non-empty assertion
+    that stops this whole file degrading into a no-op.
+    """
+    assert _ENTRY.match('    "src/x.py",  # trailing') is not None
+    assert _ENTRY.match('    "src/x.py",').group(1) == "src/x.py"
+    sneaky = _ON_MAIN + ['    "src/sneaked_in.py",  # noqa']
+    assert _offenders(sneaky, _ON_MAIN) == ["src/sneaked_in.py"]
