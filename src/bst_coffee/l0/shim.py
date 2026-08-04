@@ -55,6 +55,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import shlex
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -693,6 +694,22 @@ class ToolShim:
             self._halt_controller.halt_soft()
             return result
 
+        # Shell-escape hazards (#426) — checked BEFORE the capability lookup so
+        # that no grant, however broad, can authorize them. A manifest saying
+        # "git *" must not be able to buy `git -c alias.x='!sh' x`, and since
+        # keys/ is gitignored, no CI job can verify that a manifest is narrow.
+        # DENY rather than HALT_*: a refused command is a refused command; a
+        # latching halt would take the seat down for a typo.
+        if tool == "bash_exec":
+            hazard = _bash_exec_hazard(target, _write_roots_of(m.capabilities))
+            if hazard is not None:
+                result = ShimResult(
+                    verdict=Verdict.DENY,
+                    reason=f"bash_exec_hazard:{hazard}",
+                )
+                self._log_call(tool=tool, target=target, result=result)
+                return result
+
         # Deny-by-default invariant (§15 #1):
         # - Capability key absent → DENY with reason "capability_absent"
         # - Capability key present but list empty → DENY with reason
@@ -855,3 +872,212 @@ def _normalize_target(target: str) -> str:
     to capability-specific matchers, not the general shim.
     """
     return target.strip().casefold()
+
+
+# --- bash_exec hazards (#426) ---
+#
+# `bash_exec` targets are raw shell command strings (hook_gate maps Bash →
+# ("bash_exec", tool_input["command"])), and the matcher is fnmatch. A manifest
+# granting "git *" therefore admits ANY string beginning with "git " — including
+# `git -c alias.x='!sh -c ...' x`, which is arbitrary shell. Verified: every
+# other bash_exec entry, and the file_write fence, sit downstream of a shell that
+# grant already permits.
+#
+# The obvious repair is to narrow the manifests. That is necessary and NOT
+# sufficient: `keys/` is gitignored, so the live grants are operator-local and CI
+# can never see them. Anything that depends on a manifest being narrow is a claim
+# nobody checks — the defect class this repo has spent the week clearing. So the
+# hazard check runs BEFORE the capability lookup and **no grant can override it**.
+#
+# The module docstring's "Mapping gap" note predicted this and asked operators to
+# grant exact commands. They did not, and could not be made to.
+
+#: Shell operators that make a target more than one command. Detected as TOKENS,
+#: never as substrings: `gh pr view --jq '.[] | .name'` carries a pipe inside a
+#: quoted argument and is perfectly ordinary. A substring check would deny it and
+#: brick routine review work — the #68-B3 shape, where a fix passes unit tests
+#: and takes the seats down in deployment.
+_SHELL_OPERATORS = frozenset(
+    {"|", "||", "&", "&&", ";", ";;", "(", ")", "<", ">", ">>"}
+)
+
+#: git GLOBAL options — those BEFORE the subcommand — that execute code or move
+#: the operation off the fenced worktree. Position is the whole point:
+#: `git -c alias.x='!sh' x` is arbitrary execution, while `git commit -c HEAD`
+#: is an ordinary request to reuse a commit message. Matching `-c` as a
+#: substring, or anywhere in the token stream, would conflate them.
+_GIT_GLOBAL_HAZARDS = frozenset(
+    {
+        "-c",  # arbitrary config → alias.*, core.hooksPath, core.pager, …
+        "--config-env",  # same, sourced from the environment
+        "--exec-path",  # relocates the git binary directory
+        "-C",  # run as if started elsewhere — leaves the worktree
+        "--git-dir",  # retarget the repository
+        "--work-tree",  # retarget the working tree
+        "--namespace",
+        "--super-prefix",
+    }
+)
+
+#: git global options that consume a separate following token, so the walk does
+#: not mistake their VALUE for the subcommand (`git -c k=v commit` → `commit`,
+#: not `k=v`).
+_GIT_GLOBAL_VALUED = frozenset(
+    {
+        "-c",
+        "-C",
+        "--git-dir",
+        "--work-tree",
+        "--namespace",
+        "--super-prefix",
+        "--config-env",
+        "--exec-path",
+    }
+)
+
+#: Subcommand flags that hand a string to a shell or to a remote's exec path.
+#: `git rebase --exec` survives any amount of manifest narrowing, because the
+#: command genuinely does begin with `git rebase `.
+_GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"})
+
+#: Config keys whose VALUE is executed, or which govern the fence itself.
+#: `git config` is an ordinary subcommand, so no amount of narrowing a
+#: `git config *` grant distinguishes `git config user.name` from
+#: `git config core.hooksPath /tmp/evil`. Matched on the key's dotted prefix so
+#: `alias.anything` and `credential.helper` are covered.
+_GIT_CONFIG_HAZARD_KEYS = frozenset(
+    {
+        "alias",  # alias.<x> = !shell
+        "core.hookspath",  # relocates hooks → arbitrary code on the next op
+        "core.pager",  # executed
+        "core.editor",  # executed
+        "core.sshcommand",  # executed
+        "core.sharedrepository",  # #413: the property every fenced seat needs
+        "credential.helper",  # executed, and sees credentials
+        "safe.directory",  # #429: the fence itself
+        "include.path",  # pulls in another config file wholesale
+        "includeif",
+    }
+)
+
+#: `git config` forms that only READ. Everything else is treated as a write.
+_GIT_CONFIG_READ_ONLY = frozenset(
+    {
+        "--get",
+        "--get-all",
+        "--get-regexp",
+        "--get-urlmatch",
+        "--list",
+        "-l",
+        "--show-origin",
+    }
+)
+
+
+def _git_config_hazard(tokens: list[str]) -> str | None:
+    """A `git config` call that WRITES a fence-governing or executable key."""
+    if any(token in _GIT_CONFIG_READ_ONLY for token in tokens):
+        return None
+    for token in tokens:
+        if token.startswith("-"):
+            continue
+        key = token.split("=", 1)[0].casefold()
+        if (
+            key in _GIT_CONFIG_HAZARD_KEYS
+            or key.split(".", 1)[0] in _GIT_CONFIG_HAZARD_KEYS
+        ):
+            return f"git_config_write:{key}"
+    return None
+
+
+def _git_worktree_hazard(tokens: list[str], write_roots: tuple[str, ...]) -> str | None:
+    """A `git worktree add` whose path escapes every ``file_write`` grant.
+
+    `git worktree add` places a complete working copy of the repository at an
+    arbitrary path, and every later git write into it is git's write — never a
+    ``file_write`` call. So the fence never sees it. This is how
+    `.git/worktrees/wt-engin2` came to live in `/tmp`, outside the repo and
+    owned by the wrong user (see the Stage-0 research).
+
+    With no ``file_write`` grant at all there is no fence to escape, so nothing
+    is asserted — deny-by-default on ``bash_exec`` already governs that case.
+    """
+    if len(tokens) < 3 or tokens[1] != "worktree" or tokens[2] != "add":
+        return None
+    if not write_roots:
+        return None
+    for token in tokens[3:]:
+        if token.startswith("-"):
+            continue
+        candidate = os.path.abspath(token)
+        if any(
+            candidate == root or candidate.startswith(root.rstrip("/") + os.sep)
+            for root in write_roots
+        ):
+            return None
+        return f"worktree_outside_fence:{candidate}"
+    return None
+
+
+def _write_roots_of(capabilities: dict[str, list[str]]) -> tuple[str, ...]:
+    """Directory prefixes implied by the ``file_write`` grants."""
+    roots: list[str] = []
+    for pattern in capabilities.get("file_write", ()):
+        head = pattern.split("*", 1)[0]
+        if head:
+            roots.append(os.path.abspath(head))
+    return tuple(roots)
+
+
+def _bash_exec_hazard(target: str, write_roots: tuple[str, ...] = ()) -> str | None:
+    """Reason this shell command may not run, or None.
+
+    Applied to every ``bash_exec`` target before any capability is consulted.
+    Returns a short machine-readable reason so the sink event says WHICH hazard
+    fired rather than a generic denial.
+    """
+    try:
+        lexer = shlex.shlex(target, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        # Unbalanced quotes: the string cannot be parsed, so it cannot be
+        # reasoned about. "I could not read it" is not "it is safe."
+        return "unparseable_command"
+
+    if not tokens:
+        return None
+
+    for token in tokens:
+        if token in _SHELL_OPERATORS:
+            return "shell_operator"
+
+    if tokens[0] != "git":
+        return None
+
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        if not token.startswith("-"):
+            break  # the subcommand — global options end here
+        name = token.split("=", 1)[0]
+        if name in _GIT_GLOBAL_HAZARDS:
+            return f"git_global_option:{name}"
+        if name in _GIT_GLOBAL_VALUED and "=" not in token:
+            index += 1  # skip the value so it is not read as the subcommand
+        index += 1
+
+    for token in tokens[index:]:
+        if token.split("=", 1)[0] in _GIT_SUBCOMMAND_HAZARDS:
+            return f"git_exec_flag:{token.split('=', 1)[0]}"
+
+    # Re-root the token list at the subcommand so the per-subcommand checks see
+    # a canonical ["git", <subcommand>, …] regardless of any global options.
+    canonical = ["git", *tokens[index:]]
+    subcommand = canonical[1] if len(canonical) > 1 else ""
+    if subcommand == "config":
+        return _git_config_hazard(canonical[2:])
+    if subcommand == "worktree":
+        return _git_worktree_hazard(canonical, write_roots)
+
+    return None
