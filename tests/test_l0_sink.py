@@ -282,6 +282,93 @@ def test_record_event_dispatches_by_event_type(
     assert streams == ["halt", "audit"]
 
 
+# --- Port allocation (#424) ---
+#
+# The read port used to default to ``bound_write_port + 1`` — a specific port
+# nobody had reserved. On Windows, WinNAT reserves BLOCKS of the ephemeral
+# range, so binding into an excluded block raises WinError 10013 rather than
+# EADDRINUSE. It surfaced as a red `windows-latest` job on a docs-only PR.
+#
+# These assert on the port each server is ASKED for, not the port it ends up
+# with. A bound-port assertion cannot express the property: the OS is free to
+# hand out two adjacent ports, so `read != write + 1` would be a coin flip and
+# would pass for the broken code most of the time.
+
+
+def _requested_ports(monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> list[int]:
+    """Ports handed to the server constructor, in construction order."""
+    import bst_coffee.l0.sink_server as mod
+
+    seen: list[int] = []
+    real = mod._ThreadingServer
+
+    class Recording(real):  # type: ignore[valid-type,misc]
+        def __init__(self, address: tuple[str, int], handler: Any) -> None:
+            seen.append(address[1])
+            super().__init__(address, handler)
+
+    monkeypatch.setattr(mod, "_ThreadingServer", Recording)
+    handles = mod.start_servers(
+        secret=HMAC_SECRET, write_token=WRITE_TOKEN, read_token=READ_TOKEN, **kwargs
+    )
+    try:
+        return seen
+    finally:
+        handles.shutdown()
+
+
+def test_read_port_is_allocated_not_derived(
+    monkeypatch: pytest.MonkeyPatch, log_path: Path
+) -> None:
+    """Both ports are requested as 0, so the OS guarantees both."""
+    assert _requested_ports(monkeypatch, log_path=log_path) == [0, 0]
+
+
+def test_explicit_ports_are_honoured(
+    monkeypatch: pytest.MonkeyPatch, log_path: Path
+) -> None:
+    """A caller that pins both numbers still gets exactly those."""
+    write, read = _free_port(), _free_port()
+    requested = _requested_ports(
+        monkeypatch, log_path=log_path, write_port=write, read_port=read
+    )
+    assert requested == [write, read]
+
+
+def test_explicit_write_port_does_not_derive_the_read_port(
+    monkeypatch: pytest.MonkeyPatch, log_path: Path
+) -> None:
+    """Pinning the write port must NOT resurrect ``write_port + 1``.
+
+    No caller in this repo passes either parameter, so keeping adjacency for
+    the explicit case would preserve the hazard to serve nobody.
+    """
+    write = _free_port()
+    requested = _requested_ports(monkeypatch, log_path=log_path, write_port=write)
+    assert requested[0] == write
+    assert requested[1] == 0, "read port was derived from the write port again"
+
+
+def test_both_servers_bind_distinct_usable_ports(log_path: Path) -> None:
+    """End-to-end: the handles report two real, different, reachable ports."""
+    handles = start_servers(
+        log_path=log_path,
+        secret=HMAC_SECRET,
+        write_token=WRITE_TOKEN,
+        read_token=READ_TOKEN,
+    )
+    try:
+        assert handles.write_port != handles.read_port
+        assert handles.write_port > 0 and handles.read_port > 0
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{handles.write_port}/health"
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 200
+    finally:
+        handles.shutdown()
+
+
 # --- Scope guard ---
 
 
