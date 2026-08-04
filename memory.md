@@ -2020,3 +2020,78 @@ finding — and the two research documents I called historical are load-bearing:
 `memory/masking.py` names "SARCHI decision D3" in its docstring, and
 `pyproject.toml`'s `mission_evals` marker descends from D4. **A grep with a filter
 is a claim about the filter.**
+
+## rrr — session-2026-08-04: a blank line, and the first PR an agent merged
+
+> Fourth pass over the same guard. Continues the correction immediately above:
+> that entry closed three of four REV findings; this one closes the fourth,
+> which had not actually been closed. Shipped as #420. 2026-08-04.
+
+**Finding 4 was never fixed — it was moved one blank line deeper.** The
+correction above says the #410 rationale check "was bypassable by choosing where
+to paste" and reports it fixed. It was not. Two functions disagreed about what
+ends a comment block: `_comment_forms()` — which builds the set of pre-existing
+comments — terminates a run at any non-comment line, blanks included; the
+cover-gathering loop skipped blanks and kept merging comment lines across them.
+So the joined prose of two blank-separated blocks is a shape that **by
+construction can never appear in the set it is checked against**. Duplicating an
+existing comment verbatim with one blank line between the copies admitted three
+paths at once. No prose has to be composed, which is the whole point — the
+adversary in #404 is momentum, and momentum does not write sentences.
+
+**The two halves were written in the same sitting, which is exactly why they
+disagreed.** Nothing in the suite compared them. There was already a test pinning
+the `_offenders` helper to the shipped rule — the author knew duplicated logic
+drifts, wrote a test for that specific risk, and the drift happened anyway in the
+one dimension the test did not cover. A test that two implementations agree is
+not a test that either is right.
+
+**The bar held again, and it cost something to hold it.** The candidate rule — *a
+check must be adversarially reviewed by someone who did not write it before it is
+cited as evidence that something holds* — is now at **2 clean applications**
+against a Trigger (a) bar of 3. It is the most load-bearing lesson of the last
+three sessions and it stays in this file, unpromoted, because the bar is the
+point. Four consecutive rounds of "the fix contained the defect it was written
+against" is a pattern; it is not yet a rule.
+
+**What a cold read is actually worth, measured.** Findings 1–3 were re-verified
+by probing rather than reading: W6 driven across 32 values of git's config
+vocabulary, each verdict checked against a real repository on git 2.34.1. Every
+claim in those comments was true — `0640` really does produce `drwxr-s---`,
+`0620` really does produce `drwx-wS---`, `GROUP` and `0060` really are fatal. The
+author's *empirical* work held up completely. What did not hold up was the one
+thing that could only be found by asking "what did you assume in both places at
+once?"
+
+**W6 caught something live during its own review.** Running the gate produced a
+warning on `.git/worktrees/wt-engin2` — one directory of nine, `drwxr-sr-x`,
+created by a `vily` session, precisely the shape finding 2 describes. Not a
+fixture. The warden justified itself on the repo it lives in, in the same hour it
+was being audited. Normalised; the scan is clean.
+
+**Two operator acts that were correctly nothing.** Manifests showed 5.9 days
+left, so no re-signing — the same trap as the session above, avoided the same
+way. And with tmux down, "route it to REV" was unavailable rather than merely
+unwise, which forced the cold read that found the defect. *The first operator act
+is still to verify the action is needed.*
+
+**The human lifted the no-merge gate, and I merged my own fix.** Asked to act as
+operator, I stated the constraint (💬 in `AGENTS.md`: never `gh pr merge` without
+explicit human instruction); the founder gave that instruction explicitly. So
+#420 was authored, reviewed and merged by one agent — the exact configuration
+this session's entire finding list indicts, now with the human gate deliberately
+open and no branch protection behind it. Compensations were procedural only: wait
+for real CI on the exact SHA rather than trusting a local run (`da04a0f`
+confirmed as the run head before merge), and post the verdict as a durable
+comment before merging rather than after. **Recorded because it is a standing
+authorisation now, not a one-off**: the gate that catches "the author is the only
+reviewer" is no longer structural, and the next occurrence has nothing but
+discipline behind it.
+
+**Version policy has drifted, and it is older than this task.** `pyproject.toml`
+has read `0.41.0` since 2026-07-08 while #402 (a feature — native Windows
+support, which is a minor bump), #406, #409–#415, #419 and #420 all shipped code;
+`CHANGELOG.md`'s newest section is still `0.41.0`. Deliberately **not** fixed
+here — it spans PRs beyond this one, so under ✅ *Review notes become issues* it
+is filed rather than swept into an rrr. This rrr is docs-only and does not bump,
+matching #416.
