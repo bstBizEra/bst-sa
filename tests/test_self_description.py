@@ -30,6 +30,7 @@ in test_l0_hook_gate.py, and tests/test_adr_index.py.
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -255,4 +256,105 @@ def test_docs_cited_by_tracked_files_exist(citing: str, cited: str) -> None:
     assert (REPO_ROOT / cited).exists(), (
         f"{citing} cites {cited}, which does not exist. A tracked file pointing "
         f"at an absent doc is how these records went a month unnoticed."
+    )
+
+
+# --- The general form of the same rule (#421) ---
+#
+# The two pairs above are hardcoded, which is the right scope for one PR and the
+# wrong scope for the problem: the general form is "any tracked file citing a
+# repo-relative doc path that is not in the index."
+#
+# The general form was MEASURED before being built, because #421 asked for that
+# explicitly. Scanning every tracked file for every path-shaped string finds 6802
+# candidates and 160 apparent breaks — of which **160 are false positives**:
+# 86% are synthetic filenames in pytest fixtures, the rest are placeholders
+# (`docs/adr/NNNN-kebab-title.md`), deliberate anti-examples, retired prototypes
+# described AS retired, and gitignored `keys/` scripts. A checker shipping with a
+# 160-entry suppression list would be maintained into meaninglessness long before
+# its first true positive.
+#
+# So the scope is the narrow variant that actually pays: **`.md` paths cited from
+# `.md` or `.meta.yaml` files, excluding `tests/`.** Measured: 157 occurrences,
+# 8 apparent breaks, all from 2 causes → a 2-entry allowlist. It is also the only
+# variant that catches the original bug, which was a BARE path in a `.meta.yaml`
+# — a markdown-link-only rule provably misses it.
+
+#: Directories a repo-relative citation can start with.
+_CITE_ROOTS = (
+    "docs/",
+    "knowledge/",
+    "scripts/",
+    "src/",
+    "con_agents/",
+    "spikes/",
+    ".github/",
+)
+
+_CITE_PATTERN = re.compile(
+    r"(?<![\w/.-])((?:" + "|".join(re.escape(r) for r in _CITE_ROOTS) + r")[\w./-]+\.md)"
+)
+
+#: Paths that are cited on purpose and are not expected to resolve. Each needs a
+#: reason — an unexplained entry here turns the check back into decoration.
+_CITE_ALLOWED = {
+    # The ADR filename convention, quoted as a template in every ADR header and
+    # in the index. There is no file called NNNN and there should not be.
+    "docs/adr/NNNN-kebab-title.md",
+    # DEC-STAGE-020 documents a RENAME. Naming the pre-rename path is the point
+    # of the sentence; if it resolved, the rename would not have happened.
+    "docs/governance/stage-17-19-optional-extensions.md",
+}
+
+
+def _tracked_files() -> list[str]:
+    result = subprocess.run(
+        ["git", "ls-files"], capture_output=True, text=True, cwd=str(REPO_ROOT)
+    )
+    return result.stdout.split() if result.returncode == 0 else []
+
+
+@pytest.mark.self_description
+def test_every_md_path_cited_from_docs_resolves() -> None:
+    """A doc citing a doc that no clone contains, generalised past the two pairs.
+
+    `tests/` is excluded because that is where 86% of the false positives live:
+    guard allowlists and fixture data are full of path-shaped strings that were
+    never citations. Excluding it is not laziness — including it is what makes
+    the general form unusable.
+    """
+    citers = [
+        f
+        for f in _tracked_files()
+        if not f.startswith("tests/") and (f.endswith(".md") or f.endswith(".meta.yaml"))
+    ]
+    assert citers, "no citing files found — the scan is testing nothing"
+
+    broken: list[str] = []
+    scanned = 0
+    for path in citers:
+        try:
+            text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            for match in _CITE_PATTERN.finditer(line):
+                cited = match.group(1)
+                scanned += 1
+                if cited in _CITE_ALLOWED:
+                    continue
+                if not (REPO_ROOT / cited).exists():
+                    broken.append(f"{path}:{number} cites {cited}")
+
+    assert scanned >= 100, (
+        f"only {scanned} citations scanned; the pattern has narrowed to near-nothing "
+        f"and would pass by checking almost none of the repo (measured 157 at "
+        f"the time of writing)."
+    )
+    assert not broken, (
+        "these tracked docs cite paths that do not exist:\n  "
+        + "\n  ".join(sorted(broken))
+        + "\n\nEither the doc moved and the citation should follow it, or the "
+        "citation is deliberate — in which case add it to _CITE_ALLOWED with a "
+        "reason, the way the two existing entries carry theirs."
     )
