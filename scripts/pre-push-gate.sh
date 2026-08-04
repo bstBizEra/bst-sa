@@ -22,8 +22,26 @@
 set -u
 
 REPO_ROOT="${BST_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-GIT_DIR_PATH="${BST_GIT_DIR:-$REPO_ROOT/.git}"
 REPO="${BST_REPO:-bstBizEra/bst-sa}"
+
+# In a LINKED WORKTREE `.git` is a file, not a directory — and every fenced seat
+# pushes from one (agents/1-3 are worktrees; the installed pre-push hook passes
+# no BST_REPO_ROOT, so the gate resolves to the worktree root). Assuming
+# "$REPO_ROOT/.git" made W2's `[ -d … ]` false there, so it never fired for the
+# seats it was written for, and W6's scan skipped with no output at all.
+#
+# Two different directories are needed, and conflating them re-breaks W2:
+#   per-worktree gitdir  → rebase state lives here      (--git-dir)
+#   common gitdir        → refs, objects, worktrees/    (--git-common-dir)
+_resolve() {  # $1 = rev-parse flag; echoes an absolute path, or nothing
+    local d
+    d="$(cd "$REPO_ROOT" 2>/dev/null && git rev-parse "$1" 2>/dev/null)" || return 0
+    [ -n "$d" ] || return 0
+    case "$d" in /*) printf '%s' "$d" ;; *) printf '%s/%s' "$REPO_ROOT" "$d" ;; esac
+}
+GIT_DIR_PATH="${BST_GIT_DIR:-$(_resolve --git-dir)}"
+GIT_COMMON_DIR="${BST_GIT_COMMON_DIR:-$(_resolve --git-common-dir)}"
+[ -n "$GIT_DIR_PATH" ] || GIT_DIR_PATH="$REPO_ROOT/.git"
 PR_NUM=""
 FAILED=0
 
@@ -147,6 +165,7 @@ case "$MANIFEST_EXIT" in
     11) printf 'BST-GATE [WARN] W5: an L0 manifest has EXPIRED — the fenced seats cannot write until the operator re-signs\n%s\n' \
             "$MANIFEST_OUT" >&2 ;;
     12) printf 'BST-GATE [SKIP] W5: no manifests present (keys/ is gitignored) — expiry not checked\n' ;;
+    13) printf 'BST-GATE [SKIP] W5: the keys directory exists but cannot be read — expiry NOT checked. "Cannot see the fence" is not "no fence here"\n' >&2 ;;
     missing)
         printf 'BST-GATE [SKIP] W5: scripts/check-manifest-expiry.py not found — expiry NOT checked (this is a checker fault, not a manifest verdict)\n' >&2 ;;
     *)  printf 'BST-GATE [SKIP] W5: expiry checker malfunctioned (exit %s) — expiry NOT checked, manifests say nothing either way\n%s\n' \
@@ -180,20 +199,32 @@ fi
 # this warden exists to catch. Verified: a repo with core.sharedRepository=0640
 # creates refs/heads/feat as drwxr-s---, the same shape that blocked a fenced
 # seat at `git branch`. The trailing * also passed `777junk`.
-case "$SHARED_MODE" in
-    group|true|1|world|all|everybody)
+# git's own vocabulary, not a guessed subset: the booleans are case-insensitive
+# and include yes/on; `1`=group and `2`=all are numeric aliases; anything else
+# numeric is an octal mode. Matching a hand-written word list made `2`, `yes`,
+# `on` and `07777` — all legal and all group-sharing — read as WARN.
+SHARED_LC="$(printf '%s' "$SHARED_MODE" | tr '[:upper:]' '[:lower:]')"
+case "$SHARED_LC" in
+    group|true|yes|on|1|world|all|everybody|2)
         printf 'BST-GATE [OK]   W6: core.sharedRepository=%s\n' "$SHARED_MODE" ;;
-    [0-7][0-7][0-7]|0[0-7][0-7][0-7])
-        # Group is the middle digit of the last three; write is the 2 bit.
-        oct="${SHARED_MODE#0}"
-        case "${oct:1:1}" in
-            2|3|6|7) printf 'BST-GATE [OK]   W6: core.sharedRepository=%s (group-writable)\n' "$SHARED_MODE" ;;
-            *) printf 'BST-GATE [WARN] W6: core.sharedRepository=%s has no group-write bit — the fenced seats cannot create refs. Fix: git config core.sharedRepository group  (see #413)\n' \
-                   "$SHARED_MODE" >&2 ;;
-        esac ;;
-    "") printf 'BST-GATE [WARN] W6: core.sharedRepository is unset — new git metadata will not be group-writable, and the fenced seats will fail to create refs. Fix: git config core.sharedRepository group  (see #413)\n' >&2 ;;
-    *)  printf 'BST-GATE [WARN] W6: core.sharedRepository=%s is not a group-sharing mode (see #413)\n' \
+    umask|false|no|off|0)
+        printf 'BST-GATE [WARN] W6: core.sharedRepository=%s means NOT shared — the fenced seats will fail to create refs. Fix: git config core.sharedRepository group  (see #413)\n' \
             "$SHARED_MODE" >&2 ;;
+    "") printf 'BST-GATE [WARN] W6: core.sharedRepository is unset — new git metadata will not be group-writable, and the fenced seats will fail to create refs. Fix: git config core.sharedRepository group  (see #413)\n' >&2 ;;
+    *[!0-7]*)
+        printf 'BST-GATE [WARN] W6: core.sharedRepository=%s is not a value git accepts (see #413)\n' \
+            "$SHARED_MODE" >&2 ;;
+    *)  # An octal mode. The group field must be rw, not merely w: creating a ref
+        # needs write AND search on the directory, and git derives directory x
+        # from the read bit. 0620 yields drwx-wS--- — group can write nothing
+        # because it cannot enter. Testing the write bit alone reported OK for it,
+        # which is the same failure this warden exists to catch.
+        if [ "$(( 8#$SHARED_LC & 8#0060 ))" -eq "$(( 8#0060 ))" ]; then
+            printf 'BST-GATE [OK]   W6: core.sharedRepository=%s (group rw)\n' "$SHARED_MODE"
+        else
+            printf 'BST-GATE [WARN] W6: core.sharedRepository=%s does not give the group BOTH read and write — the fenced seats cannot create refs. Fix: git config core.sharedRepository group  (see #413)\n' \
+                "$SHARED_MODE" >&2
+        fi ;;
 esac
 
 # The setting is not the property. `core.sharedRepository` is applied to refs,
@@ -206,13 +237,31 @@ esac
 # Found the hard way: a worktree created 12 minutes AFTER the #413 fix was the
 # only group-unwritable directory left in .git, while W6 printed OK over it.
 # So scan for the property rather than trusting the setting. ~40ms over 375 dirs.
-if [ -d "$GIT_DIR_PATH" ]; then
-    UNWRITABLE="$(find "$GIT_DIR_PATH" -type d ! -perm -g+w 2>/dev/null | head -5)"
+if [ -z "$GIT_COMMON_DIR" ] || [ ! -d "$GIT_COMMON_DIR" ]; then
+    printf 'BST-GATE [SKIP] W6: could not resolve the common git dir — metadata modes NOT scanned\n' >&2
+else
+    # Group needs rw on a directory to create a ref: -perm -g+w alone passes
+    # 2720, which the group cannot enter. Report the TOTAL and show the first
+    # few — the incident behind this was "32 directories and 357 files", and a
+    # truncated list with no count cannot tell 5 from 500.
+    # `\( … \)` matters: -o binds looser than the implicit -a, and an unparenthesised
+    # form silently changes what -type d applies to.
+    # `printf '%s\n'` matters too: with plain '%s' a one-line result carries no
+    # newline, wc -l returns 0, and a SINGLE bad directory reports as none — which
+    # is exactly the shape of the incident this scans for (one worktree dir).
+    UNWRITABLE="$(find "$GIT_COMMON_DIR" -type d \( ! -perm -g+w -o ! -perm -g+r \) 2>/dev/null | sort -u)"
     if [ -n "$UNWRITABLE" ]; then
-        printf 'BST-GATE [WARN] W6: git metadata directories the fenced seats cannot write (the setting does not cover linked worktrees — see #413):\n%s\n' \
-            "$UNWRITABLE" >&2
+        UNWRITABLE_N="$(printf '%s\n' "$UNWRITABLE" | wc -l)"
     else
-        printf 'BST-GATE [OK]   W6: no group-unwritable directories under %s\n' "$GIT_DIR_PATH"
+        UNWRITABLE_N=0
+    fi
+    if [ "$UNWRITABLE_N" -gt 0 ]; then
+        printf 'BST-GATE [WARN] W6: %s git metadata director%s the fenced seats cannot use (the setting does not cover linked worktrees — see #413); first few:\n%s\n' \
+            "$UNWRITABLE_N" "$([ "$UNWRITABLE_N" -eq 1 ] && echo y || echo ies)" \
+            "$(printf '%s' "$UNWRITABLE" | head -5)" >&2
+    else
+        printf 'BST-GATE [OK]   W6: all %s directories under %s are group rw\n' \
+            "$(find "$GIT_COMMON_DIR" -type d 2>/dev/null | wc -l)" "$GIT_COMMON_DIR"
     fi
 fi
 

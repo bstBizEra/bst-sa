@@ -13,9 +13,16 @@ friction is the check.** Automating it kept the ceremony and removed the
 property.
 
 So this asserts the one thing that cannot be automated away: an entry that is new
-relative to `origin/main` must be preceded by a comment. A human — or an agent —
-adding a path has to say why, in the file, next to it. A 276-line bulk append
-becomes 276 lines of rationale, which nobody writes by accident.
+relative to `origin/main` must carry a written reason — above it, or trailing on
+its own line. A 276-line bulk append becomes 276 lines of rationale, which nobody
+writes by accident.
+
+"A reason" is not decidable, so what is actually enforced is a floor a script
+does not clear: prose of at least six words that is not a near-copy of a comment
+already on `origin/main`. Three earlier versions each accepted something no human
+would type — any comment at all, then any *new* comment, then any comment one
+byte from an existing one — and every one of those was found by a reviewer who
+had not written it, never by the author.
 
 Deliberately NOT asserted: that every existing entry is commented. Hundreds
 predate this and many sit under group comments that cover a run of related paths.
@@ -103,23 +110,55 @@ def _on_main(path: Path) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
+#: A covering comment must clear this much prose. The point is not that six
+#: words are meaningful — it is that ``# noqa``, ``#`` and ``# 0`` are not, and
+#: those are what a bulk-append script emits when a check demands "a comment".
+_MIN_WORDS = 6
+_MIN_CHARS = 30
+
+
+def _normalise(text: str) -> str:
+    """Comment text reduced to what a near-copy cannot vary.
+
+    Adding a full stop, doubling a space or changing case turns a pre-existing
+    comment into a "new" one under naive equality — which reduced the whole rule
+    to *differ from an existing comment by one byte*, free for a script.
+    """
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _rationale_ok(comment_lines: list[str], old_normalised: set[str]) -> bool:
+    """Does this contiguous comment block read as a reason written for this change?"""
+    prose = " ".join(
+        re.sub(r"^\s*#+", "", line).strip() for line in comment_lines
+    ).strip()
+    if len(prose) < _MIN_CHARS or len(prose.split()) < _MIN_WORDS:
+        return False
+    return _normalise(prose) not in old_normalised
+
+
 def _uncommented_new_entries(path: Path) -> list[str]:
-    """New-vs-main entries not covered by a comment that is ALSO new.
+    """New-vs-main entries not covered by a reason written for this change.
 
     A comment covers every consecutive new entry beneath it, matching the group
-    style the guards already use. Two things do NOT count as cover:
+    style the guards already use. A trailing comment on the entry line covers
+    that entry alone. To count as cover, the text must:
 
-    * a pre-existing entry — it cannot lend its comment to something added
-      later, because that comment was written about something else;
-    * a **pre-existing comment**. The first version stopped at any comment at
-      all, so appending under an existing one passed silently. Verified: five
-      uncommented paths appended at the end were caught; the same five inserted
-      directly beneath an existing comment line returned ``[]``. Choosing the
-      insertion point defeated the whole check, and a bulk-append script picks
-      its insertion point for free.
+    * not be a **pre-existing comment**, nor a near-copy of one. Naive equality
+      let ``existing text.`` — one added full stop — pass;
+    * clear a prose floor. Requiring merely "a comment" was satisfied by ``#``,
+      ``# noqa``, and a script emitting ``# 0``, ``# 1``, … above each path.
 
-    Copying an existing comment's text verbatim would still pass. That is
-    forgery rather than momentum, and this check is aimed at momentum.
+    A **pre-existing entry** never lends its comment to something added later,
+    because that comment was written about something else.
+
+    What this does NOT do, stated so the next reader does not over-trust it:
+    it cannot tell a reason from six plausible words. Someone determined to
+    forge one will. The target is **momentum** — the automated bulk append that
+    put a `one_time_fix` script into #402 — and momentum does not compose
+    sentences. Every loosening found so far (any comment; any *new* comment;
+    any comment one byte off) was a version of this check accepting something
+    no human would have typed.
     """
     current = path.read_text(encoding="utf-8")
     block = _expected_block(current)
@@ -129,28 +168,35 @@ def _uncommented_new_entries(path: Path) -> list[str]:
     new = _entries(block) - _entries(on_main)
     if not new:
         return []
-    old_comments = {line.strip() for line in on_main if _COMMENT.match(line)}
+    old_normalised = {
+        _normalise(re.sub(r"^\s*#+", "", line))
+        for line in on_main
+        if _COMMENT.match(line)
+    }
 
     offending: list[str] = []
     for index, line in enumerate(block):
         match = _ENTRY.match(line)
         if not match or match.group(1) not in new:
             continue
+        trailing = re.search(r"#(.*)$", line)
+        if trailing and _rationale_ok(["#" + trailing.group(1)], old_normalised):
+            continue  # the entry carries its own reason
+        run: list[str] = []
         for above in reversed(block[:index]):
             if not above.strip():
                 continue
             if _COMMENT.match(above):
-                if above.strip() not in old_comments:
-                    break  # covered by a comment written for this change
-                offending.append(match.group(1))  # pre-existing comment
+                run.insert(0, above)
+                continue  # keep gathering a multi-line rationale block
+            if run:
                 break
             prior = _ENTRY.match(above)
             if prior and prior.group(1) in new:
                 continue  # same new group; keep looking for its comment
-            offending.append(match.group(1))
             break
-        else:
-            offending.append(match.group(1))  # nothing above it at all
+        if not run or not _rationale_ok(run, old_normalised):
+            offending.append(match.group(1))
     return offending
 
 
@@ -199,34 +245,41 @@ def test_the_parser_finds_the_guard_allowlists() -> None:
 
 
 def _offenders(block: list[str], on_main: list[str]) -> list[str]:
-    """Run the cover rule over explicit blocks — no file, no git."""
+    """Run the shipped cover rule over explicit blocks — no file, no git."""
     new = _entries(block) - _entries(on_main)
-    old_comments = {line.strip() for line in on_main if _COMMENT.match(line)}
+    old_normalised = {
+        _normalise(re.sub(r"^\s*#+", "", line))
+        for line in on_main
+        if _COMMENT.match(line)
+    }
     found: list[str] = []
     for index, line in enumerate(block):
         match = _ENTRY.match(line)
         if not match or match.group(1) not in new:
             continue
+        trailing = re.search(r"#(.*)$", line)
+        if trailing and _rationale_ok(["#" + trailing.group(1)], old_normalised):
+            continue
+        run: list[str] = []
         for above in reversed(block[:index]):
             if not above.strip():
                 continue
             if _COMMENT.match(above):
-                if above.strip() not in old_comments:
-                    break
-                found.append(match.group(1))
+                run.insert(0, above)
+                continue
+            if run:
                 break
             prior = _ENTRY.match(above)
             if prior and prior.group(1) in new:
                 continue
-            found.append(match.group(1))
             break
-        else:
+        if not run or not _rationale_ok(run, old_normalised):
             found.append(match.group(1))
     return found
 
 
 _ON_MAIN = [
-    "    # the L0 fence files",
+    "    # the L0 fence files, kept together because they move as a unit",
     '    "src/l0/shim.py",',
     '    "src/l0/halt.py",',
 ]
@@ -251,6 +304,42 @@ def test_a_new_comment_still_covers_the_block_beneath_it() -> None:
         '    "tests/test_w7.py",',
     ]
     assert _offenders(honest, _ON_MAIN) == []
+
+
+@pytest.mark.parametrize(
+    ("cover", "caught"),
+    [
+        ("    #", True),  # a bare hash satisfied "has a comment above it"
+        ("    # noqa", True),
+        ("    # 0", True),  # what a script emits when told to write one per line
+        (_ON_MAIN[0], True),  # verbatim copy of an existing comment
+        (_ON_MAIN[0] + ".", True),  # …one full stop away
+        (_ON_MAIN[0].replace("files", "files "), True),  # …one space away
+        ("    # W7 warden: its checker and regression cases land together", False),
+    ],
+)
+def test_the_cover_must_be_prose_written_for_this_change(
+    cover: str, caught: bool
+) -> None:
+    """Every one of these passed some earlier version of this check.
+
+    The rule went: any comment → any *new* comment → any comment one byte off.
+    Each loosening was found by someone other than the author, and each accepted
+    something no human would have typed. Six words and thirty characters is not
+    a definition of "a reason"; it is the floor a bulk-append script does not
+    clear.
+    """
+    block = _ON_MAIN + [cover, '    "src/sneaked_in.py",']
+    assert (_offenders(block, _ON_MAIN) == ["src/sneaked_in.py"]) is caught
+
+
+def test_a_trailing_comment_can_itself_be_the_reason() -> None:
+    """Teaching the parser that trailing comments exist, then rejecting them as
+    rationale, would make the most compact honest form a guaranteed failure."""
+    block = _ON_MAIN + [
+        '    "src/w7.py",  # W7 warden checker, arrives with its regression cases'
+    ]
+    assert _offenders(block, _ON_MAIN) == []
 
 
 def test_an_entry_with_a_trailing_token_is_still_seen() -> None:

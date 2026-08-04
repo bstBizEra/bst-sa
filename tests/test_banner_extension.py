@@ -461,6 +461,10 @@ def test_no_unrelated_modifications() -> None:
         "scripts/check-manifest-expiry.py",
         "tests/test_guard_rationale.py",
         "tests/test_manifest_expiry.py",
+        # The sidecar still documented the old 0/1/2/3 exit codes after the
+        # remap; REV found it, and noted the irony that this PR's own memory
+        # entry is about a grep whose file-type filter hid a .meta.yaml.
+        "scripts/check-manifest-expiry.meta.yaml",
     }
     anchor = frozenset({"AGENTS.md"})
     if not files & anchor:

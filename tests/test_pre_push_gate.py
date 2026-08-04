@@ -425,6 +425,7 @@ def test_no_unrelated_modifications() -> None:
         ("10", "[WARN] W5"),
         ("11", "[WARN] W5"),
         ("12", "[SKIP] W5"),
+        ("13", "[SKIP] W5"),  # keys dir unreadable — a malfunction, not "none here"
         # The codes below are NOT the checker's. 2 is what python3 returns for a
         # missing script and argparse for a bad flag; 1 is a bare exception.
         # While the checker used 0-3 these landed on "an L0 manifest has
@@ -458,6 +459,22 @@ def test_w5_reports_every_expiry_state(exit_code: str, marker: str) -> None:
         ("0640", "[WARN] W6"),
         ("0600", "[WARN] W6"),
         ("777junk", "[WARN] W6"),
+        # 0620 gives the group write but NOT read, so git makes the directory
+        # drwx-wS--- — the group cannot enter it and therefore cannot create a
+        # ref. Testing the write bit alone called this OK, the same failure as
+        # 0640. Creating a ref needs group rw, and git derives directory x from
+        # the read bit.
+        ("0620", "[WARN] W6"),
+        # git's real vocabulary: booleans are case-insensitive and include
+        # yes/on; 1=group and 2=all are numeric aliases. A hand-written word
+        # list made all of these false-alarm on a warden whose only value is
+        # that people read its output.
+        ("GROUP", "[OK]   W6"),
+        ("yes", "[OK]   W6"),
+        ("on", "[OK]   W6"),
+        ("2", "[OK]   W6"),
+        ("07777", "[OK]   W6"),
+        ("off", "[WARN] W6"),
     ],
 )
 def test_w6_reports_shared_repository_mode(mode: str, marker: str) -> None:

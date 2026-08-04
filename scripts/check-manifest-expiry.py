@@ -30,6 +30,8 @@ outside this set now mean the checker malfunctioned, and the caller says so.
     10  at least one is inside the warning window, none expired
     11  at least one has EXPIRED — the fence is already down for that seat
     12  no manifests found (a fresh clone, or CI: keys/ is gitignored)
+    13  the keys directory exists but cannot be read — a malfunction, NOT a
+        verdict. "I cannot see the fence" is not "there is no fence here."
 
 Usage
 -----
@@ -42,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -59,6 +62,7 @@ EXIT_OK = 0
 EXIT_WARN = 10
 EXIT_EXPIRED = 11
 EXIT_NO_MANIFESTS = 12
+EXIT_KEYS_UNREADABLE = 13
 
 SECONDS_PER_DAY = 86400
 
@@ -139,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
         help="print only when something needs attention",
     )
     args = parser.parse_args(argv)
+
+    if args.keys_dir.is_dir() and not os.access(args.keys_dir, os.R_OK | os.X_OK):
+        print(f"cannot read {args.keys_dir} — expiry NOT checked", file=sys.stderr)
+        return EXIT_KEYS_UNREADABLE
 
     statuses = collect(args.keys_dir, now=time.time())
     code = verdict(statuses, warn_days=args.warn_days)
