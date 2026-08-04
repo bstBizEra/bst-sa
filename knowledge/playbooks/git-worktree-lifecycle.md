@@ -225,7 +225,55 @@ running as the owning user inside a seat worktree.
 
 Checkable, cheaply: no `safe.directory` value may point inside `/opt/bst-sa`.
 
-## 10. Checklist
+## 10. Porcelain vs plumbing, and the one place it already bit
+
+From <https://git-scm.com/docs/git#_git_commands>, verbatim:
+
+> The interface (input, output, set of options and the semantics) to these
+> low-level commands are meant to be a lot more stable than Porcelain level
+> commands, because these commands are primarily for **scripted use**. The
+> interface to Porcelain commands on the other hand are **subject to change** in
+> order to improve the end user experience.
+
+What this repo actually scripts against, counted 2026-08-04:
+
+| command | layer | sites |
+| --- | --- | --- |
+| `git diff` | porcelain | 28 (the scope guards) |
+| `git rev-parse` | **plumbing** | 3 (the pre-push gate) |
+| `git ls-files` | **plumbing** | 3 |
+| `git remote`, `config` | ancillary | 6 |
+| `push`, `switch`, `show`, `log`, `add`, `init` | porcelain | 6 |
+
+**This is a documented risk, not a live defect, and it should not be turned into
+a 28-site migration.** Git is not about to change `git diff --name-only`, and
+rewriting working guards to `diff-tree` would be the over-engineering the Lean
+gate exists to prevent. The gate's structural resolution already uses `rev-parse`
+(`--git-dir`, `--git-common-dir`), which is the right instinct in the place it
+matters most.
+
+**Where it already cost something** is subtler than interface churn. `git branch
+--merged origin/main` reports this repo's live worktree branches as *unmerged*.
+They are merged. The repo squash-merges, so branch commits are never ancestors of
+`main`. Porcelain answered the question a human asks — *is this an ancestor?* —
+rather than the one a script needs — *did this content ship?* The working test is
+plumbing-shaped:
+
+```bash
+git diff --diff-filter=A --name-only origin/main..."$branch" \
+  | while read -r f; do git cat-file -e "origin/main:$f" || echo "MISSING $f"; done
+```
+
+**Rule of thumb: reach for plumbing when a script must be *right*, not when it
+must merely run.** Ref questions (`rev-parse`, `for-each-ref`, `show-ref`,
+`cat-file`, `merge-base --is-ancestor`, `check-ref-format`) are where the
+distinction pays; `git diff --name-only` in a test is not.
+
+Two plumbing commands worth knowing exist here: `git check-ref-format` validates
+a branch name before you create it, and `git hook run <name>` invokes a hook the
+way git itself does.
+
+## 11. Checklist
 
 Creating a seat:
 
