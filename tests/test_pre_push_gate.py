@@ -395,6 +395,14 @@ def test_no_unrelated_modifications() -> None:
         "scripts/check-manifest-expiry.py",
         "scripts/check-manifest-expiry.meta.yaml",
         "tests/test_manifest_expiry.py",
+        # The #420 warden remediation, this guard's own slice. AGENTS.md:68's
+        # amendment is corrected (core.sharedRepository does NOT cover
+        # linked-worktree metadata, so the promoted sg bst-agent rule is
+        # un-demoted); roadmap.html's two exact counts become floors after REV
+        # found both false; test_guard_rationale.py loses two bypasses.
+        "AGENTS.md",
+        "roadmap.html",
+        "tests/test_guard_rationale.py",
     }
     anchor = frozenset({"scripts/pre-push-gate.sh"})
     if not files & anchor:
