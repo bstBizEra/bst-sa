@@ -153,3 +153,106 @@ def test_the_promoted_rules_ledger_covers_every_promotion() -> None:
         f"  AGENTS.md: {[t[:60] for t in promotions]}\n"
         f"  ledger:    {rows}"
     )
+
+
+# ── The frozen Progress_Log (DEC-PROGRESS-LOG-001) ──────────────────────────────
+# docs/governance/Progress_Log.md is a legacy changelog bstSA declined to adopt.
+# It is kept for its history and frozen. "Frozen" is a claim the file makes about
+# itself, so by this file's own thesis it needs a consequence: the marker must
+# still be there, and the file must not have quietly grown new entries.
+
+#: The last entry written before the log was frozen.
+FREEZE_DATE = "2026-07-08"
+PROGRESS_LOG = "docs/governance/Progress_Log.md"
+
+#: The log uses TWO entry formats, and the bracket form is the majority one:
+#:      '## 2026-07-08 — …'            section heading      (6 entries)
+#:      '[2026-06-28T00:17Z] …'        timestamp line      (15 entries)
+#: some of the latter bold-wrapped ('**[2026-06-27T16:15Z] …'). Anchored at line
+#: start so inline mentions inside an entry *body* — "expires 2026-06-27T18:57Z"
+#: on a '- ' bullet — are not miscounted as entries. `[ \t]*` rather than `\s*`
+#: so the pattern cannot run across a newline and merge two lines into one match.
+_LOG_ENTRY = re.compile(r"^[ \t]*(?:## |\*{0,2}\[)(\d{4}-\d{2}-\d{2})", re.M)
+
+#: Entries present at the freeze: 6 headings + 15 timestamps. Pinned as a FLOOR,
+#: not as "some dates parsed". The first version of this check matched only the
+#: '## ' form, so it found 6 of 21 — non-empty, green, and blind to the format
+#: most of the file is written in. An append in the house style would have sailed
+#: through. A floor makes any future narrowing of the pattern fail loudly instead
+#: of quietly guarding less, which is the failure mode this whole file exists for.
+FROZEN_ENTRY_COUNT = 21
+
+#: A tracked file citing a doc that no clone contained is the defect that got
+#: these three files committed. Keep the citations resolving. (path -> cited doc)
+_CITATIONS = {
+    "scripts/refresh-gitea-mirror.meta.yaml": PROGRESS_LOG,
+    "knowledge/playbooks/spec-delta-steering.md": (
+        "docs/research/loop-engineering-ng-2026-07.md"
+    ),
+}
+
+
+@pytest.mark.self_description
+def test_the_progress_log_still_declares_itself_frozen() -> None:
+    """Strip the header and the file reads as an official, current log again.
+
+    It sits in docs/governance/ next to the authoritative standards, so the
+    header is the only thing distinguishing "preserved history" from "the record
+    of what we do". That makes it worth a check rather than trust.
+    """
+    text = _read(PROGRESS_LOG)
+    assert "FROZEN" in text.split("\n\n")[0], (
+        f"{PROGRESS_LOG} no longer opens with its FROZEN marker. Without it the "
+        f"file reads as a current, official log of bstSA work, which it is not — "
+        f"see DEC-PROGRESS-LOG-001."
+    )
+    assert "memory.md" in text[:2000], (
+        f"{PROGRESS_LOG}'s header must name memory.md as the canonical record. "
+        f"Saying a file is not canonical without saying what is leaves a reader "
+        f"nowhere to go."
+    )
+
+
+@pytest.mark.self_description
+def test_the_progress_log_gained_no_entries_after_the_freeze() -> None:
+    """ "Do not append" is only true until someone appends.
+
+    Checks the dates rather than a content hash: a hash would fail on a typo fix
+    and catch nothing this misses. A new dated entry is the actual violation.
+
+    Both entry formats are matched. Covering only the '## ' headings — as the
+    first version of this did — enforced the freeze against 6 of 21 entries and
+    left the log's dominant '[…T…]' style unguarded, so an append written the way
+    the file is mostly written would have passed in silence.
+    """
+    dates = _LOG_ENTRY.findall(_read(PROGRESS_LOG))
+    assert len(dates) >= FROZEN_ENTRY_COUNT, (
+        f"parsed {len(dates)} dated entries from {PROGRESS_LOG}, but it held "
+        f"{FROZEN_ENTRY_COUNT} when frozen. Entries cannot go down in a frozen "
+        f"file, so the pattern has stopped seeing some of them and this check is "
+        f"now guarding less than it claims. Fix the pattern, not the number."
+    )
+    after = sorted({d for d in dates if d > FREEZE_DATE})
+    assert not after, (
+        f"{PROGRESS_LOG} is frozen at {FREEZE_DATE} but carries entries dated "
+        f"{after}. New work is recorded in memory.md (an `rrr` entry) and the "
+        f"issue trail, not here — see DEC-PROGRESS-LOG-001."
+    )
+
+
+@pytest.mark.self_description
+@pytest.mark.parametrize(("citing", "cited"), sorted(_CITATIONS.items()))
+def test_docs_cited_by_tracked_files_exist(citing: str, cited: str) -> None:
+    """These three docs were untracked for a month while tracked files cited them.
+
+    So the citations pointed at nothing in any clone, and nothing said so. This
+    is that gap closed for the two known citations.
+    """
+    assert cited in _read(citing), (
+        f"{citing} no longer cites {cited}; drop the pair from _CITATIONS rather "
+        f"than leaving a check that passes by testing nothing."
+    )
+    assert (REPO_ROOT / cited).exists(), (
+        f"{citing} cites {cited}, which does not exist. A tracked file pointing "
+        f"at an absent doc is how these records went a month unnoticed."
+    )
