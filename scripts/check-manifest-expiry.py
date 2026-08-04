@@ -17,12 +17,21 @@ So this reports; it never signs. Wired into the pre-push gate as W5 it prints a
 countdown on every push, which is the smallest thing that turns "expired 19 days
 ago" into something a human sees while there is still time to act.
 
-Exit codes are the interface (the callers are shell, not Python):
+Exit codes are the interface (the callers are shell, not Python).
 
-    0  every manifest has more than --warn-days left
-    1  at least one is inside the warning window, none expired
-    2  at least one has EXPIRED — the fence is already down for that seat
-    3  no manifests found (a fresh clone, or CI: keys/ is gitignored)
+They start at 10 deliberately. The first version used 0/1/2/3, and **2 is also
+what `python3` returns for a missing script file and what `argparse` returns for
+a bad flag** — so a renamed script, a `SyntaxError`, or a typo'd option made the
+gate announce "an L0 manifest has EXPIRED" and send the operator to re-sign
+something it had never opened. A wrong instruction is worse than none. Codes
+outside this set now mean the checker malfunctioned, and the caller says so.
+
+    0   every manifest has more than --warn-days left
+    10  at least one is inside the warning window, none expired
+    11  at least one has EXPIRED — the fence is already down for that seat
+    12  no manifests found (a fresh clone, or CI: keys/ is gitignored)
+    13  the keys directory exists but cannot be read — a malfunction, NOT a
+        verdict. "I cannot see the fence" is not "there is no fence here."
 
 Usage
 -----
@@ -35,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -48,9 +58,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WARN_DAYS = 3
 
 EXIT_OK = 0
-EXIT_WARN = 1
-EXIT_EXPIRED = 2
-EXIT_NO_MANIFESTS = 3
+#: Deliberately above python3/argparse's own 1 and 2 — see the module docstring.
+EXIT_WARN = 10
+EXIT_EXPIRED = 11
+EXIT_NO_MANIFESTS = 12
+EXIT_KEYS_UNREADABLE = 13
 
 SECONDS_PER_DAY = 86400
 
@@ -131,6 +143,22 @@ def main(argv: list[str] | None = None) -> int:
         help="print only when something needs attention",
     )
     args = parser.parse_args(argv)
+
+    # Ask the filesystem instead of pre-judging with is_dir(). is_dir() is False
+    # for a symlink loop and for keys/ being a regular file, so both fell through
+    # to an empty glob and reported "no manifests present" — the malfunction-as-
+    # verdict this code exists to prevent, one boundary further down. Only a
+    # genuinely absent path is a verdict; everything else that fails is a fault.
+    try:
+        os.scandir(args.keys_dir).close()
+    except FileNotFoundError:
+        pass  # absent → EXIT_NO_MANIFESTS below, which is the honest answer
+    except OSError as exc:
+        print(
+            f"cannot read {args.keys_dir} ({exc.strerror}) — expiry NOT checked",
+            file=sys.stderr,
+        )
+        return EXIT_KEYS_UNREADABLE
 
     statuses = collect(args.keys_dir, now=time.time())
     code = verdict(statuses, warn_days=args.warn_days)

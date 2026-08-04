@@ -395,6 +395,14 @@ def test_no_unrelated_modifications() -> None:
         "scripts/check-manifest-expiry.py",
         "scripts/check-manifest-expiry.meta.yaml",
         "tests/test_manifest_expiry.py",
+        # The #420 warden remediation, this guard's own slice. AGENTS.md:68's
+        # amendment is corrected (core.sharedRepository does NOT cover
+        # linked-worktree metadata, so the promoted sg bst-agent rule is
+        # un-demoted); roadmap.html's two exact counts become floors after REV
+        # found both false; test_guard_rationale.py loses two bypasses.
+        "AGENTS.md",
+        "roadmap.html",
+        "tests/test_guard_rationale.py",
     }
     anchor = frozenset({"scripts/pre-push-gate.sh"})
     if not files & anchor:
@@ -414,10 +422,19 @@ def test_no_unrelated_modifications() -> None:
     ("exit_code", "marker"),
     [
         ("0", "[OK]   W5"),
-        ("1", "[WARN] W5"),
-        ("2", "[WARN] W5"),
-        ("3", "[SKIP] W5"),
-        ("127", "[SKIP] W5"),  # checker missing → say so, do not claim "valid"
+        ("10", "[WARN] W5"),
+        ("11", "[WARN] W5"),
+        ("12", "[SKIP] W5"),
+        ("13", "[SKIP] W5"),  # keys dir unreadable — a malfunction, not "none here"
+        ("99", "[SKIP] W5"),  # any unknown code is a fault, never a verdict
+        # The codes below are NOT the checker's. 2 is what python3 returns for a
+        # missing script and argparse for a bad flag; 1 is a bare exception.
+        # While the checker used 0-3 these landed on "an L0 manifest has
+        # EXPIRED" and sent the operator to re-sign a fence nothing had opened.
+        # A malfunction must never be reported as a verdict.
+        ("1", "[SKIP] W5"),
+        ("2", "[SKIP] W5"),
+        ("127", "[SKIP] W5"),
     ],
 )
 def test_w5_reports_every_expiry_state(exit_code: str, marker: str) -> None:
@@ -431,8 +448,46 @@ def test_w5_reports_every_expiry_state(exit_code: str, marker: str) -> None:
     [
         ("group", "[OK]   W6"),
         ("0660", "[OK]   W6"),  # git also accepts an octal mode
+        ("660", "[OK]   W6"),  # …with or without the leading zero
         ("", "[WARN] W6"),  # never set — the #413 state
         ("umask", "[WARN] W6"),  # git's explicit "not shared" value
+        # Octal modes are checked digit by digit. These are legal git values
+        # whose GROUP field carries no write bit — i.e. the #413 state spelled
+        # differently. The first W6 matched [0-7][0-7][0-7]* and reported OK for
+        # all three, green-lighting exactly what it exists to catch. A repo with
+        # 0640 creates refs/heads/feat as drwxr-s---, which is the shape that
+        # blocked a fenced seat at `git branch`.
+        ("0640", "[WARN] W6"),
+        ("0600", "[WARN] W6"),
+        ("777junk", "[WARN] W6"),
+        # 0620 gives the group write but NOT read, so git makes the directory
+        # drwx-wS--- — the group cannot enter it and therefore cannot create a
+        # ref. Testing the write bit alone called this OK, the same failure as
+        # 0640. Creating a ref needs group rw, and git derives directory x from
+        # the read bit.
+        ("0620", "[WARN] W6"),
+        # git's real vocabulary, matched the way git matches it. Only the
+        # BOOLEANS are case-insensitive; the named modes go through strcmp. An
+        # earlier fix lower-cased everything and pinned ("GROUP", OK) here —
+        # wrong in the worst direction: git dies with "fatal: bad boolean config
+        # value 'GROUP'", so the gate printed its healthiest verdict over a repo
+        # where every git command fails. Verified one fresh repo per value
+        # against git 2.34.1; all 22 now agree with git.
+        ("GROUP", "[WARN] W6"),
+        ("ALL", "[WARN] W6"),
+        ("World", "[WARN] W6"),
+        ("TRUE", "[OK]   W6"),  # booleans ARE case-insensitive
+        ("yes", "[OK]   W6"),
+        ("on", "[OK]   W6"),
+        ("1", "[OK]   W6"),
+        ("2", "[OK]   W6"),
+        ("0", "[WARN] W6"),
+        ("everybody", "[OK]   W6"),
+        ("07777", "[OK]   W6"),
+        ("off", "[WARN] W6"),
+        # git REQUIRES the owner field to be rw and fatals on 0060. Checking
+        # only the group bits called it healthy.
+        ("0060", "[WARN] W6"),
     ],
 )
 def test_w6_reports_shared_repository_mode(mode: str, marker: str) -> None:
@@ -448,9 +503,9 @@ def test_w6_reports_shared_repository_mode(mode: str, marker: str) -> None:
 @pytest.mark.parametrize(
     "env",
     [
-        {"BST_MANIFEST_EXIT": "2"},  # a manifest has expired
+        {"BST_MANIFEST_EXIT": "11"},  # a manifest has expired
         {"BST_SHARED_MODE": ""},  # sharedRepository unset
-        {"BST_MANIFEST_EXIT": "2", "BST_SHARED_MODE": ""},  # both at once
+        {"BST_MANIFEST_EXIT": "11", "BST_SHARED_MODE": ""},  # both at once
     ],
 )
 def test_the_advisory_wardens_never_change_the_exit_code(env: dict[str, str]) -> None:

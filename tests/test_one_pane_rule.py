@@ -467,6 +467,18 @@ def test_no_unrelated_modifications() -> None:
         # carries the same patterns so the protection survives its deletion.
         "keys/.gitignore",
         "tests/test_keys_are_ignored.py",
+        # The #420 warden remediation. An independent REV pass found W5, W6
+        # and the #410 rationale check each green-lighting the defect it was
+        # built to catch; these three files carry the fixes and their
+        # regression cases. Unrelated to this guard's own subject — they land
+        # here only because a cross-cutting fix touches scripts/ and tests/.
+        "scripts/check-manifest-expiry.py",
+        "tests/test_guard_rationale.py",
+        "tests/test_manifest_expiry.py",
+        # The sidecar still documented the old 0/1/2/3 exit codes after the
+        # remap; REV found it, and noted the irony that this PR's own memory
+        # entry is about a grep whose file-type filter hid a .meta.yaml.
+        "scripts/check-manifest-expiry.meta.yaml",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:

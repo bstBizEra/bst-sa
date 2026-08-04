@@ -141,3 +141,26 @@ def test_the_checker_watches_the_same_files_the_operator_renews() -> None:
         "appears in refresh-manifests.py. The countdown and the renewal would be "
         "looking at different sets of files, and nothing else would notice."
     )
+
+
+def test_the_exit_codes_do_not_collide_with_the_interpreter_s_own() -> None:
+    """1 and 2 must stay free — they are python3's and argparse's, not ours.
+
+    The caller is a shell gate that reads the number and speaks for the fence.
+    While EXPIRED was 2, a renamed script, a bad flag or a SyntaxError all
+    produced "an L0 manifest has EXPIRED" and sent the operator to re-sign a
+    healthy fence. A wrong instruction is worse than none, so a malfunction has
+    to be unrepresentable as a verdict.
+    """
+    verdicts = {
+        checker.EXIT_OK,
+        checker.EXIT_WARN,
+        checker.EXIT_EXPIRED,
+        checker.EXIT_NO_MANIFESTS,
+    }
+    assert verdicts.isdisjoint({1, 2}), (
+        f"a verdict code collides with python3/argparse: {sorted(verdicts & {1, 2})}"
+    )
+    assert len(verdicts) == 4, (
+        "two verdicts share a code — the gate cannot tell them apart"
+    )
