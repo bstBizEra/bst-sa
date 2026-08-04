@@ -88,13 +88,24 @@ happened, and what checks it today.
 | **assign** | seat owns its worktree; L0 manifest unexpired | manifests sat 19 days expired (#405); cross-user gitdir refusals (rule 68) | W5, advisory |
 | **work** | no stale rebase state; not far behind `main` | `agents/2` was 47 commits behind and stalled the self-driving loop | W2 (rebase only); freshness is a playbook, not a check |
 | **publish** | branch pushed before the PR is opened; scope guards updated | SK-002: `gh pr create` → "No commits between main and branch" | W3 (mergeability only) |
-| **reap** | worktree removed, branch deleted, refs pruned | 9 stale worktrees, ~110 branches, 238 dangling commits | **none** |
+| **reap** | worktree removed, branch deleted, refs pruned | 9 stale worktrees, ~110 branches, 238 dangling commits | **partial — git's, not ours** (see below) |
 
-**The two unowned stages are the first and the last.** Everything in between has
-at least advisory coverage. Provisioning has no gate at the moment of creation,
-only a warning at the next push — which is why a worktree can exist for hours in
-a state that would block a seat. Reaping has nothing at all, which is why the
-fleet only ever grows.
+**Provisioning is unowned outright.** There is no gate at the moment of
+creation, only a W6 warning at the next push — which is why a worktree can exist
+for hours in a state that would block a seat.
+
+> **Correction, 2026-08-04**, after reading the official reference
+> (<https://git-scm.com/docs/git-worktree>). The row above originally read
+> **none** for reap. That was wrong. Git reaps the administrative files of
+> worktrees **whose directory is missing**, on `gc`, after
+> `gc.worktreePruneExpire` — unset here, so the default `3.months.ago` applies —
+> and `git worktree prune` does it on demand. What git deliberately never reaps
+> is what this repo actually accumulates: worktrees that still **exist** but are
+> finished (9 of 10), and **branches** (~110). Nor does `git worktree list
+> --porcelain`'s `prunable` field flag them, since their directories are all
+> present. The accurate claim is *reaping is owned by git for one case and by
+> nobody for the cases that matter here*. Operational detail:
+> `knowledge/playbooks/git-worktree-lifecycle.md`.
 
 ## 3. Why `core.sharedRepository` cannot be the answer
 
@@ -195,13 +206,22 @@ not.
    a worktree under the fence with the right owner and mode, versus hardening
    every caller. There is currently **no code path in this repo that creates a
    worktree** — every one was made by hand, which is why they disagree.
-3. **What is the reap rule?** Not `--merged` (§Method). The defensible test is
+   Whatever is built must use `git worktree add --lock`, which the manual states
+   is `lock` "**without a race condition**"; locking afterwards is a second
+   step that can lose.
+3. **Should the three seats be locked?** `lock` blocks prune, move *and*
+   delete. **0 of 10 worktrees here are locked**, so a cleanup pass that removes
+   a seat directory and prunes would take the seat with it. Against that:
+   a locked worktree needs `unlock` (or `-f` twice) to retire, which is friction
+   on a path the loop uses often. This is a real trade, not an oversight to
+   correct silently.
+4. **What is the reap rule?** Not `--merged` (§Method). The defensible test is
    *the remote branch is gone AND every file the branch adds is present in
    `origin/main`* — the check used in §1, which is squash-safe.
-4. **Nested worktrees: intended or accidental?** Five exist. `agents/` is
+5. **Nested worktrees: intended or accidental?** Five exist. `agents/` is
    gitignored wholesale (`.gitignore:81`), so they are invisible to status. No
    document mentions the pattern.
-5. **Does the fence hold on Windows?** The user fence, POSIX modes and `sg
+6. **Does the fence hold on Windows?** The user fence, POSIX modes and `sg
    bst-agent` are WSL2-only by design (`CLAUDE.md`), while the L0 gate now runs
    natively on Windows (#402). What replaces the fence there is undefined.
 
