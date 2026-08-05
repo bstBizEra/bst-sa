@@ -140,7 +140,7 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
-**v0.42.0 — the fence, checked rather than asserted.** BST-SA now runs natively on Windows;
+**v0.42.1 — the fence, checked rather than asserted.** BST-SA now runs natively on Windows;
 the L0 gate refuses shell-escape forms before consulting any capability, so a broad grant
 cannot buy past it; and the pre-push gate scans `.git` for the group-writable *property*
 rather than trusting the setting. The `bst-coffee` product is complete, and the three-agent
