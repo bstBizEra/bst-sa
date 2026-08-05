@@ -3,6 +3,18 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.43.1] — 2026-08-05
+
+### Fixed
+
+- **The `bst-coffee` command never ran.** `[project.scripts]` declared
+  `bst_coffee.cli:app`; there has never been an `app` in `cli.py`, so the
+  installed console script raised `ImportError` on every invocation. Now points
+  at `cli:main`. 986 tests passed over this for the entire life of the entry
+  point — they all call `main()` directly, and nothing ever went through the
+  command a user types. `tests/test_entry_points.py` now resolves every declared
+  script *and* executes it.
+
 ## [0.43.0] — 2026-08-05
 
 ### Added
