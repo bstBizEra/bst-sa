@@ -26,6 +26,7 @@ bug, but not e.g. a `main` whose signature a console script cannot call.
 from __future__ import annotations
 
 import importlib
+import os
 import shutil
 import subprocess
 import sys
@@ -72,8 +73,6 @@ def test_installed_console_script_runs(name: str) -> None:
     """
     executable = shutil.which(name)
     if executable is None:
-        import os
-
         if os.environ.get("GITHUB_ACTIONS") == "true":
             pytest.fail(
                 f"{name} is not on PATH in CI, where the package is installed. "
@@ -89,6 +88,36 @@ def test_installed_console_script_runs(name: str) -> None:
         f"stderr: {result.stderr.strip()[:500]}"
     )
     assert result.stdout.strip(), f"`{name} --help` printed nothing"
+
+
+@pytest.mark.parametrize("name", sorted(_declared_scripts()))
+def test_console_script_survives_a_legacy_windows_console(name: str) -> None:
+    """`--help` must not die on a console that cannot encode its own help text.
+
+    The help strings use `→`, `×`, `∞` and `⚠`, and they carry meaning —
+    "farm-gate → EXW → FOB" is the build-up. A legacy Windows console defaults
+    to cp1252, which encodes none of them, so the very first command a new user
+    types exited 1 with `UnicodeEncodeError` and no output. Caught by the CI
+    Windows leg on the same PR that fixed the entry point — the check found a
+    second bug behind the first.
+
+    `PYTHONIOENCODING=cp1252` reproduces it on any platform, which is what makes
+    this a regression test rather than a Windows-only hope.
+    """
+    executable = shutil.which(name)
+    if executable is None:
+        pytest.skip(f"{name} not on PATH — run `uv sync`")
+    result = subprocess.run(
+        [executable, "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+    )
+    assert result.returncode == 0, (
+        f"`{name} --help` exited {result.returncode} under a cp1252 console.\n"
+        f"stderr: {result.stderr.strip()[:400]}"
+    )
 
 
 def test_the_interpreter_can_run_the_module_target() -> None:
