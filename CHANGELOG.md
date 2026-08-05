@@ -3,6 +3,18 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.42.1] — 2026-08-05
+
+### Fixed
+
+- **W8 · `safe.directory` must not name a path inside the repo.** The fence
+  around `agents/1-3` *is* git's "detected dubious ownership" refusal. A single
+  `safe.directory` line in `~/.gitconfig` had turned it off for `agents/2` and
+  nothing else, so the fence held on two seats and was open on the third with
+  nothing reporting the difference. The entry is removed and the gate now warns
+  on any entry inside the repo — reading all three config scopes, since a
+  system-scope entry is invisible to `--global` (#429).
+
 ## [0.42.0] — 2026-08-05
 
 **A catch-up release.** The version sat at `0.41.0` from 2026-07-08 while seven
