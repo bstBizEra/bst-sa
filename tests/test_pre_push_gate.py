@@ -519,28 +519,36 @@ def test_w6_reports_shared_repository_mode(mode: str, marker: str) -> None:
         ("/mnt/c/laragon/www/bstAH", "[OK]   W8"),
         ("/opt/other-repo\n/srv/thing", "[OK]   W8"),
         # The repo root itself, and any path under it.
-        ("/opt/bst-sa", "[WARN] W8"),
-        ("/opt/bst-sa/agents/2", "[WARN] W8"),
-        ("/opt/bst-sa/agents/1/.wt-x", "[WARN] W8"),
+        ("{root}", "[WARN] W8"),
+        ("{root}/agents/2", "[WARN] W8"),
+        ("{root}/agents/1/.wt-x", "[WARN] W8"),
         # `*` disables ownership checking everywhere, which is strictly worse
         # than naming this repo, so it must not slip through a path-prefix test.
         ("*", "[WARN] W8"),
         # A path that merely SHARES A PREFIX is not inside the repo.
-        # "/opt/bst-sa-legacy".startswith("/opt/bst-sa") is True, and a naive
+        # "<root>-legacy".startswith("<root>") is True, and a naive
         # prefix check would warn about an unrelated repo — noise that trains
         # people to ignore the line.
-        ("/opt/bst-sa-legacy", "[OK]   W8"),
+        ("{root}-legacy", "[OK]   W8"),
         # Mixed: one bad entry among good ones must still fire.
-        ("/opt/other\n/opt/bst-sa/agents/2\n/srv/x", "[WARN] W8"),
+        ("/opt/other\n{root}/agents/2\n/srv/x", "[WARN] W8"),
     ],
 )
 def test_w8_reports_safe_directory_entries_inside_the_repo(
     safe_dirs: str, marker: str
 ) -> None:
-    """Entries inside the repo warn; entries elsewhere, and near-misses, do not."""
-    result = _run({"BST_SAFE_DIRS": safe_dirs.replace("\\n", "\n")})
+    """Entries inside the repo warn; entries elsewhere, and near-misses, do not.
+
+    `{root}` is substituted with the ACTUAL repo root. Hardcoding /opt/bst-sa
+    passed locally and failed in CI, where the checkout lives under
+    /home/runner/work — the test was asserting about this machine rather than
+    about the gate. CI is the only place the two paths differ, so it was the
+    only thing that could catch it.
+    """
+    resolved = safe_dirs.replace("{root}", str(REPO_ROOT)).replace("\\n", "\n")
+    result = _run({"BST_SAFE_DIRS": resolved})
     assert marker in result.stdout + result.stderr, (
-        f"safe.directory={safe_dirs!r} expected {marker}"
+        f"safe.directory={resolved!r} expected {marker}"
     )
 
 
@@ -552,7 +560,7 @@ def test_w8_never_blocks_the_push() -> None:
     W2, W3 and W4 as well. A gate that can only be obeyed by being disabled is
     worse than no gate.
     """
-    result = _run({"BST_SAFE_DIRS": "/opt/bst-sa/agents/2", "BST_MANIFEST_EXIT": "0"})
+    result = _run({"BST_SAFE_DIRS": f"{REPO_ROOT}/agents/2", "BST_MANIFEST_EXIT": "0"})
     assert "[WARN] W8" in result.stderr
     assert result.returncode == 0
 
