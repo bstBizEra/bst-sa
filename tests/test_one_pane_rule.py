@@ -484,6 +484,12 @@ def test_no_unrelated_modifications() -> None:
         # is half this guard's anchor — so every release touches it whether or
         # not the release has anything to do with the one-pane rule.
         "tests/test_version_policy.py",
+        # #417 Phase 0. Lands in THIS guard's diff only because the release it
+        # ships with edits memory.md's Status line, and memory.md is half this
+        # guard's anchor — the shape ADR-0008 is about.
+        "scripts/cross-repo-facts.py",
+        "scripts/cross-repo-facts.meta.yaml",
+        "tests/test_cross_repo_claims.py",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:
