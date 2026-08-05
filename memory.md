@@ -2231,3 +2231,81 @@ regenerates it. `AGENTS.md:61` already carries this in its provenance — `uv.lo
 woke all six L0 guards in PR #114 — and it is worth noting that the rule's own
 worked example reproduced exactly, a year of PRs later, on the first release
 after it was written.
+
+## rrr — session-2026-08-05 close: the checks turned on their author, and the front door was unlocked
+
+> Closing retrospective for the queue-clearing session: #401, #405, #421, #429
+> closed; #404 and #417 left open on purpose; twelve PRs merged; v0.42.0 →
+> v0.43.1. 2026-08-05.
+
+**The product's front door had never opened, and nothing noticed.** Asked to
+leave the project runnable, I ran it instead of trusting the suite:
+`uv run bst-coffee --help` → `ImportError: cannot import name 'app'`.
+`[project.scripts]` had declared `bst_coffee.cli:app` and **there has never been
+an `app` in `cli.py`** — `git log -S'app ='` over that file returns nothing. The
+installed console script failed on every invocation for the entire life of the
+entry point, while 986 tests passed over it, because every one of them calls
+`main()` directly. **A test that imports the module is not a test that the
+package ships a working command.** The suite covered the code and not the
+product. Nothing in the session's measurements would have found this; only
+typing the command did.
+
+**Three checks I wrote fired on me within two hours of writing them.** The #432
+version check demanded a bump on #437 and again on #439 — both times correctly,
+both times because I had touched `scripts/` and forgotten. The `self_description`
+markers turned red on every one of the three version bumps, catching README,
+`memory.md` Status and `roadmap.html` the instant they went stale. And the
+roadmap open-issue check fired **four times**, each time within a minute of my
+closing an issue, including once on my own replacement text — I cited #426 in the
+live backlog an hour after it closed. **The best evidence a check works is that
+it catches its author, and the only reason these could is that they run in CI
+rather than on my say-so.**
+
+**The one I could not have caught locally.** W8's tests hardcoded
+`/opt/bst-sa`. They passed here and failed on both CI legs, where the checkout is
+`/home/runner/work/bst-sa/bst-sa` — the test was asserting something about *this
+machine* rather than about the gate. CI was the only place the two paths differ,
+so it was the only thing that could see it. Local green over a machine-specific
+assumption is indistinguishable from correct.
+
+**A method change that stuck.** `uv run pytest` skips the roadmap check silently;
+`GITHUB_ACTIONS=true uv run pytest` runs it. I switched mid-session and it caught
+things before push twice. **The default local run reports green over a check it
+is not running**, which is the previous rrr's lesson arriving as a habit rather
+than a note.
+
+**Subagents were right about facts and wrong about one number, and the wrong one
+was the one I nearly published.** Four investigations returned findings I
+verified independently; three held exactly. The fourth reported "27 pure
+allowlist-widening commits, +1,502 lines"; I measured **7 commits / 52 lines** on
+`main`. The gap is squash-merge — it counted across all refs including pre-squash
+branch commits. Both numbers are defensible and neither measures the churn, so I
+dropped the metric from the #404 comment rather than publish a 20× disagreement.
+**The 94.9% redundancy figure needed no help, which is why it was safe to keep.**
+
+**My first instinct on #404 was wrong and checking cost five minutes.** Sixteen
+guard pairs have byte-identical allowlists, so deleting the duplicates looks
+free. It is not: identical `expected` sets with *different* `anchor` sets fire on
+different branches, and deleting one loses coverage. **The duplication is in the
+data, not in the guards.** ADR-0008 says so explicitly, because the obvious fix
+is the one a reader will reach for.
+
+**#429 was closed by removing something, not by adding something.** The
+`safe.directory` line had no provenance — no issue, no comment, no commit
+explains what needed it. I removed it rather than documenting-and-keeping,
+because a fence with an unexplained hole is worse than a fence that fails loudly:
+if some workflow depended on it, it now says so. Re-adding is one command. W8
+watches the class.
+
+**Two issues stayed open on purpose, and that is the work.** #404 wants a model
+decision that presumes SARCHI; #417's Phase 1 and 3 are runnable but their
+acceptance criteria are held by SARCHI and are not in this repo. Completing
+either without them means **inventing the bar**, which is precisely what #408 was
+filed against. Shipping Phase 0 and stopping is the whole of what could honestly
+be done.
+
+**The gap in my own check, recorded rather than patched.** #432's version check
+watches `src/` and `scripts/`. The entry-point fix is a `pyproject.toml`
+packaging change — a shipped behaviour change it cannot see — so it demanded
+nothing. Widening the prefixes inside the packaging PR would have been a fix
+smuggled into an unrelated change; it belongs in its own.
