@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pre-push-gate.sh — 5-check gate before pushing or opening a PR.
+# pre-push-gate.sh — 6-check gate before pushing or opening a PR.
 #
 # Checks (all independent; all failures reported before exit):
 #   W2  stale-rebase-state   .git/rebase-merge or .git/rebase-apply must not exist
@@ -7,6 +7,7 @@
 #   W3  mergeability-API     --pr N: gh api repos/.../pulls/N mergeable_state=clean
 #   W5  L0-manifest-expiry   ADVISORY: countdown to manifest expiry (never blocks)
 #   W6  shared-repo-mode     ADVISORY: core.sharedRepository must stay group-sharing
+#   W8  safe-directory       ADVISORY: no safe.directory entry may point inside the repo
 #
 # Usage: bash scripts/pre-push-gate.sh [--pr <PR_NUMBER>]
 # Exit:  0 = all enabled checks pass.  1 = one or more checks failed.
@@ -19,6 +20,7 @@
 #   BST_REPO         owner/repo slug for W3 (default: bstBizEra/bst-sa)
 #   BST_MANIFEST_EXIT exit code for W5 (overrides check-manifest-expiry.py)
 #   BST_SHARED_MODE   core.sharedRepository value for W6 (overrides git config)
+#   BST_SAFE_DIRS     newline-sep safe.directory values for W8 (overrides git config)
 set -u
 
 REPO_ROOT="${BST_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -283,6 +285,62 @@ else
         printf 'BST-GATE [OK]   W6: all %s directories under %s are group rw\n' \
             "$(find "$GIT_COMMON_DIR" -type d 2>/dev/null | wc -l)" "$GIT_COMMON_DIR"
     fi
+fi
+
+# ── W8: safe.directory must not name a path inside this repo ───────────────────
+#
+# The fence around agents/1-3 is a POSIX user: the worktrees are owned by
+# `bst-agent`, so a coach-shell git command inside one dies with "detected
+# dubious ownership". That refusal IS the fence.
+#
+# A single `safe.directory` line disables it for one path, silently and
+# asymmetrically. Measured 2026-08-04: ~/.gitconfig named agents/2, so seats 1
+# and 3 refused a vily git command and seat 2 accepted it — all three owned by
+# bst-agent, nothing reporting the difference. AGENTS.md:68 names this exact
+# mechanism ("never patch around it with blanket safe.directory from the wrong
+# user"). The entry was not blanket, which is presumably how it felt fine to
+# whoever hit the error and wanted to get on with the task. That is the failure
+# mode: a fence bypassed one path at a time, by the person it constrains, at
+# the moment it does its job.
+#
+# It lives in untracked ~/.gitconfig, outside the repo, so CI can never see it —
+# the same blind spot as core.sharedRepository (W6) and the gitignored manifests
+# (#426). This gate is the only surface that sees operator-local state.
+#
+# All THREE scopes are read. A system-scope entry would be invisible to
+# `--global`, and "I only checked where I expected it" is how the last three of
+# these went unnoticed.
+if [ -n "${BST_SAFE_DIRS+x}" ]; then
+    SAFE_DIRS="$BST_SAFE_DIRS"                  # test injection
+else
+    SAFE_DIRS="$(
+        { git config --system --get-all safe.directory 2>/dev/null
+          git config --global --get-all safe.directory 2>/dev/null
+          git config --local  --get-all safe.directory 2>/dev/null
+        } | sort -u
+    )"
+fi
+W8_HITS=""
+if [ -n "$SAFE_DIRS" ]; then
+    while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        case "$entry" in
+            # `*` disables the check globally — worse than naming this repo.
+            '*') W8_HITS="$W8_HITS$entry (disables ownership checking everywhere)
+" ;;
+            "$REPO_ROOT"|"$REPO_ROOT"/*) W8_HITS="$W8_HITS$entry
+" ;;
+        esac
+    done <<EOF
+$SAFE_DIRS
+EOF
+fi
+if [ -n "$W8_HITS" ]; then
+    printf 'BST-GATE [WARN] W8: safe.directory names %s path(s) inside this repo, so the bst-agent ownership fence is off for them while it holds elsewhere (see #429, AGENTS.md:68):\n%s' \
+        "$(printf '%s' "$W8_HITS" | grep -c .)" "$W8_HITS" >&2
+    printf 'BST-GATE [WARN] W8: remove with  git config --global --unset-all safe.directory <path>\n' >&2
+else
+    printf 'BST-GATE [OK]   W8: no safe.directory entry points inside %s\n' "$REPO_ROOT"
 fi
 
 exit "$FAILED"

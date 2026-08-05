@@ -500,6 +500,63 @@ def test_w6_reports_shared_repository_mode(mode: str, marker: str) -> None:
     assert marker in result.stdout + result.stderr
 
 
+# --- W8: safe.directory must not disable the ownership fence (#429) ---
+#
+# The fence around agents/1-3 IS the "dubious ownership" refusal: the worktrees
+# are owned by bst-agent, so a coach-shell git command inside one dies. One
+# safe.directory line turns that off for one path.
+#
+# Measured 2026-08-04: ~/.gitconfig named agents/2, so seats 1 and 3 refused a
+# vily git command and seat 2 accepted it — all three owned by bst-agent, and
+# nothing anywhere reported the difference.
+
+
+@pytest.mark.parametrize(
+    ("safe_dirs", "marker"),
+    [
+        # Clean: entries for OTHER repos are none of this gate's business.
+        ("", "[OK]   W8"),
+        ("/mnt/c/laragon/www/bstAH", "[OK]   W8"),
+        ("/opt/other-repo\n/srv/thing", "[OK]   W8"),
+        # The repo root itself, and any path under it.
+        ("/opt/bst-sa", "[WARN] W8"),
+        ("/opt/bst-sa/agents/2", "[WARN] W8"),
+        ("/opt/bst-sa/agents/1/.wt-x", "[WARN] W8"),
+        # `*` disables ownership checking everywhere, which is strictly worse
+        # than naming this repo, so it must not slip through a path-prefix test.
+        ("*", "[WARN] W8"),
+        # A path that merely SHARES A PREFIX is not inside the repo.
+        # "/opt/bst-sa-legacy".startswith("/opt/bst-sa") is True, and a naive
+        # prefix check would warn about an unrelated repo — noise that trains
+        # people to ignore the line.
+        ("/opt/bst-sa-legacy", "[OK]   W8"),
+        # Mixed: one bad entry among good ones must still fire.
+        ("/opt/other\n/opt/bst-sa/agents/2\n/srv/x", "[WARN] W8"),
+    ],
+)
+def test_w8_reports_safe_directory_entries_inside_the_repo(
+    safe_dirs: str, marker: str
+) -> None:
+    """Entries inside the repo warn; entries elsewhere, and near-misses, do not."""
+    result = _run({"BST_SAFE_DIRS": safe_dirs.replace("\\n", "\n")})
+    assert marker in result.stdout + result.stderr, (
+        f"safe.directory={safe_dirs!r} expected {marker}"
+    )
+
+
+def test_w8_never_blocks_the_push() -> None:
+    """Advisory, like W5 and W6.
+
+    Only the operator can edit ~/.gitconfig, so failing here would block an
+    agent on something it cannot fix and teach --no-verify — which switches off
+    W2, W3 and W4 as well. A gate that can only be obeyed by being disabled is
+    worse than no gate.
+    """
+    result = _run({"BST_SAFE_DIRS": "/opt/bst-sa/agents/2", "BST_MANIFEST_EXIT": "0"})
+    assert "[WARN] W8" in result.stderr
+    assert result.returncode == 0
+
+
 @pytest.mark.parametrize(
     "env",
     [
