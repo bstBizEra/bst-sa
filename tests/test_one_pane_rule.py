@@ -490,6 +490,10 @@ def test_no_unrelated_modifications() -> None:
         "scripts/cross-repo-facts.py",
         "scripts/cross-repo-facts.meta.yaml",
         "tests/test_cross_repo_claims.py",
+        # The entry-point check. Here for the same structural reason as the
+        # three above: the release that ships it edits memory.md's Status, and
+        # memory.md is half this guard's anchor.
+        "tests/test_entry_points.py",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:

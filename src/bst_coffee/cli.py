@@ -11,6 +11,7 @@ Landed-cost rates / margin / coffee-type resolve with strict precedence
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.metadata
 import os
 import sys
@@ -1149,7 +1150,37 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
     return 0
 
 
+def _force_utf8_output() -> None:
+    """Make stdout/stderr encode this CLI's help text on any console.
+
+    The help strings use `→`, `×`, `∞`, `⚠` and em dashes — 30-odd of them, and
+    they carry meaning: "farm-gate → EXW → FOB" is the build-up, not decoration.
+
+    A legacy Windows console defaults to cp1252, which cannot encode any of
+    them, so `bst-coffee --help` died with
+
+        UnicodeEncodeError: 'charmap' codec can't encode character '\\u2192'
+
+    — exit 1, no output, on the first command a new user types. #402 shipped
+    native Windows support and this was underneath it, because nothing had ever
+    invoked the console script (see `tests/test_entry_points.py`).
+
+    Fixed at the output boundary rather than by stripping the characters: they
+    render correctly everywhere else, and rewriting them would trade real
+    information for the narrowest console's limits. `errors="replace"` so that a
+    console which still cannot render a glyph shows `?` instead of aborting —
+    degraded output beats no output for a `--help`.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:  # pragma: no cover - not a TextIOWrapper
+            continue
+        with contextlib.suppress(ValueError, OSError):  # detached/closed stream
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _force_utf8_output()
     parser = _build_parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     if args.command == "quote":

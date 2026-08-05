@@ -1,6 +1,6 @@
 [project]
 name = "bst_coffee"
-version = "0.43.0"
+version = "0.43.1"
 description = "bst-sa multi-agent workflow (MAW) control plane"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-bst-coffee = "bst_coffee.cli:app"
+bst-coffee = "bst_coffee.cli:main"
 
 [build-system]
 requires = ["hatchling"]
