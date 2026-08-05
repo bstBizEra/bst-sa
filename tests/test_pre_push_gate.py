@@ -403,6 +403,12 @@ def test_no_unrelated_modifications() -> None:
         "AGENTS.md",
         "roadmap.html",
         "tests/test_guard_rationale.py",
+        # The v0.42.1 bump this branch carries. #429 is a one-PR task, so the
+        # bump lands here rather than at rrr — and a bump is never one file:
+        # pyproject drags CHANGELOG and uv.lock behind it, and uv.lock is
+        # regenerated rather than edited (AGENTS.md:61's own worked example).
+        "CHANGELOG.md",
+        "uv.lock",
     }
     anchor = frozenset({"scripts/pre-push-gate.sh"})
     if not files & anchor:
