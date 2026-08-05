@@ -3,6 +3,21 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.43.0] — 2026-08-05
+
+### Added
+
+- **Cross-repo facts are fetched, not transcribed** (#417 Phase 0).
+  `scripts/cross-repo-facts.py` reads open PR/issue counts for the sibling
+  repositories live, and `tests/test_cross_repo_claims.py` fails when
+  `roadmap.html`'s LIVE region states such a count. Minor rather than patch
+  because it adds a script and a check, not because anything was broken.
+
+  A CI test that *verified* those numbers cannot exist: `secrets.GITHUB_TOKEN`
+  is scoped to `bstBizEra/bst-sa` and the siblings are private, so the fetch
+  404s — and a helper that swallows the error would report "0 open PRs" and
+  pass vacuously. Verification is impossible in CI; prohibition is not.
+
 ## [0.42.1] — 2026-08-05
 
 ### Fixed

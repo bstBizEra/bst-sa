@@ -1,0 +1,22 @@
+name: "cross-repo-facts.py"
+description: >-
+  Fetches open PR/issue counts for sibling repositories (SecB, bstAH, bOPEN) so
+  those numbers are read live rather than transcribed into prose. Phase 0 of
+  #417: the same two numbers were written into documents three times and were
+  wrong all three. Companion to tests/test_cross_repo_claims.py, which forbids
+  writing them into roadmap.html's LIVE region — CI cannot verify a sibling-repo
+  claim, because its token is scoped to bst-sa and the siblings are private.
+author: "claude"
+created_at: "2026-08-05T00:00:00Z"
+used_count: 1
+last_used: "2026-08-05T00:00:00Z"
+one_time_fix: false
+utility_classification: "validation"
+approved_by: []
+has_tests: true
+security_reviewed: true
+notes: >-
+  Read-only. Calls `gh pr list` / `gh issue list` with --json number and counts
+  the rows; writes nothing, takes no credentials of its own, and exits 1 when a
+  repo cannot be read so that "could not ask" never renders as "the answer is
+  zero".

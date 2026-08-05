@@ -296,7 +296,7 @@
     <div class="phase-section">
       <div class="phase-header">
         <div class="phase-badge phase1">NOW</div>
-        <!-- VERSION:BEGIN --><h2>Shipped: a Multi-Agent Workflow OS · v0.42.1</h2><!-- VERSION:END -->
+        <!-- VERSION:BEGIN --><h2>Shipped: a Multi-Agent Workflow OS · v0.43.0</h2><!-- VERSION:END -->
       </div>
 
       <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
@@ -475,14 +475,6 @@
         <div class="timeline-item">
           <div class="timeline-dot"></div>
           <div class="timeline-content">
-            <strong>#429 — the fence is open on one seat, and nothing says so</strong>
-            <p><code>safe.directory</code> in <code>~/.gitconfig</code> names <code>agents/2</code>, so a coach-shell git command is refused inside seats 1 and 3 and accepted inside seat 2. All three are owned by <code>bst-agent</code>; the asymmetry is invisible, and the entry lives in an untracked file outside the repo where no CI job can reach it — the same blind spot as <code>core.sharedRepository</code>. The capability half of the fence was closed separately; this is the half that remains.</p>
-          </div>
-        </div>
-
-        <div class="timeline-item">
-          <div class="timeline-dot"></div>
-          <div class="timeline-content">
             <strong>#404 — the scope-guard model, 27 guards, 200+ entries in the largest</strong>
             <p>Option 2 shipped: a new allowlist entry must now carry a comment saying why. The larger question is still open for the <code>rrr</code> — whether enumerating every touched path is still the right mechanism, or whether cross-cutting changes need a different shape of guard entirely.</p>
           </div>
@@ -500,7 +492,7 @@
           <div class="timeline-dot"></div>
           <div class="timeline-content">
             <strong>#417 — Track-B: carry the MAW kit into SecB</strong>
-            <p>The multi-repo exercise, retargeted after bstAH was replaced by SecB (#316 closed as superseded). The harder and more useful case: bstAH already had its own AGENTS.md, glossary and <code>con_agents</code>, so porting the kit into it proved little. SecB has none of that — and 10 open PRs against 0 open issues, which asks directly whether issue-native planning is a portable principle or was only ever a fit for one fenced team working one task at a time.</p>
+            <p>The multi-repo exercise, retargeted after bstAH was replaced by SecB (#316 closed as superseded). The harder and more useful case: bstAH already had its own AGENTS.md, glossary and <code>con_agents</code>, so porting the kit into it proved little. SecB has none of that, and carries far more open PRs than open issues — which asks directly whether issue-native planning is a portable principle or was only ever a fit for one fenced team working one task at a time. The counts are deliberately not written here: they were stated three times and were wrong all three (10, then 9, then 16 on a live read). <code>uv run python scripts/cross-repo-facts.py</code> answers them on demand.</p>
           </div>
         </div>
       </div>
@@ -610,7 +602,7 @@
 
     <footer class="footer">
       <p>BST-SA Project Roadmap • Multi-Agent Workflow OS (maw)</p>
-      <p style="margin-top: 0.5rem; font-size: 0.9rem;">v0.42.1 • 250+ PRs • self-driving fenced 3-agent loop, native on Windows and WSL2 • bst-coffee complete (800+ tests) • governance lifecycle 1–15 recorded, 16–20 deferred • forward plan = the issue-native backlog</p>
+      <p style="margin-top: 0.5rem; font-size: 0.9rem;">v0.43.0 • 250+ PRs • self-driving fenced 3-agent loop, native on Windows and WSL2 • bst-coffee complete (800+ tests) • governance lifecycle 1–15 recorded, 16–20 deferred • forward plan = the issue-native backlog</p>
       <p style="margin-top: 0.75rem; font-size: 0.85rem; opacity: 0.75;">
         The version, the platform claim and the open-issue list on this page are asserted by
         <code>tests/test_roadmap_truthfulness.py</code>. Counts are written as floors (<em>240+</em>, <em>800+</em>) on purpose:
