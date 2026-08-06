@@ -14,3 +14,4 @@ for the format. Status vocabulary: Proposed / Accepted / Superseded by ADR-NNNN.
 | [0006](0006-multi-issue-concurrency.md) | Multi-issue Concurrency Isolation | Accepted |
 | [0007](0007-platform-gitea-vs-github.md) | Platform — Stay on GitHub vs Migrate to Gitea | Accepted |
 | [0008](0008-scope-guard-model.md) | Scope-guard model — retire per-PR guards at merge | Proposed |
+| [0009](0009-work-package-authority.md) | Work-package authority — bind capability to the task, not the agent | Proposed |
