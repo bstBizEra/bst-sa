@@ -56,14 +56,31 @@ _SHELL_COMMENT = re.compile(r"(?m)^\s*#.*$")
 #: and only the second is an invocation.
 _SEPARATORS = re.compile(r"&&|\|\||\||;|\n")
 
-#: Tokens that may stand between the start of a command and the runner without
-#: changing the fact that the runner is what gets executed. Anything else in
-#: front of `pytest` means it is an argument — a package name in
-#: `uv pip install pytest`, or a word inside `echo "installing pytest"`. Both of
-#: those live in ci.yml today and both fooled the bare-word regex this replaced.
+#: Commands that launch another command. If one of these opens a simple command,
+#: whatever runs is further right, so `pytest` appearing later is the thing being
+#: run. Anything NOT on this list — `echo`, `pip`, `rm`, `git` — is itself the
+#: command, and a `pytest` after it is an argument or a word in a string.
 _WRAPPERS = frozenset(
-    {"uv", "uvx", "run", "exec", "sudo", "time", "python", "python3", "-m", "poetry"}
+    {
+        "uv",
+        "uvx",
+        "run",
+        "exec",
+        "sudo",
+        "time",
+        "timeout",
+        "nice",
+        "python",
+        "python3",
+        "poetry",
+        "hatch",
+    }
 )
+
+#: Sub-commands that make a following `pytest` a *package name*. `uv pip install
+#: pytest` and `uv add --dev pytest` both open with a wrapper and must still be
+#: False; this is what separates installing the runner from running it.
+_INSTALLER_VERBS = frozenset({"pip", "install", "add", "remove", "uninstall"})
 
 #: `FOO=bar cmd` — a command-scoped assignment, not the command.
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -112,26 +129,67 @@ def runs_pytest(run: str) -> bool:
     was wrong on the first workflow it met: `uv pip install pytest` is a package
     name, not a run.
 
-    The rule is deliberately shallow — split on shell separators, then require
-    `pytest` to be in **command position**: first token of a simple command, or
-    preceded only by assignments and known wrappers. It does not parse shell and
-    does not need to; every spelling in use (`pytest`, `uv run pytest`,
-    `python -m pytest`, `.venv/bin/pytest`) is command-position, while both
-    false positives in ci.yml (`uv pip install pytest`, and an `echo` whose text
-    contains the word) are not.
+    The **second** version was wrong too, and worse, because it was wrong in the
+    silent direction. It walked left to right skipping known wrappers and stopped
+    at the first token it did not recognise — so any flag between the wrapper and
+    the runner made the whole step invisible:
 
-    A wrapper this list has never heard of — `make test`, a shell function —
-    would be missed. That is the honest limit of a static read, and it is why
-    `test_the_discovery_still_finds_the_workflows` asserts a floor on how many
-    steps this finds rather than trusting the count.
+        uv run --frozen pytest -q      → not detected
+        uv run --python 3.13 pytest    → not detected
+        python -X dev -m pytest        → not detected
+        timeout 600 uv run pytest      → not detected
+
+    A workflow spelled any of those ways registered as *zero* pytest steps, so no
+    assertion fired and the suite went green — #444 reintroduced one flag later,
+    by the very function meant to prevent it. `--frozen` is a likely spelling in
+    a uv-managed repo. Found in review by REV on PR #446, not by this file.
+
+    Note that "skip `-`-prefixed tokens too" — the obvious patch — fixes only the
+    first of those four. `--python 3.13`, `-X dev` and `timeout 600` all break on
+    the flag's *value*, which is a bare word. Chasing which flags take values is
+    a shell parser; the rule below sidesteps it.
+
+    So the question asked is no longer "walk the prefix" but: **is there a
+    `pytest` token, and does anything before it disqualify it?**
+
+    1. find a `pytest` token (bare, or the basename of a path);
+    2. if nothing precedes it, it is the command → yes;
+    3. if the first real token is not a wrapper, that token is the command and
+       `pytest` is its argument (`echo …`, `pip install pytest`) → no;
+    4. if an installer verb precedes it, it is a package name → no;
+    5. otherwise → yes.
+
+    This is permissive by design. `uv run python tool.py pytest` would be a false
+    positive, and that is the correct direction to be wrong in: over-reporting
+    demands a token on a step that may not need one, which is loud and fixed in
+    one line, while under-reporting is a release that cannot publish and a suite
+    that says nothing about it. The stricter alternative — requiring every prefix
+    token to be recognised — is exactly the rule that just failed.
+
+    Genuinely out of reach: an indirection that never spells the word, such as
+    `make test`, `nox -s tests` or `tox`. No token-based rule can see through
+    those. `test_a_workflow_that_mentions_pytest_yields_a_detected_step` below is
+    the backstop for the *recognisable* cases — a workflow whose `run:` says
+    "pytest" but yields no detected step now fails loudly instead of silently
+    dropping out of the parametrization.
     """
     for command in _SEPARATORS.split(_SHELL_COMMENT.sub("", run)):
-        for token in command.split():
-            if _ASSIGNMENT.match(token) or token in _WRAPPERS:
-                continue
-            if token.rsplit("/", 1)[-1] == "pytest":
-                return True
-            break  # something else is the command; a later `pytest` is an argument
+        tokens = [t.strip("\"'") for t in command.split()]
+        tokens = [t for t in tokens if t and not _ASSIGNMENT.match(t)]
+        index = next(
+            (i for i, t in enumerate(tokens) if t.rsplit("/", 1)[-1] == "pytest"),
+            None,
+        )
+        if index is None:
+            continue
+        prefix = tokens[:index]
+        if not prefix:
+            return True  # `pytest …` is the command
+        if prefix[0] not in _WRAPPERS:
+            continue  # something else is the command; this `pytest` is its argument
+        if any(t in _INSTALLER_VERBS for t in prefix):
+            continue  # `uv pip install pytest` — a package name, not a run
+        return True
     return False
 
 
@@ -205,6 +263,23 @@ def test_the_discovery_still_finds_the_workflows() -> None:
         (".venv/bin/pytest -x", True),
         ("set +e\nuv run pytest -q\ncode=$?", True),  # ci.yml's actual shape
         ("uv sync --all-extras --dev && uv run pytest", True),
+        # ── A flag between the wrapper and the runner (PR #446, REV) ──────────
+        # Every one of these was silently undetected: zero pytest steps found,
+        # no assertion fired, suite green. `--frozen` in particular is a likely
+        # spelling in a uv-managed repo, so this was #444 one flag away from
+        # coming straight back.
+        ("uv run --frozen pytest -q", True),
+        ("uv run --no-sync pytest", True),
+        # The three below also defeat the obvious patch (skip `-` tokens too):
+        # each breaks on the flag's VALUE, which is a bare word.
+        ("uv run --python 3.13 pytest", True),
+        ("python -X dev -m pytest", True),
+        ("timeout 600 uv run pytest", True),
+        ("nice -n 10 pytest", True),
+        # A quoted path to the runner — free to support, and `echo "pytest"`
+        # stays False because `echo` is still the command.
+        ('"/opt/venv/bin/pytest" -q', True),
+        ("poetry run pytest -q", True),
         # Both of these are real lines in ci.yml's Phase-0 fallback, and a
         # bare-word `\bpytest\b` search counted both. Installing the runner is
         # not running it, and neither is saying so out loud.
@@ -215,6 +290,11 @@ def test_the_discovery_still_finds_the_workflows() -> None:
         ),
         ("pip install pytest pytest-cov", False),
         ("uv add pytest", False),
+        # A flag before the package must not turn an install into a run — the
+        # permissiveness added above has to stop at the installer verbs.
+        ("uv add --dev pytest", False),
+        ("uv pip install --upgrade pytest", False),
+        ('echo "pytest"', False),
         ("uv sync --all-extras --dev", False),
         ("echo hi", False),
         # Prose about the runner is not the runner. A grep-shaped check counts
@@ -234,6 +314,47 @@ def test_the_pytest_detection_knows_a_run_from_an_install(
     cases catch a partial one.
     """
     assert runs_pytest(run) is is_a_run
+
+
+@pytest.mark.parametrize("path", _workflow_files(), ids=lambda p: p.name)
+def test_a_workflow_that_mentions_pytest_yields_a_detected_step(path: Path) -> None:
+    """The structural backstop for an unrecognised spelling (PR #446).
+
+    The floor in `test_the_discovery_still_finds_the_workflows` only catches a
+    *total* collapse: ci.yml and release.yml hold it at 2, so a third workflow
+    written as `uv run --frozen pytest -q` contributed zero detected steps and
+    nothing complained. That is how the blocker on this PR stayed invisible.
+
+    This closes the gap from the other side. If any `run:` block in a workflow
+    contains the word at all, `runs_pytest` must recognise at least one step in
+    that file — so an unfamiliar spelling produces a red test naming the file
+    rather than one fewer parametrized case that nobody counts.
+
+    ci.yml satisfies this even though two of its pytest mentions are deliberately
+    NOT runs (`uv pip install pytest`, and an echo saying so) — its 'Run tests'
+    step is detected, which is all this asks for.
+    """
+    workflow = _load(path)
+    mentions = [
+        step.get("name") or "unnamed"
+        for job in (workflow.get("jobs") or {}).values()
+        for step in _steps(job)
+        if isinstance(step.get("run"), str)
+        and "pytest" in _SHELL_COMMENT.sub("", step["run"])
+    ]
+    if not mentions:
+        pytest.skip(f"{path.name} never mentions pytest in a run: block")
+    detected = [label for name, label, _, _ in _pytest_steps() if name == path.name]
+    assert detected, (
+        f"{path.name} mentions pytest in {mentions} but runs_pytest() recognised "
+        "no step in it, so this workflow contributes NOTHING to the GH_TOKEN "
+        "check — it drops out of the parametrization silently.\n\n"
+        "Either it genuinely only installs or echoes the word (say so in a "
+        "comment and add the case to test_the_pytest_detection_knows_a_run_from_"
+        "an_install), or it invokes the suite through a spelling runs_pytest "
+        "does not know — which is the PR #446 defect returning. Teach the "
+        "function the spelling; do not delete this assertion."
+    )
 
 
 @pytest.mark.parametrize(
