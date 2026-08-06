@@ -3,6 +3,49 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.44.0] — 2026-08-06
+
+### Added
+
+- **Three console scripts are shipped again**: `bst-pipeline`, `bst-maw-drive`
+  and `bst-maw-memory` (#442). Minor tier, not patch — a user gains three
+  commands that could not be run at all, which is new surface rather than a fix
+  to shipped behaviour.
+
+  All three were deleted by `50f6e97` (PR #367, *"implement drive_many"*), a
+  concurrency change that replaced `pyproject.toml` wholesale. The same stroke
+  repointed `bst-coffee` at a non-existent `cli:app`, and *that* half was loud —
+  it raised `ImportError` on every invocation and #440 fixed it a day later. The
+  other three raised nothing. A command that has been deleted does not fail; it
+  is simply absent, and nothing in this repo asked whether it should be there.
+  They were gone for six weeks.
+
+  `bst-maw-drive` is described as the supervised drive console for the
+  self-driving loop in six governance documents. Those documents were promising
+  a command the package did not ship. `bst-maw-memory` is worse:
+  `src/bst_coffee/memory/cli.py` had no entry point *and* no test — it appeared
+  in `tests/` only as a string inside scope-guard file lists, never imported and
+  never called. It worked, which is why nobody noticed.
+
+- **`bst-pipeline --help` and `bst-maw-drive --help`** now print usage and exit
+  0. Both parse arguments by hand, so `--help` previously fell into the
+  usage-error branch: `bst-pipeline` tried to open a CSV named `--help` and
+  exited 2. Restoring a command means restoring one a user can ask about.
+
+### Fixed
+
+- **The entry-point check could not see a deletion** (#442).
+  `tests/test_entry_points.py`, written by #440 to close exactly this class,
+  parametrizes over whatever `pyproject.toml` currently declares — so a script
+  removed from the declaration is a script it stops checking. It proved the
+  declaration was internally consistent, never that it was complete. It now
+  carries `_SHIPPED`: an explicit list of the four commands and *why each one
+  ships*, compared against the declaration, with a test that replays `50f6e97`
+  on a synthetic declaration to prove the floor can fail. Same defect as #440,
+  one level up.
+- **`src/bst_coffee/memory/cli.py` has real coverage** — a test that drives its
+  `main()` with argv, ranks memory entries and checks `--limit` is honoured.
+
 ## [0.43.1] — 2026-08-05
 
 ### Fixed

@@ -517,6 +517,14 @@ def test_no_unrelated_modifications() -> None:
         # carries the same patterns so the protection survives its deletion.
         "keys/.gitignore",
         "tests/test_keys_are_ignored.py",
+        # #442 restores the three console scripts that 50f6e97 deleted along with
+        # the fourth. This guard wakes because drive_cli.py is its own anchor and
+        # that module gains an explicit `--help` branch: its argv parsing is
+        # hand-rolled, so `--help` was falling through to the usage error and
+        # exiting 2. __main__.py needed the same for bst-pipeline, and the
+        # entry-point floor is where the deletion becomes visible at all.
+        "src/bst_coffee/__main__.py",
+        "tests/test_entry_points.py",
     }
     anchor = frozenset({"src/bst_coffee/maw/drive_cli.py"})
     if not files & anchor:

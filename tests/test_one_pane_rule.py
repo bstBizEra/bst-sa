@@ -494,6 +494,11 @@ def test_no_unrelated_modifications() -> None:
         # three above: the release that ships it edits memory.md's Status, and
         # memory.md is half this guard's anchor.
         "tests/test_entry_points.py",
+        # The bst-pipeline `--help` branch from #442. Same structural reason as
+        # the four above and nothing to do with one-pane routing: restoring three
+        # console scripts is a release, a release bumps the version, and the bump
+        # rewrites memory.md's Status line — half this guard's anchor.
+        "src/bst_coffee/__main__.py",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:

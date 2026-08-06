@@ -140,7 +140,12 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
-**v0.43.1 — the fence, checked rather than asserted.** BST-SA now runs natively on Windows;
+**v0.44.0 — the commands the docs promised.** `bst-pipeline`, `bst-maw-drive` and
+`bst-maw-memory` are shipped again: a concurrency PR replaced `pyproject.toml` wholesale and
+deleted them, and because a deleted command is absent rather than broken, nothing complained
+for six weeks. The entry-point check now compares the declaration against an explicit list of
+what this package promises, so a deletion fails the suite. Prior context —
+**v0.43.1 — the fence, checked rather than asserted.** BST-SA runs natively on Windows;
 the L0 gate refuses shell-escape forms before consulting any capability, so a broad grant
 cannot buy past it; and the pre-push gate scans `.git` for the group-writable *property*
 rather than trusting the setting. The `bst-coffee` product is complete, and the three-agent

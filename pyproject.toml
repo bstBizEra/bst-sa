@@ -1,6 +1,6 @@
 [project]
 name = "bst_coffee"
-version = "0.43.1"
+version = "0.44.0"
 description = "bst-sa multi-agent workflow (MAW) control plane"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -11,8 +11,16 @@ dependencies = [
     "rich>=13.9.4",
 ]
 
+# The four shipped commands. `50f6e97` replaced this file wholesale and left only
+# `bst-coffee` (pointing at a non-existent `:app`); #440 fixed the target and #442
+# restored the other three. `tests/test_entry_points.py` now carries an explicit
+# expected set, so deleting a line here fails the suite instead of silently
+# unshipping a command.
 [project.scripts]
+bst-pipeline = "bst_coffee.__main__:main"
 bst-coffee = "bst_coffee.cli:main"
+bst-maw-drive = "bst_coffee.maw.drive_cli:main"
+bst-maw-memory = "bst_coffee.memory.cli:main"
 
 [build-system]
 requires = ["hatchling"]
