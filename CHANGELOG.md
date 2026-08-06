@@ -3,6 +3,59 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.44.1] — 2026-08-06
+
+### Fixed
+
+- **The release workflow could not have published anything** (#444).
+  `.github/workflows/release.yml` ran `uv run pytest -q` as its Test gate with no
+  `GH_TOKEN`. GitHub Actions sets `GITHUB_ACTIONS=true` on every step, and
+  `tests/test_roadmap_truthfulness.py` deliberately *fails* rather than skips in
+  that state when `gh` cannot read issue state — so the gate went red and the job
+  stopped before `uv build`. The next `vX.Y.Z` tag push would have produced no
+  release at all.
+
+  Nothing noticed because the two halves have never run together. #408 added the
+  fail-loudly branch and granted the token to `ci.yml`, the only workflow it had
+  in view; the roadmap test landed 2026-08-03; the newest tag is `v0.36.1` from
+  2026-06-24. A defect can sit in a release path indefinitely when the release
+  path does not run — and this one is seven versions of staleness deep, with
+  `README.md` and `docs/USAGE.md` still telling users to install by downloading a
+  wheel from a Release.
+
+  The Test gate now sets `GH_TOKEN: ${{ github.token }}` and the job requests
+  `issues: read` alongside its existing `contents: write` — the grant without the
+  scope would have looked fixed and behaved broken, since the default token
+  carries contents+metadata only.
+
+- **`release.yml` installed Python 3.12 against `requires-python = ">=3.13"`.**
+  `uv sync` most likely self-healed by fetching 3.13, so the visible cost was a
+  wasted download — but "most likely" is the point: that path had not run since
+  `50f6e97` raised the floor, so it was a second unexercised assumption sitting
+  in the same file as the first.
+
+### Added
+
+- **`tests/test_workflow_contracts.py` — the half that matters.** Fixing one
+  `env:` block fixes one workflow; the new tests make the rule hold for every
+  workflow on disk, so a third one cannot reintroduce the gap in silence. They
+  **parse** the YAML rather than grepping it: a `grep GH_TOKEN release.yml` was
+  already satisfied by the token six lines below the gate that needed it. What is
+  asserted is that the token is in scope *for the step that runs pytest* —
+  step-, job- or workflow-level `env`, all three accepted. The Python check
+  resolves the `requires-python` specifier instead of comparing against the
+  literal `"3.13"`, which would keep passing after the next bump while checking a
+  number nothing uses.
+
+  The pytest detection is itself a tested function with thirteen cases, because
+  the first version of it — a bare `\bpytest\b` search — was wrong on the first
+  workflow it met: `uv pip install pytest` and `echo "installing pytest
+  standalone"` both live in `ci.yml`, and neither runs the suite.
+
+  No scope guard is added. ADR-0008 measured 27 guards holding 4,547 allowlist
+  entries of which 94.9% are redundant copies; a 28th would grow exactly the
+  number that ADR is about.
+
 ## [0.44.0] — 2026-08-06
 
 ### Added

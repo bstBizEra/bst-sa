@@ -499,6 +499,12 @@ def test_no_unrelated_modifications() -> None:
         # console scripts is a release, a release bumps the version, and the bump
         # rewrites memory.md's Status line — half this guard's anchor.
         "src/bst_coffee/__main__.py",
+        # The #444 workflow-contract tests, which pin that any workflow running
+        # pytest hands it a GH_TOKEN. Present here for the same structural
+        # reason as the five entries above: shipping them is a patch release,
+        # a release rewrites the Status paragraph in memory.md, and memory.md
+        # is half this guard's anchor.
+        "tests/test_workflow_contracts.py",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:

@@ -525,6 +525,13 @@ def test_no_unrelated_modifications() -> None:
         # entry-point floor is where the deletion becomes visible at all.
         "src/bst_coffee/__main__.py",
         "tests/test_entry_points.py",
+        # #444 stacks on that branch, which is why this guard sees both. The
+        # release workflow ran its Test gate with no GH_TOKEN, so the suite
+        # failed by design under GITHUB_ACTIONS and no tag could ever publish;
+        # the new file asserts the token rule over every workflow found on disk
+        # rather than over the one that happened to be broken.
+        ".github/workflows/release.yml",
+        "tests/test_workflow_contracts.py",
     }
     anchor = frozenset({"src/bst_coffee/maw/drive_cli.py"})
     if not files & anchor:
