@@ -140,6 +140,13 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
+**v0.44.1 — the release gate that would have blocked its own release.** The Test gate in
+`release.yml` ran the suite without a `GH_TOKEN`, and one test fails by design when it runs
+in CI unauthenticated — so the next tag push would have gone red before `uv build` and
+published nothing. It had never fired: the failing branch and the test that uses it landed
+after the last tag, four months ago. The workflow now passes the token and requests
+`issues: read`, and a new test asserts the rule over *every* workflow on disk rather than the
+one that was broken. Prior context —
 **v0.44.0 — the commands the docs promised.** `bst-pipeline`, `bst-maw-drive` and
 `bst-maw-memory` are shipped again: a concurrency PR replaced `pyproject.toml` wholesale and
 deleted them, and because a deleted command is absent rather than broken, nothing complained
