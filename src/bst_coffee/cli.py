@@ -992,6 +992,27 @@ def _run_breakeven(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
     return 0
 
 
+#: The repository this tooling targets. Shipped for months as
+#: ``BizEraERP/bst-coffee``, which has never existed (#443) — every `gh` call the
+#: status board made 404'd, and the board reported "all clear".
+#:
+#: `scripts/pre-push-gate.sh` declares the same slug as `BST_REPO`'s default.
+#: `tests/test_status_board.py` asserts the two agree with each other and with
+#: `git remote get-url origin`, rather than adding a third copy of the string.
+DEFAULT_STATUS_REPO = "bstBizEra/bst-sa"
+
+#: Printed where a section's rows would go when `gh` could not answer.
+#:
+#: The defect in #443 was not the wrong slug — it was that `_gh` returned ``[]``
+#: on failure, so a 404 rendered as "(no open missions)" and exited 0. An
+#: unreachable repo and a quiet one produced byte-identical output, which is
+#: precisely why nobody noticed the board had been pointing at a nonexistent
+#: repository. "Unknown" is a third state and must look like one.
+_STATUS_UNREACHABLE = (
+    "  ‼ UNREACHABLE — gh could not read this; NOT an empty list, unknown"
+)
+
+
 def _add_status_parser(sub: argparse._SubParsersAction) -> None:
     """P4 status board subcommand (#337): print a one-pane ops summary."""
     sp = sub.add_parser("status", help="print bstSA ops status board")
@@ -1000,8 +1021,11 @@ def _add_status_parser(sub: argparse._SubParsersAction) -> None:
     )
     sp.add_argument(
         "--repo",
-        default="BizEraERP/bst-coffee",
-        help="GitHub repo slug (default: BizEraERP/bst-coffee)",
+        default=DEFAULT_STATUS_REPO,
+        # Interpolated, not retyped. The default and the sentence describing it
+        # were two separate literals, which is how `--help` came to advertise a
+        # slug the parser no longer used. One source cannot disagree with itself.
+        help=f"GitHub repo slug (default: {DEFAULT_STATUS_REPO})",
     )
 
 
@@ -1029,16 +1053,30 @@ def _count_rrr_rows(index_path: str) -> int:
 
 
 def _render_status_board(
-    missions: list[dict],
-    prs: list[dict],
+    missions: list[dict] | None,
+    prs: list[dict] | None,
     rrr_count: int,
     last_commit: str,
+    repo: str | None = None,
 ) -> str:
-    """Render the ops status board as a plain-text string."""
-    lines: list[str] = ["=== bstSA Status Board ===", ""]
+    """Render the ops status board as a plain-text string.
+
+    ``None`` for ``missions`` or ``prs`` means "we could not find out" and is
+    rendered differently from ``[]``, which means "nothing is open". Collapsing
+    the two is #443.
+    """
+    lines: list[str] = ["=== bstSA Status Board ==="]
+
+    if missions is None or prs is None:
+        target = f" for {repo}" if repo else ""
+        lines.append(f"‼ DEGRADED — gh could not read GitHub state{target}.")
+        lines.append("  Sections below marked UNREACHABLE are unknown, not empty.")
+    lines.append("")
 
     lines.append("--- Open Missions ---")
-    if not missions:
+    if missions is None:
+        lines.append(_STATUS_UNREACHABLE)
+    elif not missions:
         lines.append("  (no open missions)")
     else:
         for m in missions:
@@ -1046,7 +1084,9 @@ def _render_status_board(
 
     lines.append("")
     lines.append("--- Open PRs ---")
-    if not prs:
+    if prs is None:
+        lines.append(_STATUS_UNREACHABLE)
+    elif not prs:
         lines.append("  (no open PRs)")
     else:
         for pr in prs:
@@ -1072,7 +1112,14 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
 
     repo = args.repo
 
-    def _gh(extra: list[str]) -> list[dict]:
+    def _gh(extra: list[str]) -> list[dict] | None:
+        """Parsed JSON array, or ``None`` when `gh` could not answer.
+
+        The only caller is the missions fetch below, so widening the return
+        type costs nothing elsewhere. It used to return ``[]`` on every failure
+        mode — non-zero exit, unparseable body, a JSON object instead of an
+        array — which is how a 404 became "(no open missions)" (#443).
+        """
         cmd = [
             "gh",
             "api",
@@ -1082,12 +1129,20 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         ] + extra
         res = subprocess.run(cmd, capture_output=True, text=True)
         if res.returncode != 0:
-            return []
+            print(
+                f"status: `gh api` exited {res.returncode}: {res.stderr.strip()}",
+                file=sys.stderr,
+            )
+            return None
         try:
             data = json.loads(res.stdout)
-            return data if isinstance(data, list) else []
         except json.JSONDecodeError:
-            return []
+            print("status: `gh api` returned a body that is not JSON", file=sys.stderr)
+            return None
+        if not isinstance(data, list):
+            print("status: `gh api` returned JSON that is not a list", file=sys.stderr)
+            return None
+        return data
 
     missions = _gh([f"/repos/{repo}/issues?labels=mission&state=open&per_page=100"])
     pr_raw = subprocess.run(
@@ -1107,12 +1162,28 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         capture_output=True,
         text=True,
     )
-    prs: list[dict] = []
-    if pr_raw.returncode == 0:
+    prs: list[dict] | None
+    if pr_raw.returncode != 0:
+        print(
+            f"status: `gh pr list` exited {pr_raw.returncode}: {pr_raw.stderr.strip()}",
+            file=sys.stderr,
+        )
+        prs = None
+    else:
         try:
-            prs = json.loads(pr_raw.stdout) or []
+            parsed = json.loads(pr_raw.stdout)
         except json.JSONDecodeError:
-            prs = []
+            print(
+                "status: `gh pr list` returned a body that is not JSON", file=sys.stderr
+            )
+            prs = None
+        else:
+            prs = parsed if isinstance(parsed, list) else None
+            if prs is None:
+                print(
+                    "status: `gh pr list` returned JSON that is not a list",
+                    file=sys.stderr,
+                )
 
     repo_root = os.path.dirname(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1130,6 +1201,12 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         last_res.stdout.strip() if last_res.returncode == 0 else "(unavailable)"
     )
 
+    # Exit non-zero when any section is unknown. A board is read by scripts and
+    # by cron as well as by people; "all clear, RC=0" while blind to GitHub is
+    # the failure #443 describes. `null` (not `[]`) carries the same signal
+    # through --json.
+    rc = 1 if (missions is None or prs is None) else 0
+
     if getattr(args, "json", False):
         import json as _json
 
@@ -1144,10 +1221,10 @@ def _run_status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
                 indent=2,
             )
         )
-        return 0
+        return rc
 
-    print(_render_status_board(missions, prs, rrr_count, last_commit))
-    return 0
+    print(_render_status_board(missions, prs, rrr_count, last_commit, repo=repo))
+    return rc
 
 
 def _force_utf8_output() -> None:
