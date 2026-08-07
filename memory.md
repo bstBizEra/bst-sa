@@ -54,6 +54,7 @@ Three objective triggers — (a) ≥3 clean applications across distinct tasks, 
 | Check GitHub mergeability via API before `gh pr merge` | (b) 3 occurrences (PRs #329, #340 — 2+ retry cycles each) | 2026-06-26 rrr |
 | Coach/operator git on shared repo runs via `sg bst-agent` | (b) 2 occurrences (#137 capstone seam 5; #60-era ownership) | capstone rrr |
 | Fenced commands use BARE `uv run …` — no `PATH=` prefix, no pipes | (b) surfaced live (REV `capability_denied` during #190) | capstone rrr |
+| Verify against the tree that shipped, and the surface carrying the claim | (c) 4 hot-fixes (#440, #442, #443, #453) + (b) 5 recurrences | #458 |
 
 ## Archive: Phase 1/2 + Governance (2026-06-06/07)
 
@@ -2309,3 +2310,120 @@ watches `src/` and `scripts/`. The entry-point fix is a `pyproject.toml`
 packaging change — a shipped behaviour change it cannot see — so it demanded
 nothing. Widening the prefixes inside the packaging PR would have been a fix
 smuggled into an unrelated change; it belongs in its own.
+
+## rrr — session-2026-08-06/07: the checks that measured nothing, and the trees they measured
+
+> Closing retrospective. Five PRs merged (#445, #451, #456, #448, #453), v0.43.1 → v0.44.3;
+> #442/#443/#444/#452 closed; #447, #449, #450, #454, #455, #458, #459 filed; #457 open.
+> One PR (#446) lost irrecoverably to operator error. One rule promoted.
+
+**The session started because the product's front door had never opened and the previous
+session found it by typing the command.** Everything below is downstream of that: nine
+separate instances of a check that was green while checking nothing, in a repo that has
+built more checks than most repos its size.
+
+### The ledger — green checks that measured nothing
+
+| Where | What it did not check |
+| --- | --- |
+| The whole suite, #440 | 986 tests passed over a console script that raised `ImportError` on every invocation, because every test called `main()` directly and none went through the command a user types |
+| `test_entry_points.py`, #442 | Parametrized over whatever `pyproject.toml` *currently* declares — so the three scripts a bad commit had deleted were three the guard had stopped checking. The guard written for #440 had #440's shape one level up |
+| `test_status_board.py`, #443 | Imported three pure helpers. Deleting the entire `status` dispatch from `main()` left the old suite green |
+| `runs_pytest()`, #446 | `uv run --frozen pytest` returned False, so a probe workflow with no token detected **zero** steps, fired no assertion, and passed |
+| Its floor test | Counted workflows, so `ci.yml` + `release.yml` held it at 2 no matter what a third workflow did. **A floor sees total collapse and never a partial blind spot** |
+| `_bash_exec_hazard`, #452 | Inspected `git` and nothing else, so `uv run bash -c` was arbitrary shell on all three seats — and `uv run git -c alias.x='!sh' x` walked past all ~30 git rules by prefixing four characters |
+| `_status_ci_label`, #449 | Read `r.get("state")`; `gh` returns `CheckRun` with `status`/`conclusion`. `CI ?` on every PR since Actions arrived, and "unknown" is a plausible answer so nobody investigated |
+| #455's own test list, as first written | `test_find_exec_shell_is_denied` against `\;` — already denied as `shell_operator`. Written that way it passes today over a live hole. Caught by REV re-running every table row verbatim |
+| `test_every_md_path_cited_from_docs_resolves`, #457 | Scans `git ls-files`, so the new file it needed to check was invisible until committed |
+
+**The common shape is not carelessness.** Every one of these was written by someone trying
+to close exactly the hole it failed to close. What they share is that the check and the thing
+checked were never brought into contact — the test imported instead of invoked, counted
+instead of identified, or ran against a tree the artifact was not yet in.
+
+### The promoted rule, and why its first draft was too narrow
+
+**Verification Before Completion** is now in `AGENTS.md`. The bar was met four times over on
+trigger (c) alone. But the wording had to change once during drafting, and the correction is
+the useful part.
+
+The first version said *run the command*. That does not describe the last occurrence:
+**the suite was run, and reported 1100 passed, against a tree where the new file was still
+untracked.** Committing made it visible and CI went red on both platforms. The gap was not a
+missing command; it was a command run against a different tree than the one that shipped.
+
+Then the operator applied the rule to me directly — *"No DONE without fresh command execution
+logs and verified runtime output"* — and re-verifying found something the suite structurally
+cannot reach: **PR #457's title still asserted a claim the document had withdrawn.** A PR
+title becomes the squash commit message. Left alone, a retracted claim would have become a
+permanent line in `main`'s history, outliving the document that retracted it.
+
+So the rule names two things, not one: **the tree, and the surface.** The compact form is
+*the last thing you changed is the thing you have not verified.*
+
+### The most expensive mistake, which does not meet the promotion bar
+
+`gh pr merge #445 --squash --delete-branch` deleted the base branch of #446, GitHub
+auto-closed #446, and then **permanently refused to reopen it** — `state cannot be changed.
+The … branch was force-pushed or recreated`. Four recovery attempts failed: retarget via
+`gh pr edit`, retarget via REST, restore the base branch and reopen, PATCH `state=open`.
+The work continued as #456 with a new number and a split review history.
+
+The rule that would have prevented it: **retarget every child PR to `main` while its base
+still exists, then merge the base.** #448 survived only because the failure was discovered
+while it was still open and it was retargeted immediately.
+
+**One occurrence. It does not meet the bar and is not promoted** — recorded here per the
+anti-churn guard. If it happens again it is a (b) recurrence and goes to `AGENTS.md`.
+
+The deeper cause is upstream of the merge and worth more than the rule: `ci.yml` triggers on
+`pull_request: branches: [main]`, so **a stacked PR never gets a CI run at all.** #446 and
+#448 were reviewed and approved on local runs standing in for CI, and both went green on the
+real thing only after being rebased onto `main`. Stacking bought parallelism while the
+operator was told to keep working with #445 unmerged, and it cost CI coverage and a PR number.
+
+### Three documents that overstated their own evidence — all mine, all caught
+
+| Document | The overstatement |
+| --- | --- |
+| ADR-0009 rev 1 | Argued from `git -c alias.x='!sh' x` as a live hole. #430 had closed it two days earlier and `memory.md:10` said so — line 10 of the file `AGENTS.md` requires the Architect to read. The reproduction had been run as `vily` in an **unfenced** shell, which proves `git` can execute shell and proves nothing about what L0 denies a fenced seat |
+| #453's README note | Claimed `uv run` *"cannot deliver an interpreter."* Only the **listed** interpreters are caught. The code comment was scrupulously honest; the release note was not |
+| `ure-loop-reconciliation.md` | Argued against auto-merge by calling the rubric *"self-assessed"* — the source specifies three independent reviewer personas, checkable in one grep of a file the same PR vendored. Then claimed *"v0.9 forbids its own §6.5"*, having offered two readings of the contradiction, **both favourable**, and omitted the two that are not |
+
+The third is the instructive one, because it happened *after* SARCHI had already caught the
+second and I had written the correction. **Knowing the failure mode did not prevent
+committing it again in the next draft.** What caught it was an adversarial reader with no
+stake in the conclusion, both times.
+
+### What worked
+
+**The adversarial panel, unambiguously.** REV broke a detector ENGIN had tested and proved it
+with a probe workflow; ENGIN then **rejected REV's suggested patch** with a demonstration that
+it did not cover REV's own case list, and inverted the rule instead. SARCHI deferred ADR-0009
+twice and was right both times. REV built 62 seat commands from the **live manifests** rather
+than the list ENGIN supplied, and found zero false positives — a check the author could not
+have performed on themselves.
+
+**Mutation testing as a review demand.** Every new test in #446, #448, #452 and #453 was
+required to be observed red before shipping. It caught a real one: the naive *"any `-c` is a
+shell"* denylist passed every hazard test and broke `uv run pytest -c pytest.ini` — the
+#68-B3 shape, reproduced deliberately.
+
+**`GITHUB_ACTIONS=true uv run pytest`** as the default local form. The plain run silently
+skips checks; this habit, carried from the previous rrr, caught things before push repeatedly.
+
+### DEV Glossary stages and scope deferred
+
+Stages touched: **8** (DevOps/CI-CD — #444, #456), **9** (Testing & QA — the guard work
+throughout), **6** (Security — #452/#453), **1** (Foundation — packaging, #442), **7**
+(Architecture — ADR-0009).
+
+Deferred with issues rather than fixed in-PR: #447 (`py.test` alias beats both guard layers),
+#449 (the CI column can never say ✓), #454 (`python -` on stdin), #455 (`uv run cp` defeats
+the `file_write` fence with **no interpreter at all** — #452's motivating harm, surviving its
+own fix), #450 (the rest of BST-ELF), #458, #459.
+
+**#455 carries the question this session did not answer:** the L0 hazard guard is a denylist
+wearing an allowlist's clothes. Its tables are floors, it fails open on everything nobody
+thought of, and **nothing reports what it did not recognise.** Four options are laid out
+there; one of them would give ADR-0009 the named blocked task its condition 0 requires.
