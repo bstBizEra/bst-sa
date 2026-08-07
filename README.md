@@ -140,6 +140,14 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
+**v0.44.2 — a status board that reported "all clear" from total blindness.** `bst-coffee
+status` defaulted to a GitHub repo that has never existed, so every fetch it made returned
+404 — and because the fetch helper turned any failure into an empty list, the board printed
+"(no open missions) / (no open PRs)" and exited 0. Unreachable and quiet were byte-identical,
+which is why nothing ever noticed. Unknown is now its own state: `‼ UNREACHABLE` sections, a
+`‼ DEGRADED` banner naming the repo, `gh`'s error on stderr, and exit 1. The subcommand is
+also executed by tests for the first time; the rendering had always been covered, the wiring
+never was. Prior context —
 **v0.44.1 — the release gate that would have blocked its own release.** The Test gate in
 `release.yml` ran the suite without a `GH_TOKEN`, and one test fails by design when it runs
 in CI unauthenticated — so the next tag push would have gone red before `uv build` and

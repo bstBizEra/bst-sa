@@ -3,6 +3,56 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.44.2] — 2026-08-06
+
+### Fixed
+
+- **`bst-coffee status` was pointing at a repository that does not exist, and
+  reported it as "all clear"** (#443). The `--repo` default was
+  `BizEraERP/bst-coffee`; the real remote is `bstBizEra/bst-sa`, and
+  `gh api /repos/BizEraERP/bst-coffee` returns 404. Every fetch the board made
+  had been failing for as long as the subcommand has existed.
+
+  The wrong slug is the smaller half. `_gh()` returned `[]` on any non-zero `gh`
+  exit and the `gh pr list` block did the same, so a 404 rendered as
+  "(no open missions) / (no open PRs)" and exited 0 — byte-identical to a
+  healthy, quiet repository. An ops board that cannot reach GitHub and says
+  nothing is wrong is worse than one that crashes: the failure mode is the
+  healthy state, so there is nothing for anyone to notice. That property is why
+  it survived undetected, not bad luck.
+
+  `_gh()` now returns `None` for "could not find out", distinct from `[]` for
+  "nothing is open". An unreachable section renders as `‼ UNREACHABLE`, the
+  board carries a `‼ DEGRADED` banner naming the repo it could not read, the
+  underlying `gh` stderr goes to stderr, and the command exits 1. Under
+  `--json` the section is `null` rather than `[]`, so a script gets the same
+  distinction the human does.
+
+  The default is now interpolated into the help string instead of being retyped
+  in it — the two lines were separate literals, which is how they came to
+  disagree.
+
+### Added
+
+- **Tests that execute the subcommand.** `tests/test_status_board.py` imported
+  three pure helpers and never called `main(["status", …])`; `report`, `quote`,
+  `breakeven`, `--version` and `--help` were driven end-to-end and `status`
+  never was. The rendering was covered, the wiring and the defaults were not,
+  and that is precisely where the bug lived — the #440 lesson a second time: a
+  test that imports the module is not a test that the shipped command works.
+
+  Four new tests drive `status` through the real parser with `gh` stubbed. The
+  two that matter are a pair: the unreachable board and the genuinely-empty
+  board are rendered in the same test and asserted to *differ*, in output and in
+  exit code. A test that only checked "the failure prints something" would pass
+  against the very bug being fixed.
+
+  `test_status_default_repo_matches_the_real_remote` pins the default against
+  `scripts/pre-push-gate.sh`'s `BST_REPO` default and, when an origin remote is
+  observable, against `git remote get-url origin` — parsed from both, never
+  retyped. Hardcoding the slug in the test would have created a third copy to go
+  stale, which is the shape of the original defect.
+
 ## [0.44.1] — 2026-08-06
 
 ### Fixed
