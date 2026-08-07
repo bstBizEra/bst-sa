@@ -1,7 +1,11 @@
 # URE-Loop v0.4 — vendored source
 
 > **Provenance.** Supplied by the operator on 2026-08-07 as *"Unified Review
-> Engineer Loop (URE-Loop) v0.4"*. Vendored verbatim except that mojibake in the
+> Engineer Loop (URE-Loop) v0.4"*. **Author unattributed** — the document names
+> none, and the supplier is not the author of record. This is the first
+> externally-authored document in `docs/research/`, a directory otherwise holding
+> bstSA's own work; the distinction matters when a later reader cites it.
+> Vendored verbatim except that mojibake in the
 > original transfer (emoji and arrows arriving as `Ã¯Â¸Â`-style byte sequences)
 > has been repaired; no wording was changed. The heading *"The 4 Core Mechanisms"*
 > is the source's own and is inaccurate — six are listed. Left as-is.
