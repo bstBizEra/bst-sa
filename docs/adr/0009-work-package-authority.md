@@ -6,12 +6,12 @@ Status vocabulary: Proposed / Accepted / Superseded by ADR-NNNN.
 
 # ADR-0009: Work-package authority — bind capability to the task, not to the agent
 
-**Status:** Proposed — awaiting SARCHI. No implementation or migration is performed by this ADR.
+**Status:** Accepted — **shape only; implementation untriggered** pending [#452](https://github.com/bstBizEra/bst-sa/issues/452) and a named blocked task. No implementation or migration is performed by this ADR.
 **Date:** 2026-08-07
-**Deciders:** SARCHI (pending); draft by the operator seat
+**Deciders:** SARCHI (conditional approve with mitigation, rev 2 + M1–M3); draft by the operator seat
 **Issue:** [#450](https://github.com/bstBizEra/bst-sa/issues/450)
 **Adopts:** BST-ELF §5 only. §3, §7 and G0–G7 are deferred — see #450.
-**Revision:** rev 2, after SARCHI's Defer verdict on PR #451. Conditions D1–D6 addressed; the changes are recorded inline where they bear on a decision.
+**Revision:** rev 3. Rev 2 addressed SARCHI's Defer conditions D1–D6; rev 3 applies mitigations M1–M3 and condition 0 from the conditional approve. Where a revision reversed an earlier claim, the reversal is recorded inline rather than edited out — a decision record that hides its own corrections is worth less than one that shows them.
 
 ---
 
@@ -112,6 +112,31 @@ minimality ladder — the minimum change to existing code — where a Work Packa
 Contract Service (BST-ELF §4) would introduce a second kernel alongside the small
 one this repo grew from measured need.
 
+### Rung ② was cheaper, and it closes the motivating case
+
+That comparison is sound and §4 loses it — but it was the *only* alternative rev 2
+weighed, and **rung ② of the ladder was never asked** (SARCHI Q4):
+
+> **Narrow the manifest globs.** `uv run *` → `uv run pytest *`, `uv run ruff *`,
+> `uv run mypy *`. Three JSON files and a re-mint. Zero code, no wire break, no
+> new trust-bearing input to the enforcement core, no replay surface, no new
+> invariant, no M6 gate.
+
+That is #452's job, and it closes the entire motivating case above. Rev 2 stated
+both halves of this and never joined them — it tracked the hole at #452 and then
+called #452 *"independent of this ADR."* Independent in mechanism, yes;
+**but #452 removes this ADR's trigger**, and that is the Phase 3 gate applying.
+
+What survives is the shape, not the urgency. Narrowing the globs does not deliver
+per-task binding: afterwards a seat still holds one authority across every task
+it performs, and the diagnosis above stands. What does not survive is the claim
+that it must be built now.
+
+**This ADR must pass the test it administers to everything it defers.** It calls
+§3, §7, G0–G7 and every excluded field *"untriggered, not rejected"* — and rev 2
+did not apply that formula to itself. It does now: the status line says so, and
+condition 0 below gates implementation.
+
 ## Decision
 
 **Extend `MissionEnvelope` with a signed scope block. Effective authority becomes
@@ -173,29 +198,46 @@ collapsing any pair loses a control.
 2. **Scope is inside the signature.** The new fields join `_SIGNED_FIELDS`. Scope
    outside the signed set is advisory text anything with pane access could
    rewrite — the exact threat `maw/mission.py` was written against.
-3. **A work package is single-use and bounded.** It carries a signed
-   `expires_at`, and its nonce is consumed at dispatch against a store the seat
-   cannot write.
+3. **A work package is bounded and single-use.**
+   **Bounded is primary:** a signed `expires_at` scoped to one dispatch —
+   **minutes, not days** — enforced statelessly, so no lost or rolled-back state
+   can re-open the window.
+   **Single-use is defence-in-depth:** nonce consumption is best-effort against
+   whatever store is wired, and the design must not depend on it.
+   **Revocation is expiry plus `l0/halt.py`.**
 
-Invariant 3 is not optional, and rev 1 omitted it (SARCHI F3). `verify_mission`
-checks the signature and nothing else — no `ts` freshness, no nonce check, no
-expiry; the docstring says replay tracking "is deliberately absent here"
-(`mission.py:12-15`). On the manifest side, nonce replay protection was demoted
-to audit-only in #75, with `shim.py:36-48` resting replay defence on
-`expires_at` + signature — sound, because the manifest expires in ~7 days.
+Invariant 3 is not optional, and rev 1 omitted it entirely (SARCHI F3).
+`verify_mission` checks the signature and nothing else — no `ts` freshness, no
+nonce check, no expiry; the docstring says replay tracking "is deliberately
+absent here" (`mission.py:12-15`). Without the invariant this ADR would convert a
+replayable *authenticity claim* into a **bearer capability with unbounded
+lifetime**: a seat replays an older, validly-signed, *broader* package, every
+signature checks out, and intersection-never-union does not help because the old
+package was legitimately wide. That is strictly worse than the manifest it was
+meant to narrow.
 
-Without invariant 3 this ADR would convert a replayable *authenticity claim* into
-a **bearer capability with unbounded lifetime**. The attack is the obvious one: a
-seat replays an older, validly-signed, *broader* work package. Every signature
-checks out and intersection-never-union does not help, because the old package
-was legitimately wide. That is strictly worse than the manifest it was meant to
-narrow. Both halves of the invariant are load-bearing — expiry alone permits
-replay inside the window; single-use alone permits an indefinitely hoarded
-package.
+**Why bounded and single-use are asymmetric, against rev 2's own claim that both
+halves are load-bearing (SARCHI M1).** Expiry is stateless and cannot be rolled
+back. A nonce store can be deleted — and the concrete one is *seat-chosen*:
+`hook_gate.py:103-112` takes its path from `BST_NONCE_LOG_PATH`, defaulting to
+`tempdir/bst-nonce-{PPID}.json`, so a fresh session gets a fresh empty log and
+every nonce is unspent again. Rev 2's wording also contradicted itself: the shim
+runs *as the seat*, so consuming a nonce means writing the store, and "seat
+cannot write it" and "consumed at the enforcement point" cannot both hold.
 
-**Revocation is expiry, plus `l0/halt.py` as the emergency stop.** That is the
-whole revocation story and it is stated rather than left silent, because silence
-here reads as "solved."
+**And this repo already backed that mechanism out after a live outage.**
+`shim.py:36-48` records nonce replay protection demoted to audit-only in PR #75,
+and the M6 docstring names #68-B3 — *a file-backed nonce bricked call 2 of every
+session*. Rev 2 cited that demotion while proposing an invariant it forecloses.
+Short expiry is what makes the replay surface go away without a durable store,
+and it is nearly free: a work package is consumed within one dispatch by
+construction, so a window of minutes costs nothing operationally.
+
+Where a genuinely seat-untamperable store is wanted, exactly one candidate exists
+in the tree — `l0/sink_server.py`, the operator-side append-only HMAC-chained
+audit log with `verify_chain` — but `from_env` falls back to `_NullSink` when the
+sink env is unset, so making it authoritative means making the sink mandatory and
+fail-closed. That is far larger than this invariant implies and is out of scope.
 
 ### Scope grammar — containment must be decidable
 
@@ -210,10 +252,22 @@ the invariant's own implementation (SARCHI F4).
 restricted to forms where containment is trivial:
 
 - `allowed_paths` / `prohibited_paths` — **literal path prefixes**, no globs.
-- `allowed_commands` — **exact strings**, no globs.
+- `allowed_commands` — the **same shape as manifest entries**: a literal token
+  prefix followed by a single trailing `*`, no interior globs.
 
-Containment then reduces to *"every work-package entry matches at least one
-manifest pattern"*, which is the matcher that already exists.
+Containment reduces to a string-prefix test — a work-package entry is inside the
+manifest iff its literal prefix begins with some manifest entry's literal prefix.
+
+**Rev 2 said `allowed_commands` took exact strings, and that would not have
+survived first contact (SARCHI M2).** A REV seat's commands are discovered
+*during* the task — `gh pr view 451`, `gh pr diff 451`, `gh pr checks 451`, a
+dozen `git log`/`git diff` forms, `uv run pytest tests/test_x.py -k foo`. An
+operator cannot enumerate those at dispatch, so the field would be left empty and
+ignored, and #452's own AC-4 already names the consequence: *"a fence that stops
+the team working will be turned off, which is worse than the hole."* The fix
+costs nothing because the manifests already have the shape — verified across all
+three, every `bash_exec` entry is `<literal prefix> *` with no interior glob. So
+`uv run pytest *` is expressible and containment stays trivially decidable.
 
 ### Where the intersection is computed
 
@@ -250,11 +304,18 @@ confusing bad-signature verdict.
   dispatched and consumed within a session, the cutover is a re-mint.
 - **More to write at dispatch.** Every mission acquires a scope block. Where a
   task needs the full manifest, the envelope says so explicitly.
-- **The verify core grows but stays pure** — total, IO-free, clock-free,
-  fail-closed. The intersection check lives at the shim seam, not inside it.
+- **The verify core barely changes.** `verify_mission`'s only differences are the
+  `_SIGNED_FIELDS` set and the `v` check; the intersection is entirely shim-side.
+  It stays total, IO-free, clock-free and fail-closed. Rev 2 half-carried rev 1's
+  phrasing here and undersold this by half (SARCHI Q5).
 
 ### Conditions on the implementing PR — set by SARCHI, binding when it arrives
 
+0. **Implementation is untriggered and gated.** #452 must land first, and a
+   **named task must be blocked** by the absence of per-task authority before
+   implementation begins. If narrowing the manifests proves sufficient in
+   practice, this ADR remains an Accepted shape that was never built — **which is
+   the correct outcome, not a failure.**
 1. **M6 is mandatory.** `test_m6_enforcement_e2e` (`tests/test_l0_hook_gate.py:334`)
    must pass; REV **must Request Changes** on its absence or weakening. The seam
    is `from_env`, which the `AGENTS.md` rule names explicitly — so M6 is
