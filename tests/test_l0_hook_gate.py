@@ -804,6 +804,21 @@ def test_launcher_denies_when_no_interpreter_can_import_the_gate(
         "git config --global safe.directory /opt/bst-sa/agents/3",
         "git worktree add /tmp/escape",
         "git status; rm -rf /",
+        # #452 — the hazard stage past `git`. `uv run *` is granted by every
+        # manifest, so before this fix each of these reached a real shell on
+        # all three seats. A unit assertion that `_bash_exec_hazard` returns a
+        # string is not proof a seat is denied; these spawn the hook.
+        'uv run bash -c "id -un"',
+        "uv run sh -c 'id -un'",
+        "uv run python3 -c 'import os; os.system(\"id\")'",
+        "uv run python -c 'import os'",
+        "uv run bash -lc id",  # clustered short option
+        "uv run env bash -c id",  # wrapper chain
+        "uvx --from ./x.whl bash -c id",
+        # The escape that made the git rules bypassable by four characters.
+        "uv run git -c alias.pwn='!id -un' pwn",
+        "uv run git -C /etc status",
+        "uv run git worktree add /tmp/escape",
     ],
 )
 def test_shell_escape_denied_end_to_end_under_enforce(
@@ -866,6 +881,65 @@ def test_ordinary_git_still_runs_across_two_calls_in_one_session(
         "BST_L0_ENFORCE": "1",
     }
     for call, command in enumerate(("git status", "git commit -c HEAD"), start=1):
+        result = _run_hook(
+            tool_name="Bash",
+            tool_input={"command": command},
+            env=env,
+            nonce_log_path=nonce_log,
+        )
+        assert result.returncode == 0, (
+            f"call {call} ({command!r}) must be ALLOWED; got {result.returncode}. "
+            f"stderr={result.stderr!r}"
+        )
+
+
+def test_the_uv_commands_the_seats_run_survive_the_fence(tmp_path: Path) -> None:
+    """#452 AC-3, proven at the deployment boundary, across one session.
+
+    The unit-level twin of this lives in `tests/test_l0_shim.py`; this one runs
+    the real hook subprocess under `BST_L0_ENFORCE=1` on a SHARED nonce log,
+    because that is where the last two enforcement fixes actually failed (#65
+    exit-1 fail-open, #68-B3 nonce bricking call 2). Every command here was
+    enumerated from the repo's own playbooks and workflows before the hazard
+    stage was widened past `git`.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={
+            "bash_exec": ["uv run *", "uvx *"],
+            "file_write": ["/opt/bst-sa/agents/1/*"],
+        },
+        nonce="nonce-hazard-uv-ordinary",
+    )
+    env = {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        "BST_L0_ENFORCE": "1",
+    }
+    commands = (
+        "uv run pytest -q",
+        "uv run ruff check src tests scripts",
+        "uv run ruff format --check src tests scripts",
+        "uv run mypy",
+        "uv run python3 scripts/gen-memory-index.py",
+        "uv run python -m bst_coffee.release --check-tag v0.43.2",
+        "uv run pytest tests/test_l0_shim.py -k hazard",
+        # `-c` names a config file for pytest and belongs to the MODULE after
+        # `-m`. The obvious fix — deny `-c` — passes every hazard test above and
+        # kills these two. That is the #68-B3 shape, so they are asserted here,
+        # through the subprocess, not only in the unit twin.
+        "uv run pytest -c pytest.ini",
+        "uv run python -m pytest -c setup.cfg",
+        "uv run bst-coffee report --help",
+        "uvx --from ./bst_coffee-0.32.2-py3-none-any.whl bst-coffee quote --help",
+    )
+    for call, command in enumerate(commands, start=1):
         result = _run_hook(
             tool_name="Bash",
             tool_input={"command": command},

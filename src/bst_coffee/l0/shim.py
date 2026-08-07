@@ -940,6 +940,257 @@ _GIT_GLOBAL_VALUED = frozenset(
 #: command genuinely does begin with `git rebase `.
 _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"})
 
+# --- non-`git` first tokens: wrappers and interpreters (#452) ---
+#
+# THE DESIGN PROBLEM, and how it is resolved.
+#
+# Until #452 this stage returned None for any first token other than `git`, so
+# the whole instrument was `git`-shaped. Every manifest grants `uv run *`, and
+# `uv run bash -c '<anything>'` is arbitrary shell — the exact shape #426/#430
+# was written to stop, one binary to the left.
+#
+# The `git` case had a clean answer because its hazardous forms (`-c`, `-C`,
+# `--exec-path`, alias invocation) are NEVER legitimate: the hazard is visible
+# in the command's SHAPE. `uv run` has no such line. `uv run pytest` and
+# `uv run bash -c x` differ by their ARGUMENT, not their shape, so no predicate
+# over `uv run`'s arguments can be written without deciding what `uv` is being
+# asked to launch. That asymmetry is why #430's instrument did not already
+# cover this, and it is what had to be resolved rather than papered over.
+#
+# The resolution: **`uv run` is not a hazard, it is a wrapper.** Its entire job
+# is to delegate to another command. So the stage does not learn anything about
+# `uv` at all — it learns that a wrapper is TRANSPARENT, strips it, and
+# re-evaluates the delegate as a command in its own right. The question
+# "which arguments to `uv run` are dangerous?" (unanswerable) becomes
+# "is the delegated command dangerous?" — the question this stage already
+# answers. Consequences:
+#
+#   uv run bash -c x                 → evaluate `bash -c x`      → refused
+#   uv run pytest -k foo             → evaluate `pytest -k foo`  → allowed
+#   uv run git -c alias.x='!sh' x    → evaluate `git -c …`       → refused
+#
+# The third line is the load-bearing one. Before #452 that command escaped the
+# `git` walk **entirely** (verified: `_bash_exec_hazard` returned None for it),
+# so ~30 structural git rules built over #426/#430 were bypassable by typing
+# four characters. The recursion inherits all of them for free, and every
+# future rule added here is inherited too. That is the majority of the value
+# and it required no list of dangerous names.
+#
+# WHAT MAKES A LEAF HAZARDOUS — and why a name list is unavoidable but is not
+# the mechanism. "This binary is dangerous" is the wrong predicate: `python3`
+# is how the seats run `scripts/*.py`. The predicate is narrower — **the
+# command takes its program as inline TEXT rather than as a path or a module**.
+# So the check keys on the FLAG (`-c`, `-e`, `--eval`), and the names below only
+# say which flag spelling means "inline text" for which binary. It must be a
+# (binary, flag) pair and not a bare flag: `pytest -c pytest.ini` names a config
+# file, and denying every `-c` would brick the seats — the #68-B3 shape, where a
+# fix passes its unit tests and takes the team down in deployment.
+#
+# HOW IT AGES. The name list is a FLOOR, not a ceiling: an interpreter nobody
+# listed is not caught, and it fails OPEN there. That is stated rather than
+# hidden, because the alternative — claiming completeness — is the unfalsifiable
+# kind of claim this repo has spent the month deleting. What bounds the residue
+# is the manifest (operator-side, gitignored, unverifiable — see #452's ARCHI
+# note) and per-work-package authority (ADR-0009). This stage's durable
+# contribution is the wrapper transparency, which is structural and needs no
+# maintenance; the leaf list is the part that needs review when a new
+# interpreter enters the image.
+#
+# KNOWN AND DELIBERATELY NOT CLOSED HERE: `python -` (program text on stdin,
+# via heredoc). `uv run --project /opt/bst-sa python - <<'PY'` is a LIVE,
+# documented seat procedure — emitted by `maw/templates.py` and asserted by
+# `tests/test_maw_templates.py`, documented in
+# `knowledge/playbooks/self-driving-loop-operations.md` and ADR-0005. It is the
+# same hole as `-c`, and closing it means changing those templates first. Per
+# AGENTS.md § "Review notes become issues, not fixes" it is deferred to its own
+# issue rather than fixed in passing — and the walk below breaks on a bare `-`
+# so the exclusion is explicit in the code, not an oversight.
+
+#: Commands whose job is to run ANOTHER command. Transparent to this stage: the
+#: delegate is evaluated in their place. `uv` qualifies only for `uv run` —
+#: `uv lock`, `uv sync` and `uv pip` delegate to nothing.
+_DELEGATING_WRAPPERS = frozenset(
+    {
+        "uvx",  # `uvx --from <pkg> <cmd>`
+        "env",  # `env FOO=1 bash -c x`
+        "nohup",
+        "nice",
+        "stdbuf",
+        "setsid",
+        "timeout",
+        "time",
+        "xargs",
+        "sudo",
+        "doas",
+        "command",  # shell builtins, reachable because bash_exec IS a shell
+        "exec",
+    }
+)
+
+#: Wrappers that take positional arguments of their own before the delegate.
+#: `timeout 5 bash -c x` — the duration is a bare token, so the delegate walk
+#: must be told to step over it or it stops on the duration and finds nothing.
+_WRAPPER_POSITIONALS = {"timeout": 1}
+
+#: Per-interpreter: (flags carrying INLINE PROGRAM TEXT, flags consuming a
+#: separate VALUE). The second half exists for the same reason
+#: ``_GIT_GLOBAL_VALUED`` does — `python -W ignore -c 'code'` must not read
+#: `ignore` as the script name and stop walking before it reaches `-c`.
+#: Valued flags are per-interpreter, never global: `-r` takes a value for
+#: `node` and takes none for `bash`, and a global set would skip past `bash`'s
+#: `-c` in `bash -r -c x`.
+_INTERPRETER_FLAGS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "sh": (frozenset({"-c"}), frozenset({"-o", "--rcfile", "--init-file"})),
+    "bash": (frozenset({"-c"}), frozenset({"-o", "--rcfile", "--init-file"})),
+    "dash": (frozenset({"-c"}), frozenset({"-o"})),
+    "ash": (frozenset({"-c"}), frozenset({"-o"})),
+    "zsh": (frozenset({"-c"}), frozenset({"-o", "--rcs"})),
+    "ksh": (frozenset({"-c"}), frozenset({"-o"})),
+    "mksh": (frozenset({"-c"}), frozenset({"-o"})),
+    "busybox": (frozenset({"-c"}), frozenset()),
+    "fish": (frozenset({"-c"}), frozenset()),
+    "csh": (frozenset({"-c"}), frozenset()),
+    "tcsh": (frozenset({"-c"}), frozenset()),
+    "python": (frozenset({"-c"}), frozenset({"-X", "-W", "-Q"})),
+    "perl": (frozenset({"-e", "-E"}), frozenset({"-I", "-M", "-m"})),
+    "ruby": (frozenset({"-e"}), frozenset({"-I", "-r"})),
+    "node": (
+        frozenset({"-e", "--eval", "-p", "--print"}),
+        frozenset({"-r", "--require"}),
+    ),
+    "nodejs": (
+        frozenset({"-e", "--eval", "-p", "--print"}),
+        frozenset({"-r", "--require"}),
+    ),
+}
+
+#: Recursion bound for wrapper unwrapping. Each level strips at least one token
+#: and may branch, so this caps the work; nothing legitimate nests six wrappers,
+#: and exceeding it is refused rather than allowed (fail-closed).
+_MAX_DELEGATE_DEPTH = 6
+
+
+def _interpreter_flags(name: str) -> tuple[frozenset[str], frozenset[str]] | None:
+    """Flag sets for an interpreter basename, or None if it is not one.
+
+    `python`, `python3`, `python3.12` and `python3.13t` are one interpreter.
+    """
+    if name.startswith("python"):
+        suffix = name[len("python") :]
+        if all(char.isdigit() or char in "." for char in suffix.rstrip("t")):
+            return _INTERPRETER_FLAGS["python"]
+    return _INTERPRETER_FLAGS.get(name)
+
+
+def _interpreter_hazard(tokens: list[str], name: str) -> str | None:
+    """A command handing INLINE PROGRAM TEXT to an interpreter.
+
+    Position matters exactly as it does for git's global options: the flag must
+    appear in the interpreter's OWN option region, before the script path or
+    ``-m`` module that ends it. `python3 -m pytest -c setup.cfg` passes `-c` to
+    pytest, and `bash script.sh -c x` passes it to the script — neither is
+    inline program text, and denying them would take the seats down.
+    """
+    entry = _interpreter_flags(name)
+    if entry is None:
+        return None
+    text_flags, valued_flags = entry
+    #: Clustered short options are the same flag: `bash -lc 'x'` and
+    #: `python3 -Bc 'x'` are `-c`. Only single-dash tokens cluster — `--config`
+    #: contains a "c" and must never match.
+    text_letters = {flag[1] for flag in text_flags if len(flag) == 2}
+
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        if not token.startswith("-"):
+            break  # the script path / first operand — options end here
+        if token in ("-", "--"):
+            # `-` is "read the program from stdin" and `--` ends the options.
+            # The stdin form is a real hazard and a live seat procedure; see the
+            # "DELIBERATELY NOT CLOSED HERE" note above.
+            break
+        flag = token.split("=", 1)[0]
+        if flag in text_flags:
+            return f"inline_program_text:{name}:{flag}"
+        if not token.startswith("--") and text_letters & set(token[1:]):
+            return f"inline_program_text:{name}:{token}"
+        if flag in valued_flags and "=" not in token:
+            index += 1  # step over the value so it is not read as the operand
+        index += 1
+    return None
+
+
+def _delegate_starts(tail: list[str], positionals: int = 0) -> list[int]:
+    """Indices in a wrapper's tail at which the delegated command may begin.
+
+    The wrapper's own option grammar is unknown (uv alone has dozens), so this
+    does not try to parse it. It walks forward over option-like tokens and
+    collects every bare token that could still be the delegate, stopping at the
+    first bare token that CANNOT be an option value — because from there on the
+    tokens are the delegate's own arguments, not the wrapper's.
+
+    Stopping matters as much as scanning. `uv run pytest -k git` must not have
+    `git` treated as a delegate: the suffix `git` alone is harmless, but
+    `uv run pytest -k git -c cfg` would then read as `git -c cfg` and be denied
+    — a false positive on an ordinary test invocation.
+    """
+    starts: list[int] = []
+    skipped = 0
+    for index, token in enumerate(tail):
+        if token.startswith("-"):
+            continue
+        starts.append(index)
+        if index > 0 and tail[index - 1].startswith("-"):
+            continue  # could be the previous option's value — keep looking
+        if "=" in token:
+            continue  # `env FOO=1 bash -c x` — an assignment, not the command
+        if skipped < positionals:
+            skipped += 1  # `timeout 5 bash -c x` — the wrapper's own operand
+            continue
+        break
+    return starts
+
+
+def _wrapper_tail(name: str, tokens: list[str]) -> list[str] | None:
+    """Tokens of the delegated command, or None if this is not a wrapper."""
+    if name == "uv":
+        # Only `uv run` delegates. `uv --directory x run pytest` is legal, so
+        # the subcommand is located with the same option-tolerant walk.
+        rest = tokens[1:]
+        for start in _delegate_starts(rest):
+            if rest[start] == "run":
+                return rest[start + 1 :]
+        return None
+    if name in _DELEGATING_WRAPPERS:
+        return tokens[1:]
+    return None
+
+
+def _command_hazard(
+    tokens: list[str], write_roots: tuple[str, ...], depth: int
+) -> str | None:
+    """Evaluate ONE command. Wrappers are transparent; recurse into the delegate."""
+    if not tokens:
+        return None
+    if depth > _MAX_DELEGATE_DEPTH:
+        return "wrapper_nesting_too_deep"
+
+    name = os.path.basename(tokens[0])
+
+    tail = _wrapper_tail(name, tokens)
+    if tail is not None:
+        for start in _delegate_starts(tail, _WRAPPER_POSITIONALS.get(name, 0)):
+            hazard = _command_hazard(tail[start:], write_roots, depth + 1)
+            if hazard is not None:
+                return hazard
+        return None  # a wrapper is not itself a leaf
+
+    if name == "git":
+        return _git_hazard(tokens, write_roots)
+    return _interpreter_hazard(tokens, name)
+
+
 #: Config keys whose VALUE is executed, or which govern the fence itself.
 #: `git config` is an ordinary subcommand, so no amount of narrowing a
 #: `git config *` grant distinguishes `git config user.name` from
@@ -1019,6 +1270,41 @@ def _git_worktree_hazard(tokens: list[str], write_roots: tuple[str, ...]) -> str
     return None
 
 
+def _git_hazard(tokens: list[str], write_roots: tuple[str, ...]) -> str | None:
+    """The `git` rules (#426/#430), unchanged.
+
+    Extracted from ``_bash_exec_hazard`` by #452 so that the recursion can reach
+    it through a wrapper. Before that, `uv run git -c alias.x='!sh' x` escaped
+    every rule below — the first token was not `git`, so the stage returned None
+    and the command went to the capability lookup, where `uv run *` allowed it.
+    """
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        if not token.startswith("-"):
+            break  # the subcommand — global options end here
+        name = token.split("=", 1)[0]
+        if name in _GIT_GLOBAL_HAZARDS:
+            return f"git_global_option:{name}"
+        if name in _GIT_GLOBAL_VALUED and "=" not in token:
+            index += 1  # skip the value so it is not read as the subcommand
+        index += 1
+
+    for token in tokens[index:]:
+        if token.split("=", 1)[0] in _GIT_SUBCOMMAND_HAZARDS:
+            return f"git_exec_flag:{token.split('=', 1)[0]}"
+
+    # Re-root the token list at the subcommand so the per-subcommand checks see
+    # a canonical ["git", <subcommand>, …] regardless of any global options.
+    canonical = ["git", *tokens[index:]]
+    subcommand = canonical[1] if len(canonical) > 1 else ""
+    if subcommand == "config":
+        return _git_config_hazard(canonical[2:])
+    if subcommand == "worktree":
+        return _git_worktree_hazard(canonical, write_roots)
+    return None
+
+
 def _write_roots_of(capabilities: dict[str, list[str]]) -> tuple[str, ...]:
     """Directory prefixes implied by the ``file_write`` grants."""
     roots: list[str] = []
@@ -1052,32 +1338,7 @@ def _bash_exec_hazard(target: str, write_roots: tuple[str, ...] = ()) -> str | N
         if token in _SHELL_OPERATORS:
             return "shell_operator"
 
-    if tokens[0] != "git":
-        return None
-
-    index = 1
-    while index < len(tokens):
-        token = tokens[index]
-        if not token.startswith("-"):
-            break  # the subcommand — global options end here
-        name = token.split("=", 1)[0]
-        if name in _GIT_GLOBAL_HAZARDS:
-            return f"git_global_option:{name}"
-        if name in _GIT_GLOBAL_VALUED and "=" not in token:
-            index += 1  # skip the value so it is not read as the subcommand
-        index += 1
-
-    for token in tokens[index:]:
-        if token.split("=", 1)[0] in _GIT_SUBCOMMAND_HAZARDS:
-            return f"git_exec_flag:{token.split('=', 1)[0]}"
-
-    # Re-root the token list at the subcommand so the per-subcommand checks see
-    # a canonical ["git", <subcommand>, …] regardless of any global options.
-    canonical = ["git", *tokens[index:]]
-    subcommand = canonical[1] if len(canonical) > 1 else ""
-    if subcommand == "config":
-        return _git_config_hazard(canonical[2:])
-    if subcommand == "worktree":
-        return _git_worktree_hazard(canonical, write_roots)
-
-    return None
+    # #452: the first token is no longer required to be `git`. Wrappers are
+    # transparent and the delegate is evaluated in their place, so `uv run` —
+    # granted by every manifest — cannot buy an interpreter or a hazardous git.
+    return _command_hazard(tokens, write_roots, 0)

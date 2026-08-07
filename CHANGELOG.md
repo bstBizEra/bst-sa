@@ -3,6 +3,39 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.44.3] — 2026-08-07
+
+### Fixed
+
+- **The shell-escape guard only inspected `git`** (#452). `_bash_exec_hazard`
+  returned `None` for any first token but `git`, and every manifest grants
+  `uv run *` — so `uv run bash -c '<anything>'` was arbitrary shell on all three
+  seats, and `uv run git -c alias.x='!sh' x` walked past the ~30 `git` rules
+  #426/#430 built by prefixing them with four characters.
+
+  The fix is not a denylist of shell names bolted onto the front. `uv run` is a
+  **wrapper**: its whole job is to delegate. So the stage treats wrappers as
+  transparent, strips them, and evaluates the delegated command in their place —
+  turning "which arguments to `uv run` are dangerous?", which has no answer,
+  into the question the stage already answered for `git`. The git rules are
+  inherited through the recursion for free, and so is every rule added later.
+
+  At the leaf, the predicate is not "this binary is dangerous" — `python3` is
+  how the seats run `scripts/*.py`. It is "the command takes its program as
+  inline **text** rather than as a path or a module", so the check keys on the
+  flag and a (binary, flag) pair: `bash -c` and `python3 -c` are refused,
+  `pytest -c pytest.ini` and `python -m pytest -c setup.cfg` are not. Refusal
+  still happens before capability matching, so a manifest granting exactly the
+  exploit string is still denied — `keys/` is gitignored, and a narrow manifest
+  is a claim no CI job can check.
+
+  The interpreter list is a floor and says so in the code: an interpreter nobody
+  listed fails open there, and what bounds the residue is the manifest and
+  ADR-0009, not this stage. `python -` (program text on stdin, via heredoc) is
+  the same hole and is deliberately left open — `uv run --project … python - <<'PY'`
+  is emitted by `maw/templates.py` and documented in ADR-0005 and the
+  self-driving playbook, so closing it means changing those first.
+
 ## [0.44.2] — 2026-08-06
 
 ### Fixed
