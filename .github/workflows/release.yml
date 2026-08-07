@@ -17,6 +17,9 @@ on:
 
 permissions:
   contents: write          # minimal — only to create the Release; nothing else
+  issues: read             # the Test gate below runs test_roadmap_truthfulness.py,
+                           # which asks GitHub whether the issues roadmap.html calls
+                           # "live" are open. #408 granted this to ci.yml only.
 
 jobs:
   release:
@@ -34,7 +37,11 @@ jobs:
           enable-cache: true
 
       - name: Set up Python
-        run: uv python install 3.12
+        # Must satisfy `requires-python` in pyproject.toml. It said 3.12 while
+        # pyproject required >=3.13 from `50f6e97` onward — never observed,
+        # because the release path has not run since. Pinned by
+        # test_workflow_python_version_satisfies_requires_python.
+        run: uv python install 3.13
 
       - name: Sync dependencies
         run: uv sync --all-extras --dev
@@ -46,6 +53,11 @@ jobs:
       - name: Test gate
         # Tag pushes don't run ci.yml (branch/PR-scoped), so verify green here
         # before building or publishing.
+        env:
+          # Without this the suite runs unauthenticated with GITHUB_ACTIONS=true,
+          # and test_roadmap_truthfulness.py fails by design rather than skipping —
+          # so the Test gate went red and no tag could ever publish (#444). Read-only.
+          GH_TOKEN: ${{ github.token }}
         run: uv run pytest -q
 
       - name: Version-consistency guard
