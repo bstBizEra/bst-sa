@@ -1,5 +1,17 @@
-# URE-Loop v0.4 — vendored source
+# URE-Loop v0.4 — vendored source (superseded)
 
+> **SUPERSEDED by [`ure-loop-v0.9.md`](ure-loop-v0.9.md), supplied 2026-08-07.**
+> Retained rather than deleted because ADR-0009 rev 4 was decided against *this*
+> version, and a decision record whose evidence has been overwritten cannot be
+> audited. §§1–6 are byte-identical in v0.9; §§7–12 are new there.
+>
+> **Two claims below are corrected by v0.9 and must not be cited from here:**
+> the authorship note (v0.9 self-identifies *Developer: BST*, so this is bstSA's
+> own upstream framework, not a third-party import), and the absence of `G0–G7`
+> (v0.9 §10 defines all eight gates). The absence of `R0–R4` still holds in both.
+>
+> ---
+>
 > **Provenance.** Supplied by the operator on 2026-08-07 as *"Unified Review
 > Engineer Loop (URE-Loop) v0.4"*. **Author unattributed** — the document names
 > none, and the supplier is not the author of record. This is the first

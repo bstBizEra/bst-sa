@@ -1,114 +1,130 @@
-# URE-Loop v0.4 — reconciliation with the bstSA engineer loop
+# URE-Loop v0.9 — reconciliation with the bstSA engineer loop
 
-**Date:** 2026-08-07 · **Source:** [`docs/research/ure-loop-v0.4.md`](../research/ure-loop-v0.4.md) (vendored 2026-08-07)
+**Date:** 2026-08-07 · **Source:** [`docs/research/ure-loop-v0.9.md`](../research/ure-loop-v0.9.md)
+**Prior version:** [`ure-loop-v0.4.md`](../research/ure-loop-v0.4.md) (superseded the same day; retained because ADR-0009 rev 4 was decided against it)
 **Corrects the factual basis of:** [ADR-0009](../adr/0009-work-package-authority.md) line 167 · [#450](https://github.com/bstBizEra/bst-sa/issues/450)
-**Status:** Record of what the readable source changes. Decides nothing on its own; ADR-0009's amendment carries the decision.
+**Status:** Record of what the readable source changes. Decides nothing on its own.
 
 ---
 
-## 1. Why this exists
+## 1. Three corrections, recorded rather than edited out
 
-ADR-0009 and #450 both treat URE-Loop as the governing source and both cite **v0.3** at a path unreachable from this repo. ADR-0009 excluded the `risk_tier` field on that basis:
+This file was written against **v0.4** and revised twice under SARCHI review. **v0.9 arrived the same day** and moves three things. They are listed first because two of them were load-bearing claims of the earlier draft.
 
-> *"Defined in URE-Loop v0.3, not readable from this repo."* — ADR-0009:167
-
-The operator supplied **v0.4** on 2026-08-07. It is now vendored, and the citation resolves.
-
-## 2. What the readable source does not contain
-
-**v0.4 contains no `R0–R4` risk tiers and no `G0–G7` gates.** Neither string appears in it. The taxonomy #450 attributed to URE-Loop, and which ADR-0009 deferred on the grounds that it could not be read, is absent from the document that was supposed to define it.
-
-Three readings, and the repo cannot distinguish them from here:
-
-1. v0.3 defined them and v0.4 dropped them.
-2. They were BST-ELF's own extension and were mis-attributed upstream.
-3. They exist in a companion document not supplied.
-
-**The disposition is the same under all three, and it is unchanged: excluded.** What changes is the reason, and the reason matters because an ADR is a record of *why*. "Deferred pending a document we cannot read" invites someone to adopt them the moment the document arrives. It arrived, and they are not in it — so the correct wording is that the vocabulary has no located definition, and adopting it would mean authoring one.
-
-That is a stronger exclusion, not a weaker one. It is also the exact failure ADR-0009 already names for itself: #408 refused to reconstruct a roadmap's forward half because *"a fabricated roadmap is worse than a stale one — it reads as authoritative."*
-
-**The G0–G7 numbering-collision argument is unaffected** and stands on its own: bstSA already carries glossary Stages 1–14, the maturity gate 0–7, and `docs/governance/stage-N-*.md` 0–16. A fourth numbering lands in a repo that cannot keep three straight.
-
-## 3. The one hard collision — §6.5 Auto-Merge
-
-> **§6.5:** *"If `Rubric Score >= 85` AND all CI checks are green AND no breaking API changes are detected → agent triggers `gh pr merge --squash --delete-branch`."*
-
-This is not a preference difference. It contradicts a bstSA **HARD INVARIANT**, which `AGENTS.md` § Lean Engineering defines as never traded away:
-
-> *"💬 …a **human** merges. Never `gh pr merge` without explicit human instruction."*
-
-Three reasons it must be refused rather than adapted:
-
-**(a) Nothing mechanical would stop it.** `main` is not branch-protected — the GitHub API returns 403 for the protection endpoint on this plan. `AGENTS.md` is explicit that CI is a signal, not a gate, and that the human gate plus REV's verdict is the only thing holding the line. An auto-merging agent removes the only real control and leaves a rubric score in its place.
-
-**(b) The rubric's inputs are the ones already known to go quiet — but the panel behind it is not the weak part, and an earlier draft of this document got that wrong.**
-
-The score is **not self-assessed.** v0.4 §1 spawns three independent reviewer personas and the diagram at `ure-loop-v0.4.md:64` routes `R_ARCH & R_SEC & R_DEV --> GRADE`. That is structurally what bstSA already runs, and this session says it works: REV broke a detector ENGIN had tested and proved the break with a probe workflow; SARCHI caught an ADR arguing from a two-day-stale exploit, twice. **An adversarial agent panel is effective, and any argument that depends on calling it self-assessment is false.**
-
-What the panel does *not* see is narrower, and the honest version of the claim covers three of six rows:
-
-| Defect | Panel + green CI, at the moment it would have merged |
+| Earlier claim | v0.9 |
 | --- | --- |
-| `bst-coffee` console script raising `ImportError` on every invocation, under **986 passing tests** | **Would have passed.** Suite green, no reviewer in the loop, nothing to grade |
-| Three more console scripts deleted by a concurrency PR, gone six weeks, named as shipped in six governance docs | **Would have passed.** A deleted command is absent, not broken |
-| `bst-coffee status` rendering a 404 as `(no open missions)` at exit 0 | **Would have passed.** Byte-identical to healthy |
-| `uv run --frozen pytest` invisible to the workflow check — 0 steps detected, suite green | Caught pre-merge **by REV**. Supports the panel |
-| ADR-0009 rev 1 arguing from a closed exploit | Caught pre-merge **by SARCHI**. Supports the panel |
-| A test asserting an absolutised path, green locally, red on Windows CI | **Counter-evidence.** §6.5's gate is a conjunction including "all CI checks green", and #453 was red — §6.5 as written would have blocked it |
+| *"URE-Loop contains no `G0–G7`"* | **False for v0.9.** §10 defines all eight gates with authorization decisions and evidence requirements |
+| *"Author unattributed; first externally-authored doc in `docs/research/`"* | **False.** v0.9 self-identifies **Developer: BST**. This is bstSA's own upstream framework, not a third-party import |
+| *"URE-Loop contains no `R0–R4`"* | **Still true.** Neither v0.4 nor v0.9 defines a risk-tier scale. §9's `EBIV R1-R5` is a human ballot-voting rule, not a risk taxonomy; §12 classifies **ballots** A–D, not risks |
 
-So the rubric argument is worth exactly three rows, and those three share one property: **they shipped when nobody was reviewing, because nothing looked wrong.** A panel grades what it is shown; the first three were never shown to anyone, and a merge gate that fires automatically is a gate that guarantees nobody looks.
+**ADR-0009's `risk_tier` exclusion survives unchanged**, and its corrected basis is unaffected: the tier vocabulary #450 attributed to URE-Loop still has no located definition in either supplied version.
 
-That is a real but limited objection. The argument that actually carries the refusal is (c).
+**The `G0–G7` exclusion also survives — but the reason moves**, from "not in the source" to "in the source, and colliding with three numberings already here." See §4.
 
-**(c) `--delete-branch` cost a PR today.** Merging #445 with that flag deleted the base branch of #446, which GitHub auto-closed and then **permanently refused to reopen** (`state cannot be changed. The … branch was force-pushed or recreated`). Four recovery attempts failed; the work continued as #456 with a new number. §6.5 prescribes exactly that command, executed by an agent, with no human in the loop to notice the stacked child.
+## 2. What v0.9 adds
 
-**Disposition: §6.5 is refused, not deferred — and the distinction is not a stylistic one.**
+§§1–6 are byte-identical to v0.4. New: **§7** Agentic ADR Engine · **§8** Continuous State & Telemetry Reconciliation · **§9** Governance & Analytical Review Lens Binding · **§10** Enterprise Documentation & Stage-Gate Standard · **§11** Core Engineering Skills & Capability Matrix · **§12** Project Ballot Governance.
 
-*"Untriggered, not rejected"* is a **trigger test, and a trigger test only has meaning over capability *additions*** — things that expand what the system can do, withheld because nothing is blocked without them. That is the set it was applied to in ADR-0009: §3's agent roles, §7's services, G0–G7, the budget and RTM fields. Every one is additive and reversible; when a task is blocked, the blockage is the trigger and the thing gets built.
+## 3. The headline: v0.9 forbids its own auto-merge clause
 
-**A HARD INVARIANT has no trigger condition by construction.** §6.5 does not add a capability — it removes a control. There is no future task whose blockage would license removing the human merge gate, because the entire content of the invariant is *"this one is not on the table."* Asking what would trigger its removal presupposes it is tradeable, which is the proposition the invariant denies — a category error that quietly converts an invariant into a preference.
+The earlier draft refused §6.5 by arguing bstSA's human merge gate against it. **That argument is now unnecessary, because v0.9 makes it internally.**
 
-So: **capability additions get the trigger test; invariant removals get refused.** §6.5 and §6.2 are invariant removals. §6.1 is an addition and is untriggered. bstSA already implements §6.3 (rich PR synthesis) and §6.4 (CI watch and self-healing push) — by hand, three times in this session — and both are compatible with the human merge gate. Only the merge step is incompatible, and it is the step that cannot be undone.
+§6.5 and §8.3 have an agent run `gh pr merge --squash --delete-branch` on a rubric score ≥85. §9 and §12, added in the same document, say it may not:
 
-## 4. §3's rubric — usable as a lens, refused as a merge threshold
-
-The 100-point weighted rubric is a reasonable *checklist*, and the panel producing it is independent — see §3(b). It is refused only as an **automatic merge threshold**, because of what happens on the other side of the threshold, not because of how the number is produced.
-
-There is also a scale mismatch. `0.10(Execution Speed & Test Latency)` weights latency as a tenth of merge-worthiness. bstSA's Lean gate deliberately refuses to trade correctness for any efficiency gain, and its money-correctness and fail-closed-L0 invariants are not weighted at all — they are absolute. A weighted sum cannot express "this one may never be traded", which is precisely what a HARD INVARIANT is.
-
-## 5. What bstSA already has, under other names
-
-| URE-Loop v0.4 | bstSA today |
+| v0.9 clause | Text |
 | --- | --- |
-| §1 three-persona review panel | ARCHI / ENGIN / REV seats + SARCHI above them. Distinct lenses, and this session's evidence says lens *diversity* is what works: REV broke a detector ENGIN had tested, then ENGIN rejected REV's suggested patch with a better one |
-| §2 Tier-3 parallel panel review | **Not claimed.** bstSA routes one task to one pane — 🚫 *One pane per task* is a promoted hard rule. Panel review here is sequential (ARCHI → ENGIN → REV → SARCHI), and parallelism is an operator-side convenience, not a seat behaviour |
-| §4 skill & memory synthesis | **Two tiers, and only the upper one is stricter.** A lesson lands first in `memory.md`, which has **no bar at all** — that is the tier matching v0.4's automatic distillation. Promotion from there into `AGENTS.md` requires ≥3 clean applications, or a failure recurring ≥2 times, or a revert, plus a docs PR citing the trigger. bstSA is stricter about what becomes *constitutional*, not about what gets recorded |
-| §5.4 subagent context isolation | `AGENTS.md` § Token discipline — subagents return structured summaries, never raw dumps |
-| §5.5 search/replace diffs | The editing tools already work this way |
-| §6.3 rich PR synthesis | Standard practice; every PR in this session |
-| §6.4 CI watch + self-healing push | Done manually three times this session (#446, #453 Windows, #453 wording) |
+| §9 Strict Authority Separation | `execution_authority: false`, `approval_authority: false` · *"Final release authority remains with human operators (`approver: BizEra`)"* |
+| §9 Boundary 3 | *"NOT an Authority over ADRs: Does not supersede human ADR dispositions"* |
+| §9 Boundary 4 | *"NOT a Quorum Contribution: Cannot count toward formal release quorum"* |
+| §12.3 | *"AI Agents **do not vote** on ballots as human voters or count toward human quorums"* |
+| §12 Class A | Production releases require **100% mandatory roles and ≥75% total quorum**, ≥75% or unanimous approval |
 
-## 6. What is genuinely new, and whether it is triggered
+**Merging to `main` is the exercise of approval authority.** An agent that merges has approved. §9 grants it none, §12 Class A puts production releases behind a human quorum, and §12's `BAL-INV-020` says no vote — *"human or agent"* — can bypass a hard control. §6.5 hands an agent the one action all of that exists to withhold.
 
-`AGENTS.md` gates capability on *"add capability only when a real task is blocked without it."*
+Two readings, both fine for bstSA: §§7–12 were layered onto §§1–6 without revisiting them, or §6.5 is meant to apply only where no ballot class attaches. **Either way `main` merges in bstSA are Class-A-shaped work, and §6.5 does not reach them.**
 
-| Candidate | Triggered? |
+So the disposition is unchanged and the argument is now the source's own: **§6.5 and §8.3's auto-merge are refused, and v0.9 §9 is the citation.** bstSA's own reasons still stand behind it —
+
+- `main` is **not** branch-protected (the API returns 403 on this plan), so nothing mechanical would stop an auto-merging agent. `AGENTS.md` is explicit that CI is a signal, not a gate.
+- `--delete-branch` **cost a PR on 2026-08-06**: merging #445 with it deleted #446's base branch, GitHub auto-closed #446, and then permanently refused to reopen it (*"state cannot be changed. The … branch was force-pushed or recreated"*). Four recovery attempts failed; the work continued as #456. That was a human who knew the repo. §6.5 hands the same command to an agent that does not.
+
+### On the rubric itself
+
+The score is **not** self-assessed — v0.9 §1 spawns three independent reviewer personas and the diagram routes all three into the grade. An earlier draft of this file called it self-assessment and was wrong; the correction is kept here rather than removed. bstSA runs the same shape and it works: REV broke a detector ENGIN had tested, SARCHI caught an ADR arguing from a stale exploit twice.
+
+What a panel cannot grade is what it is never shown. Three defects this session shipped or nearly shipped with a green suite and no reviewer in the loop — a console script raising `ImportError` under **986 passing tests**; three more console scripts deleted for six weeks; a status board rendering a 404 as `(no open missions)` at exit 0. Two others were caught pre-merge by REV and SARCHI and **support** the panel. A sixth was red on Windows CI, which §6.5's conjunction would itself have blocked — counter-evidence, recorded as such.
+
+The objection is therefore narrow and real: **an automatic merge guarantees nobody looks.**
+
+### Refuse vs. untriggered — the line
+
+*"Untriggered, not rejected"* is a **trigger test, and a trigger test has meaning only over capability *additions***, withheld because nothing is blocked without them. **A HARD INVARIANT has no trigger condition by construction.** §6.5 does not add a capability; it removes a control. Asking what would license removing the human merge gate presupposes it is tradeable, which is the proposition the invariant denies. Capability additions get the trigger test; invariant removals get refused.
+
+## 4. §10's G0–G7 — the collision is now concrete
+
+v0.4 gave no gate definitions, so the collision argument was precautionary. v0.9 §10 defines all eight, and bstSA already carries **three** numbering systems:
+
+| Axis | Range | Answers |
+| --- | --- | --- |
+| DEV Glossary stages (`glossary-source-v1.0.md`) | **1–14** | *What kind of work is this?* |
+| Maturity gate (`.claude/ARCHITECT.md`) | **0–7** | *Is building it justified now?* |
+| Governance stages (`docs/governance/stage-N-*.md`) | **0–16** | *Which lifecycle phase?* |
+
+`docs/governance/dev-glossary/regulation.md` §2 is literally headed *"Two axes — do not conflate them"*, and the repo already fails that: glossary Stage 4 is Backend & API while `stage-4-system-architecture.md` is System Architecture. `con_agents/SARCHI.md` indexes against the governance axis rather than the binding regulation — SARCHI raised that against itself and it needs an `rrr`.
+
+**URE-Loop §10's G0–G7 would be a fourth**, and it collides head-on with the maturity gate, which is also 0–7 and means something else entirely (*justified now?* vs *what approval has this passed?*).
+
+`AGENTS.md` § DEV Glossary makes this a hard stop, not a preference: *"Reference terms, never silently redefine."* **Disposition: not adopted. Reconcile or rename first.** The three questions — *what kind of work · is it justified now · what approval has it passed* — are genuinely distinct and collapsing any pair loses a control.
+
+Same for §10's `docs/pack/` 13-folder topology: `docs/governance/` already holds a 17-stage structure. A second documentation tree is not a gap being filled.
+
+## 5. §9 and §12 do not resolve against this repo
+
+§9 declares `DEC-URE-ARCHITECT-LENS` *"IN FORCE via AGENTS.md §26.2"*. **bstSA's `AGENTS.md` has no §26.2 and no numbered sections at all.** Grepped across `AGENTS.md` and `docs/governance/`: no `§26.2`, no `EBIV`, no `agent-identity-register.json`, no `BAL-GOV`, no `DEC-URE`. The `approver: BizEra` role has no counterpart in this repo's governance.
+
+So §9 and §12 describe a binding that is in force in **some** repo's `AGENTS.md` — not this one. They are cited above for what they say *about agent authority*, which is sound and which bstSA independently agrees with. They are **not** in force here, and nothing should be written as though they are.
+
+## 6. §11 — the one section worth adopting, and bstSA already learned it the hard way
+
+§11's **Skill 5, Verification Before Completion**, is marked the *#1 Mandatory Control*:
+
+> *"No `DONE` status is accepted without fresh command execution logs and verified runtime output. Unverified edits remain classified as incomplete."*
+
+**That is the single lesson of session 2026-08-06/07, arrived at independently and paid for in full.** `bst-coffee` shipped a console script that raised `ImportError` on every invocation for the entire life of the entry point, under 986 passing tests, because every test called `main()` directly and none went through the command a user types. What found it was typing the command.
+
+`AGENTS.md` has no such rule. What this session did instead was enforce it ad hoc, in prompts: every ENGIN and REV brief required real command output and a mutation proving each new test could fail, and it caught things every time — including `uv run --frozen pytest` detecting zero steps while the suite stayed green.
+
+**This is a Rule Promotion candidate, not an import.** § Rule Promotion requires ≥3 clean applications, or a failure recurring ≥2 times, or a revert. The bar is met several times over by this session alone. It belongs in `AGENTS.md` via an `rrr` docs PR, cited to bstSA's own occurrences — with §11.5 noted as independent corroboration, not as the authority.
+
+§11's other skills largely restate existing bstSA practice (traceability, TDD, systematic debugging, subagent isolation). **Skill 7's structured subagent statuses** — `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT` — are a small, real improvement on the free-text summaries currently used, and cost nothing. Worth an issue; not urgent.
+
+## 7. Disposition table
+
+| v0.9 | Disposition |
 | --- | --- |
-| **§5.1 static KV prefix caching · §5.2 Tree-sitter AST pruning · §5.3 model cascading** | **No.** [ADR-0002](../adr/0002-context-compression-gateway.md) sets four graduation prerequisites and this clears none of them. Its prerequisite asks whether the waste is **irreducible** — *not discipline-fixable* — and a token count does not answer that. Decisively: **ADR-0002 already recorded ~6.4M tokens** (`0002:11`, two ~3.2M deep-research runs) and SARCHI deferred anyway. This session's ~1.5M is **four times smaller than the evidence that was already ruled insufficient.** §5 is a good *shape* for the gateway if it is ever built, and that is all it is today |
-| **§2 Tier-2 selective test execution (<1s)** | **No.** The full suite is 1099 tests in ~29s. Nothing is blocked. Revisit if the suite passes ~2 minutes |
-| **§2 Tier-1 LSP/AST diagnostics (<100ms)** | **Already present** via the editor; not a repo capability to build |
-| **§6.1 `feature/ag-{issue}-{slug}` naming** | **No.** `AGENTS.md` § Git Conventions already fixes `feat/<slug>` / `fix/<slug>`. Changing it is churn with no defect behind it |
-| **§6.2 `Co-authored-by: URE-Loop Agent <agent@antigravity.local>`** | **No, and it would be a regression.** That trailer asserts an identity no key backs. `AGENTS.md` already warns that self-asserted agent labels are *"labels, not authorization"*, and #205's identity-gating is a HARD INVARIANT |
+| §1 panel · §2 Tier-3 review | Already present — ARCHI / ENGIN / REV + SARCHI, sequentially. bstSA routes one task to one pane (a promoted hard rule); parallelism here is operator-side, not seat behaviour |
+| §3 rubric | Usable as a checklist. **Refused as a merge threshold** |
+| §4 skill synthesis | Present in two tiers. `memory.md` has no bar — that is the tier matching automatic distillation. Promotion into `AGENTS.md` needs an objective bar and a docs PR |
+| §5 token architecture | **Not triggered.** ADR-0002 sets four graduation prerequisites, asks whether the waste is *irreducible* rather than large, and had already recorded ~6.4M tokens when it was deferred. This session's ~1.5M is four times smaller than evidence already ruled insufficient |
+| §6.1 branch naming | **Untriggered.** `feat/<slug>` / `fix/<slug>` already fixed by § Git Conventions; changing it is churn with no defect behind it |
+| §6.2 `Co-authored-by: URE-Loop Agent <agent@antigravity.local>` | **Refused.** Asserts an identity no key backs, against *"labels, not authorization"* and #205's identity-gating invariant |
+| §6.3 PR synthesis · §6.4 CI watch and self-healing push | Already practised — three times in this session |
+| **§6.5 · §8.3 auto-merge** | **Refused**, on v0.9 §9's own authority separation. See §3 |
+| §7 Agentic ADR Engine | Already present and stricter — `docs/adr/`, MADR-lite, nine ADRs, SARCHI approval mandatory. ADR-0009 was **deferred twice** before acceptance; §7's flow has a single panel review |
+| §8.1–§8.2 reconciliation | **Not applicable.** No OpenAPI surface, no IaC, no production deployment. Revisit if one appears |
+| §9 lens binding | **Sound in principle, not in force here.** Its `AGENTS.md §26.2` / EBIV / identity-register references do not resolve in this repo. bstSA reaches the same result through `AGENTS.md`'s human merge gate and #205 |
+| §10 G0–G7 · 13-folder pack | **Not adopted.** Would be a fourth 0–7 numbering and a second documentation tree. Reconcile the existing three first |
+| §11.5 Verification Before Completion | **Rule Promotion candidate** — the bar is already met by this session. `rrr` docs PR |
+| §11.7 structured subagent statuses | Small real improvement. Worth an issue |
+| §12 ballot governance | **Not triggered.** One operator; a quorum of one is not a quorum. §12.3's agent boundaries already hold here by other means |
 
-## 7. What this changes in the repo
+## 8. What this changes in the repo
 
-1. **ADR-0009:167** — the `risk_tier` exclusion reason is rewritten. Outcome unchanged; basis corrected. Requires SARCHI, per `AGENTS.md` § Governance Authority.
-2. **#450** — the "governing source is unreadable" blocker is lifted, and replaced by the narrower finding in §2 above.
-3. **Nothing else.** No rule changes, no new agents, no new services. §6.5 is refused, not deferred: an autonomous merge is not a capability bstSA is waiting for a trigger to add.
+1. **ADR-0009** — rev 5: the `risk_tier` basis now cites v0.9, and the `G0–G7` row's reason changes from *absent from the source* to *present and colliding*. **Decisions unchanged.** Requires SARCHI.
+2. **#450** — corrected again; the blocker is lifted and the G0–G7 finding is reversed.
+3. **Two follow-on issues** — §11.5 promotion via `rrr`; §11.7 structured statuses.
+4. **Nothing else.** No rule changes, no new agents, no new services, no new documentation tree.
 
-## 8. What is deliberately not decided here
+## 9. Deliberately not decided here
 
-Nothing in URE-Loop v0.4 is adopted by this document. §5's token architecture was the one candidate that looked live, and against ADR-0002's own prerequisites it is not — see §6. If the gateway is ever built, §5 is a good shape for it; that is a note for whoever builds it, not a decision.
-
-Adopting a 70–85% cost-reduction claim because a document asserts it would be the same mistake as adopting a risk taxonomy because a document was said to contain one. **An earlier draft of this file made a smaller version of that mistake in the other direction** — it argued against §6.5 by calling the rubric self-assessed, which the source contradicts three files away. The corrections are kept visible in §3(b) rather than edited out.
+Nothing in v0.9 is adopted by this document. The two candidates worth acting on (§11.5, §11.7) go through the repo's own instruments — Rule Promotion and an issue — because *"it is in the framework"* is not a trigger, and this file has now been wrong twice about what the framework contains.
