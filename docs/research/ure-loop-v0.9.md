@@ -5,10 +5,23 @@
 > upstream framework, not a third-party import — which corrects the note on
 > [`ure-loop-v0.4.md`](ure-loop-v0.4.md) that its author was unattributed.
 >
-> Vendored verbatim except that mojibake in transfer (emoji, arrows and `→`
-> arriving as `Ã¯Â¸Â`-style byte sequences, `â` for em-dash) has been repaired.
-> No wording was changed. The heading *"The 4 Core Mechanisms"* is the source's
-> own and is inaccurate — **twelve** are listed. Left as-is.
+> **Fidelity — read this before citing any line as source text.** This file is
+> **not uniformly verbatim**, and an earlier header claimed it was.
+>
+> | Part | Fidelity |
+> | --- | --- |
+> | §9's boundary box · §10's G0–G7 table · §12's ballot matrix · §11's 8 skills | **Verbatim** (mojibake repaired only) |
+> | §7's ADR schema · §8's three pillars · §10's folder list and standards · §11's 9 layers · §12's flow | **Digested** — narrated in the vendorer's voice, not the source's |
+> | §§1–6 | **Not reproduced.** Byte-identical to v0.4; read them there |
+>
+> Mojibake in transfer (emoji, `→`, and `â` for em-dash) has been repaired
+> throughout; no wording was changed in the verbatim parts. Mermaid node labels
+> had literal `\n` sequences unwrapped for renderability. The heading *"The 4
+> Core Mechanisms"* is the source's own and is inaccurate — **twelve** are
+> listed. Left as-is.
+>
+> Where a decision rests on exact wording, cite only the verbatim rows above,
+> and prefer the operator's original over this file.
 >
 > **Supersedes** [`ure-loop-v0.4.md`](ure-loop-v0.4.md), which is retained rather
 > than deleted because ADR-0009 rev 4 was decided against it. §§1–6 are

@@ -306,6 +306,11 @@ _CITE_ALLOWED = {
     # DEC-STAGE-020 documents a RENAME. Naming the pre-rename path is the point
     # of the sentence; if it resolved, the rename would not have happened.
     "docs/governance/stage-17-19-optional-extensions.md",
+    # URE-Loop v0.9 §7's own filename template, inside a vendored mermaid block.
+    # Same class as the NNNN entry above: a convention quoted as a convention.
+    # It is upstream text, so it is allowlisted rather than edited — a vendored
+    # source that has been "fixed" to satisfy a local check is no longer a source.
+    "docs/adr/000X-short-slug.md",
 }
 
 
