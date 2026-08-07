@@ -992,16 +992,20 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 # kind of claim this repo has spent the month deleting. What bounds the residue
 # is the manifest (operator-side, gitignored, unverifiable — see #452's ARCHI
 # note) and per-work-package authority (ADR-0009). This stage's durable
-# contribution is the wrapper transparency, which is structural and needs no
-# maintenance; the leaf list is the part that needs review when a new
-# interpreter enters the image.
+# contribution is the *shape* — recursing into the delegate rather than pattern-
+# matching the wrapper. Both lists are floors and both need review when a new
+# wrapper or interpreter enters the image; neither is self-maintaining.
 #
 # WHAT THIS DOES NOT CLOSE — mapped in review of #452, filed as follow-ons, and
 # named here so the next reader does not mistake the instrument for a fence:
 #
-#   - Unlisted wrappers. `find -exec sh -c`, `flock`, `script -c`, `su -c`,
-#     `ssh`, `docker run` and `make` all return None even though the delegate
-#     IS a listed shell. `_DELEGATING_WRAPPERS` is a floor like the leaf list.
+#   - Unlisted wrappers. `uv run flock … sh -c`, `script -c`, `su -c`, `ssh`,
+#     `docker run`, `make` and `find … -exec sh -c {} +` all return None even
+#     though the delegate IS a listed shell. `_DELEGATING_WRAPPERS` is a floor
+#     like the leaf list. Note the terminator: `find -exec … \;` is already
+#     denied because `\;` tokenizes to `;` and trips `_SHELL_OPERATORS` — it is
+#     the `+` form that survives, so a test written against `\;` would pass
+#     while measuring nothing.
 #   - **A shell is not required to defeat the fence.** `uv run cp|mv|tee|dd|
 #     install|rm|chmod` writes wherever it likes with no interpreter involved,
 #     and `file_write` never sees it — that is #452's stated motivating harm
