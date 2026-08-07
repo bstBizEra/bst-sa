@@ -36,6 +36,29 @@ _DEFAULT_TMUX_WINDOW = "brain"
 # bounds; this is the hard ceiling (never `while True`).
 _MAX_ITERATIONS = 60
 
+_USAGE = "usage: bst-maw-drive <issue>"
+
+# Explicit `--help`, because the argument handling below is hand-rolled: `--help`
+# is not a run of digits, so it fell into the usage-error branch and exited 2.
+# #442 restored this module's `[project.scripts]` line, and a console script that
+# cannot answer `--help` is not one a user can discover.
+_HELP = f"""{_USAGE}
+
+Drive one GitHub issue to its next human gate in the self-driving loop.
+
+The orchestrator routes plan -> build -> CI -> review from GitHub state,
+HALTS at the next gate, and one structured halt line is printed here.
+
+Exit codes:
+  0  a human gate was reached (await_approval / await_merge / done)
+  1  halted without reaching a gate (network / stalled / exhausted) - re-runnable
+  2  bad usage
+
+Environment:
+  BST_TMUX_WINDOW    tmux window the dispatcher targets (default: {_DEFAULT_TMUX_WINDOW})
+  BST_MAW_TRANSPORT  transport override; unset follows the platform
+"""
+
 
 def _report(result: DriveResult, issue: int) -> int:
     """Map a :class:`DriveResult` to one structured halt line + an exit code."""
@@ -79,8 +102,11 @@ def main(
     injected in tests (so the halt-line mapping runs with no live ``gh`` / tmux).
     """
     args = sys.argv[1:] if argv is None else argv
+    if args and args[0] in ("-h", "--help"):
+        print(_HELP, end="")
+        return 0
     if len(args) != 1 or not args[0].lstrip("+-").isdigit():
-        print("usage: bst-maw-drive <issue>", file=sys.stderr)
+        print(_USAGE, file=sys.stderr)
         return 2
     issue = int(args[0])
 
