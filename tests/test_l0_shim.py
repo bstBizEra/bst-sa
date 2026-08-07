@@ -769,6 +769,169 @@ def test_worktree_fence_is_read_from_the_file_write_grant(
     )
 
 
+# --- bash_exec hazards beyond `git`: wrappers and interpreters (#452) ---
+#
+# Until #452 the stage returned None for any first token but `git`, and every
+# manifest grants `uv run *`. The resolution is not a denylist of shell names
+# bolted onto the front: `uv run` is a WRAPPER, so the stage treats it as
+# transparent and evaluates the delegated command in its place. That is what
+# these assert — including that the ~30 `git` rules, previously escapable by
+# typing `uv run ` in front of them, are now inherited through the recursion.
+
+_UV_EXPLOIT = 'uv run bash -c "id -un"'
+
+
+def test_uv_run_bash_dash_c_is_denied(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """`uv run bash -c <anything>` was arbitrary shell on all three seats."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-uv-bash")
+    result = shim.check_call(tool="bash_exec", target=_UV_EXPLOIT)
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "bash_exec_hazard:inline_program_text:bash:-c"
+
+
+def test_uv_run_python_dash_c_is_denied(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """An interpreter reached through `uv run` is the same hole as a shell."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-uv-py")
+    result = shim.check_call(
+        tool="bash_exec", target="uv run python3 -c 'import os; os.system(\"id\")'"
+    )
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "bash_exec_hazard:inline_program_text:python3:-c"
+
+
+def test_an_explicit_grant_of_the_exploit_string_is_still_denied(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """AC-2: the refusal must not depend on the grant being narrow.
+
+    Same property `test_hazard_check_precedes_the_capability_lookup` asserts for
+    the `git` case, restated for `uv run`: `keys/` is gitignored, so "the
+    manifest was narrowed" is a claim no CI job can check. A manifest naming
+    exactly this string — the narrowest grant that could possibly authorize it —
+    still loses, because the hazard stage runs before the capability lookup.
+    """
+    shim = _hazard_shim(
+        keypair, pubkey_path, tmp_path, {"bash_exec": [_UV_EXPLOIT]}, "n-uv-exact"
+    )
+    result = shim.check_call(tool="bash_exec", target=_UV_EXPLOIT)
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "bash_exec_hazard:inline_program_text:bash:-c"
+
+
+@pytest.mark.parametrize(
+    ("command", "reason_prefix"),
+    [
+        # The escape this fix is named for. Before #452 the `git` walk was
+        # skipped entirely for these — first token was `uv`, so the stage
+        # returned None and `uv run *` bought them at the capability lookup.
+        ("uv run git -c alias.pwn='!id -un' pwn", "git_global_option:-c"),
+        ("uv run git -C /etc status", "git_global_option:-C"),
+        ("uv run git --exec-path=/tmp/evil status", "git_global_option:--exec-path"),
+        ("uv run git rebase --exec 'id -un' main", "git_exec_flag:--exec"),
+        ("uv run git config alias.pwn '!sh'", "git_config_write:alias.pwn"),
+        # Prefix only, deliberately — as line 669 already does for the same
+        # reason code. `_git_worktree_hazard` embeds `os.path.abspath(target)`,
+        # which is `/tmp/escape` here and `D:\tmp\escape` on the Windows runner.
+        # Pinning the full string asserts something about the machine, not about
+        # the gate; W8's `/opt/bst-sa` hardcoding failed both CI legs the same
+        # way. Windows is a supported platform (README.md § Platform support).
+        ("uv run git worktree add /tmp/escape", "worktree_outside_fence:"),
+        # Interpreters, including the spellings a bare name list misses.
+        ("uv run sh -c id", "inline_program_text:sh:-c"),
+        ("uv run zsh -c id", "inline_program_text:zsh:-c"),
+        ("uv run /bin/bash -c id", "inline_program_text:bash:-c"),
+        ("uv run python3.12 -c pass", "inline_program_text:python3.12:-c"),
+        ("uv run bash -lc id", "inline_program_text:bash:-lc"),  # clustered short
+        ("uv run python3 -W ignore -c pass", "inline_program_text:python3:-c"),
+        ("uv run perl -e 'system(q{id})'", "inline_program_text:perl:-e"),
+        ("uv run node -e 'process.exit()'", "inline_program_text:node:-e"),
+        # Wrapper chains — each of these is a one-token bypass otherwise.
+        ("uv run env bash -c id", "inline_program_text:bash:-c"),
+        ("uv run env FOO=1 bash -c id", "inline_program_text:bash:-c"),
+        ("uv run timeout 5 bash -c id", "inline_program_text:bash:-c"),
+        ("uv run xargs -I{} bash -c id", "inline_program_text:bash:-c"),
+        ("uv run --with requests python3 -c pass", "inline_program_text:python3:-c"),
+        ("uv --directory /tmp run bash -c id", "inline_program_text:bash:-c"),
+        ("uvx --from ./x.whl bash -c id", "inline_program_text:bash:-c"),
+        # No wrapper at all: the leaf rule is not `uv`-specific.
+        ("bash -c id", "inline_program_text:bash:-c"),
+        ("python3 -c pass", "inline_program_text:python3:-c"),
+    ],
+)
+def test_wrappers_are_transparent_to_the_hazard_stage(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    reason_prefix: str,
+) -> None:
+    """`bash_exec: ["*"]` must not buy any of these either.
+
+    Prefix match, the same shape as the sibling above: a reason code may embed
+    an absolutised path, and a full-string match on one would be an assertion
+    about the machine running the test rather than about the gate.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-uv-haz")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason is not None
+    assert result.reason.startswith(f"bash_exec_hazard:{reason_prefix}"), result.reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Enumerated from knowledge/playbooks/, .claude/, con_agents/, scripts/,
+        # AGENTS.md and .github/workflows/ before the fence was narrowed. AC-3:
+        # "a fence that stops the team working will be turned off, which is
+        # worse than the hole."
+        "uv run pytest",
+        "uv run pytest -q",
+        "uv run pytest tests/test_l0_shim.py -k foo",
+        "uv run pytest tests/test_l0_hook_gate.py::test_m6_enforcement_e2e -v",
+        "uv run pytest -m self_description",
+        "uv run ruff check src tests scripts",
+        "uv run ruff format --check src tests scripts",
+        "uv run mypy",
+        "uv run python3 scripts/migrate_memory_md.py memory.md memory.db",
+        "uv run python scripts/gen-memory-index.py",
+        "uv run python scripts/refresh-manifests.py",
+        "uv run python /opt/bst-sa/scripts/mint-manifest.py --role engineer",
+        "uv run python -m bst_coffee.release --check-tag v0.43.2",
+        "uv run python -m bst_coffee.l0.hook_gate",
+        "uv run python --version",
+        "uv run bst-coffee report --help",
+        "uv run bst-maw-memory search foo",
+        "uv run uv lock",
+        "uvx --from ./bst_coffee-0.32.2-py3-none-any.whl bst-coffee quote --help",
+        "python3 scripts/gen-memory-index.py",
+        # `-c` after `-m` belongs to the MODULE, not to python. Denying every
+        # `-c` would be the #68-B3 shape: green unit tests, dead seats.
+        "uv run pytest -c pytest.ini",
+        "uv run python -m pytest -c setup.cfg",
+        "uv run pytest -k git -c pytest.ini",
+        # The heredoc form templates.py emits and ADR-0005 documents. It is the
+        # same hazard as `-c` and is deliberately NOT closed here — see the
+        # "DELIBERATELY NOT CLOSED HERE" note in shim.py.
+        "uv run --project /opt/bst-sa python - <<'PY'",
+    ],
+)
+def test_the_uv_commands_the_seats_actually_use_are_still_allowed(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """Half of this fix is that nothing the three seats run stopped working."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-uv-ok")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.ALLOW, f"{command!r} → {result.reason}"
+
+
 # --- Scope guard ---
 
 

@@ -140,6 +140,16 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
+**v0.44.3 — the shell-escape guard stopped being `git`-shaped.** #430 closed the `git`
+instance of "a broad grant buys a shell" and left the class open one binary to the left:
+the hazard stage inspected `git` and nothing else, and every manifest grants `uv run *` — so
+`uv run bash -c '<anything>'` was arbitrary shell on all three seats, and `uv run git -c
+alias.x='!sh' x` walked past the ~30 `git` rules by prefixing them with four characters. The
+fix treats `uv run` as a **wrapper** rather than as a hazard: wrappers are transparent, the
+delegated command is evaluated in their place, and the git rules are inherited through the
+recursion. At the leaf the predicate is "the command takes its program as inline text", never
+"this binary is dangerous", so `python3 scripts/x.py` and `pytest -c pytest.ini` still run.
+The interpreter list is a floor and the code says so. Prior context —
 **v0.44.2 — a status board that reported "all clear" from total blindness.** `bst-coffee
 status` defaulted to a GitHub repo that has never existed, so every fetch it made returned
 404 — and because the fetch helper turned any failure into an empty list, the board printed
@@ -162,7 +172,11 @@ for six weeks. The entry-point check now compares the declaration against an exp
 what this package promises, so a deletion fails the suite. Prior context —
 **v0.43.1 — the fence, checked rather than asserted.** BST-SA runs natively on Windows;
 the L0 gate refuses shell-escape forms before consulting any capability, so a broad grant
-cannot buy past it; and the pre-push gate scans `.git` for the group-writable *property*
+cannot buy past it — and since #452 that refusal is no longer `git`-shaped: wrappers such as
+`uv run` are transparent, so the `git` rules and the listed interpreter/inline-code pairs
+(`bash -c`, `python3 -c`) are refused through them too. That interpreter list is a floor, not
+a proof: an interpreter nobody listed still gets through, and what bounds the residue is the
+manifest and ADR-0009. The pre-push gate scans `.git` for the group-writable *property*
 rather than trusting the setting. The `bst-coffee` product is complete, and the three-agent
 loop drives the workflow itself. The governance layer has shipped: the DEV Glossary regulation
 plus Stage standards 1–4. Since v0.36 the work has been organised as Gitea "M-missions"; v0.41.0
