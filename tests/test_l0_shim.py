@@ -823,7 +823,7 @@ def test_an_explicit_grant_of_the_exploit_string_is_still_denied(
 
 
 @pytest.mark.parametrize(
-    ("command", "reason"),
+    ("command", "reason_prefix"),
     [
         # The escape this fix is named for. Before #452 the `git` walk was
         # skipped entirely for these — first token was `uv`, so the stage
@@ -833,7 +833,13 @@ def test_an_explicit_grant_of_the_exploit_string_is_still_denied(
         ("uv run git --exec-path=/tmp/evil status", "git_global_option:--exec-path"),
         ("uv run git rebase --exec 'id -un' main", "git_exec_flag:--exec"),
         ("uv run git config alias.pwn '!sh'", "git_config_write:alias.pwn"),
-        ("uv run git worktree add /tmp/escape", "worktree_outside_fence:/tmp/escape"),
+        # Prefix only, deliberately — as line 669 already does for the same
+        # reason code. `_git_worktree_hazard` embeds `os.path.abspath(target)`,
+        # which is `/tmp/escape` here and `D:\tmp\escape` on the Windows runner.
+        # Pinning the full string asserts something about the machine, not about
+        # the gate; W8's `/opt/bst-sa` hardcoding failed both CI legs the same
+        # way. Windows is a supported platform (README.md § Platform support).
+        ("uv run git worktree add /tmp/escape", "worktree_outside_fence:"),
         # Interpreters, including the spellings a bare name list misses.
         ("uv run sh -c id", "inline_program_text:sh:-c"),
         ("uv run zsh -c id", "inline_program_text:zsh:-c"),
@@ -861,13 +867,19 @@ def test_wrappers_are_transparent_to_the_hazard_stage(
     pubkey_path: Path,
     tmp_path: Path,
     command: str,
-    reason: str,
+    reason_prefix: str,
 ) -> None:
-    """`bash_exec: ["*"]` must not buy any of these either."""
+    """`bash_exec: ["*"]` must not buy any of these either.
+
+    Prefix match, the same shape as the sibling above: a reason code may embed
+    an absolutised path, and a full-string match on one would be an assertion
+    about the machine running the test rather than about the gate.
+    """
     shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-uv-haz")
     result = shim.check_call(tool="bash_exec", target=command)
     assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
-    assert result.reason == f"bash_exec_hazard:{reason}", result.reason
+    assert result.reason is not None
+    assert result.reason.startswith(f"bash_exec_hazard:{reason_prefix}"), result.reason
 
 
 @pytest.mark.parametrize(

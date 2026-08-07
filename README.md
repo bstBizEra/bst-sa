@@ -172,10 +172,12 @@ for six weeks. The entry-point check now compares the declaration against an exp
 what this package promises, so a deletion fails the suite. Prior context —
 **v0.43.1 — the fence, checked rather than asserted.** BST-SA runs natively on Windows;
 the L0 gate refuses shell-escape forms before consulting any capability, so a broad grant
-cannot buy past it — and since #452 that refusal is no longer `git`-shaped: wrappers are
-transparent, so `uv run` cannot deliver an interpreter or a hazardous `git` either. The
-pre-push gate scans `.git` for the group-writable *property* rather than trusting the
-setting. The `bst-coffee` product is complete, and the three-agent
+cannot buy past it — and since #452 that refusal is no longer `git`-shaped: wrappers such as
+`uv run` are transparent, so the `git` rules and the listed interpreter/inline-code pairs
+(`bash -c`, `python3 -c`) are refused through them too. That interpreter list is a floor, not
+a proof: an interpreter nobody listed still gets through, and what bounds the residue is the
+manifest and ADR-0009. The pre-push gate scans `.git` for the group-writable *property*
+rather than trusting the setting. The `bst-coffee` product is complete, and the three-agent
 loop drives the workflow itself. The governance layer has shipped: the DEV Glossary regulation
 plus Stage standards 1–4. Since v0.36 the work has been organised as Gitea "M-missions"; v0.41.0
 (2026-07-08) made missions eval-first — a mission now carries machine-checkable acceptance evals,

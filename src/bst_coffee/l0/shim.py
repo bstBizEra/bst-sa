@@ -996,15 +996,27 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 # maintenance; the leaf list is the part that needs review when a new
 # interpreter enters the image.
 #
+# WHAT THIS DOES NOT CLOSE — mapped in review of #452, filed as follow-ons, and
+# named here so the next reader does not mistake the instrument for a fence:
+#
+#   - Unlisted wrappers. `find -exec sh -c`, `flock`, `script -c`, `su -c`,
+#     `ssh`, `docker run` and `make` all return None even though the delegate
+#     IS a listed shell. `_DELEGATING_WRAPPERS` is a floor like the leaf list.
+#   - **A shell is not required to defeat the fence.** `uv run cp|mv|tee|dd|
+#     install|rm|chmod` writes wherever it likes with no interpreter involved,
+#     and `file_write` never sees it — that is #452's stated motivating harm
+#     and it SURVIVES this change. Nothing below addresses it.
+#   - `uv run $SHELL -c id` — the gate reads pre-expansion text.
+#
 # KNOWN AND DELIBERATELY NOT CLOSED HERE: `python -` (program text on stdin,
 # via heredoc). `uv run --project /opt/bst-sa python - <<'PY'` is a LIVE,
 # documented seat procedure — emitted by `maw/templates.py` and asserted by
 # `tests/test_maw_templates.py`, documented in
 # `knowledge/playbooks/self-driving-loop-operations.md` and ADR-0005. It is the
 # same hole as `-c`, and closing it means changing those templates first. Per
-# AGENTS.md § "Review notes become issues, not fixes" it is deferred to its own
-# issue rather than fixed in passing — and the walk below breaks on a bare `-`
-# so the exclusion is explicit in the code, not an oversight.
+# AGENTS.md § "Review notes become issues, not fixes" it is deferred to #454
+# rather than fixed in passing — and the walk below breaks on a bare `-` so the
+# exclusion is explicit in the code, not an oversight.
 
 #: Commands whose job is to run ANOTHER command. Transparent to this stage: the
 #: delegate is evaluated in their place. `uv` qualifies only for `uv run` —
@@ -1098,6 +1110,12 @@ def _interpreter_hazard(tokens: list[str], name: str) -> str | None:
     #: Clustered short options are the same flag: `bash -lc 'x'` and
     #: `python3 -Bc 'x'` are `-c`. Only single-dash tokens cluster — `--config`
     #: contains a "c" and must never match.
+    #:
+    #: Known over-matches, both erring CLOSED and neither a seat command
+    #: (found in review, left alone rather than chased): `ruby -Itest` and
+    #: `python -Xpycache_prefix=…` carry a hazard letter inside an unrelated
+    #: cluster and are refused. The alternative — per-interpreter short-option
+    #: grammars — is more machinery than a false DENY on a command nobody runs.
     text_letters = {flag[1] for flag in text_flags if len(flag) == 2}
 
     index = 1
