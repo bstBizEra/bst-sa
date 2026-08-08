@@ -37,14 +37,127 @@ def test_fetch_missions_empty() -> None:
     assert "Status Board" in board
 
 
-def test_fetch_pr_gate_parses_ci_status() -> None:
-    """_status_ci_label maps statusCheckRollup states to short labels."""
-    assert _status_ci_label([{"state": "SUCCESS"}]) == "CI ✓"
-    assert _status_ci_label([{"state": "FAILURE"}]) == "CI ✗"
-    assert _status_ci_label([{"state": "PENDING"}]) == "CI …"
+#: From `gh pr view 464 --json statusCheckRollup` on 2026-08-08, a PR whose
+#: three checks were all green. Hand-writing the fixture is how #449 survived —
+#: the old test asserted `{"state": "SUCCESS"}` and passed for months, while the
+#: shape `gh` actually returns has no `state` key at all and rendered `CI ?` on
+#: every pull request since this repo moved to GitHub Actions.
+#:
+#: The literal below is **generated from the captured JSON, not transcribed**,
+#: because the first attempt at this fixture *was* transcribed and got two of
+#: three entries wrong: the windows and lint job IDs were invented (both 404 on
+#: `gh api actions/jobs/<id>`) and four timestamps were off by seconds. REV
+#: caught it by resolving every URL. Behaviour was unaffected — the code reads
+#: only `conclusion`, `status` and `state` — but a fixture whose header says
+#: "captured" and whose body is typed is the same defect one layer out. All
+#: three `/job/<id>` values here resolve and their names match.
+_REAL_CHECK_RUNS_ALL_GREEN = [
+    {
+        "__typename": "CheckRun",
+        "completedAt": "2026-08-08T02:33:12Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/bstBizEra/bst-sa/actions/runs/31235178618/job/93046210415",
+        "name": "pytest (ubuntu-latest)",
+        "startedAt": "2026-08-08T02:32:13Z",
+        "status": "COMPLETED",
+    },
+    {
+        "__typename": "CheckRun",
+        "completedAt": "2026-08-08T02:33:47Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/bstBizEra/bst-sa/actions/runs/31235178618/job/93046210414",
+        "name": "pytest (windows-latest)",
+        "startedAt": "2026-08-08T02:32:14Z",
+        "status": "COMPLETED",
+    },
+    {
+        "__typename": "CheckRun",
+        "completedAt": "2026-08-08T02:32:24Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/bstBizEra/bst-sa/actions/runs/31235178618/job/93046210396",
+        "name": "lint + format + types",
+        "startedAt": "2026-08-08T02:32:12Z",
+        "status": "COMPLETED",
+    },
+]
+
+#: A `CheckRun` mid-flight: GitHub sets `conclusion` to null until the job ends,
+#: so progress has to be read from `status`. Derived from the payload above by
+#: the one transformation GitHub itself applies while a job is running.
+_REAL_CHECK_RUN_IN_PROGRESS = {
+    "__typename": "CheckRun",
+    "completedAt": None,
+    "conclusion": None,
+    "detailsUrl": "https://github.com/bstBizEra/bst-sa/actions/runs/31235178618/job/93046210415",
+    "name": "pytest (ubuntu-latest)",
+    "startedAt": "2026-08-08T02:32:13Z",
+    "status": "IN_PROGRESS",
+}
+
+#: The legacy commit-status type. No sample exists in this repo — nothing here
+#: posts commit statuses — so the shape is GitHub's documented GraphQL
+#: `StatusContext`, and that provenance is stated rather than implied. It is
+#: kept because a rollup may legitimately contain both types at once.
+_STATUS_CONTEXT_GREEN = {
+    "__typename": "StatusContext",
+    "context": "legacy/build",
+    "state": "SUCCESS",
+    "targetUrl": "https://example.invalid/build/1",
+}
+
+
+def test_ci_label_reads_a_real_check_run_conclusion() -> None:
+    """The payload `gh` actually returns must render ✓, not ?.
+
+    This is the regression. `_status_ci_label` read `state`; a `CheckRun` has
+    `status` and `conclusion` and no `state`, so the set was `{""}`, no branch
+    matched, and the function returned its fall-through `CI ?`.
+    """
+    assert _status_ci_label(_REAL_CHECK_RUNS_ALL_GREEN) == "CI ✓"
+
+
+def test_ci_label_reports_in_progress_for_an_incomplete_check_run() -> None:
+    """A running job has `conclusion: null` — progress lives in `status`."""
+    assert _status_ci_label([_REAL_CHECK_RUN_IN_PROGRESS]) == "CI …"
+
+
+def test_ci_label_reads_a_real_status_context_state() -> None:
+    """The legacy type still works; widening must not drop it."""
+    assert _status_ci_label([_STATUS_CONTEXT_GREEN]) == "CI ✓"
+    assert _status_ci_label([{**_STATUS_CONTEXT_GREEN, "state": "FAILURE"}]) == "CI ✗"
+    assert _status_ci_label([{**_STATUS_CONTEXT_GREEN, "state": "PENDING"}]) == "CI …"
+
+
+def test_ci_label_handles_a_mixed_rollup() -> None:
+    """Both types in one rollup, and one failure anywhere wins."""
+    assert _status_ci_label([*_REAL_CHECK_RUNS_ALL_GREEN, _STATUS_CONTEXT_GREEN]) == (
+        "CI ✓"
+    )
+    mixed_red = [
+        *_REAL_CHECK_RUNS_ALL_GREEN,
+        {**_STATUS_CONTEXT_GREEN, "state": "FAILURE"},
+    ]
+    assert _status_ci_label(mixed_red) == "CI ✗"
+    mixed_running = [*_REAL_CHECK_RUNS_ALL_GREEN, _REAL_CHECK_RUN_IN_PROGRESS]
+    assert _status_ci_label(mixed_running) == "CI …"
+
+
+def test_ci_label_says_unknown_only_for_no_readable_checks() -> None:
+    """`CI ?` means "nothing to report", never "passed but unparsed".
+
+    A failed *read* and a genuinely empty rollup are both honest unknowns. What
+    must never happen again is a green rollup reading as unknown, which the
+    first test above pins from the other side.
+    """
     assert _status_ci_label([]) == "CI ?"
-    assert _status_ci_label([{"state": "ERROR"}]) == "CI ✗"
-    assert _status_ci_label([{"state": "QUEUED"}]) == "CI …"
+    assert _status_ci_label([{"__typename": "SomethingNew"}]) == "CI ?"
+
+
+def test_ci_label_treats_cancelled_and_timed_out_as_failure() -> None:
+    """A cancelled job is not a pass. `conclusion` has more words than `state`."""
+    for conclusion in ("CANCELLED", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"):
+        entry = {**_REAL_CHECK_RUNS_ALL_GREEN[0], "conclusion": conclusion}
+        assert _status_ci_label([entry]) == "CI ✗", conclusion
 
 
 def test_knowledge_health_counts_rows(tmp_path: Path) -> None:

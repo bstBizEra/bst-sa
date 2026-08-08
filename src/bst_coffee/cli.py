@@ -1029,16 +1029,51 @@ def _add_status_parser(sub: argparse._SubParsersAction) -> None:
     )
 
 
+#: Rollup entries arrive as one of two GraphQL types and they do not share a
+#: field. `CheckRun` (what GitHub Actions emits) carries `status` for progress
+#: and `conclusion` for the outcome; `StatusContext` (the legacy commit-status
+#: API) carries `state` for both. The original code read `state` only, so every
+#: Actions entry resolved to `""`, no branch matched, and the function fell
+#: through to its final `return "CI ?"` — on every PR, since this repo moved to
+#: Actions. "Unknown" is a plausible-looking answer, which is why it survived.
+_CI_FAILED = frozenset(
+    {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE"}
+)
+_CI_RUNNING = frozenset({"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"})
+_CI_PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
+
+
+def _ci_entry_state(entry: dict) -> str:
+    """The one state word for a rollup entry, whichever type it is.
+
+    A `CheckRun` that has not finished has `conclusion: null`, so progress is
+    read from `status`; a finished one is judged by `conclusion`. A
+    `StatusContext` has neither and uses `state`. Anything unrecognised returns
+    `""`, which the caller treats as unknown rather than as passing.
+    """
+    if "conclusion" in entry or "status" in entry:
+        conclusion = entry.get("conclusion")
+        if conclusion:
+            return str(conclusion).upper()
+        return str(entry.get("status") or "").upper()
+    return str(entry.get("state") or "").upper()
+
+
 def _status_ci_label(rollup: list[dict]) -> str:
-    """Map a PR's statusCheckRollup list to a short CI label."""
+    """Map a PR's statusCheckRollup list to a short CI label.
+
+    `CI ?` means **no checks reported**, or an entry this function could not
+    read. It must never mean "the checks passed but the shape confused us" —
+    that is the defect this replaced (#449).
+    """
     if not rollup:
         return "CI ?"
-    states = {r.get("state", "") for r in rollup}
-    if "FAILURE" in states or "ERROR" in states:
+    states = {_ci_entry_state(entry) for entry in rollup}
+    if states & _CI_FAILED:
         return "CI ✗"
-    if "PENDING" in states or "QUEUED" in states or "IN_PROGRESS" in states:
+    if states & _CI_RUNNING:
         return "CI …"
-    if states <= {"SUCCESS"}:
+    if states and states <= _CI_PASSED:
         return "CI ✓"
     return "CI ?"
 

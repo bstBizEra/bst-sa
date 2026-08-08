@@ -1413,9 +1413,24 @@ def test_the_git_exec_flag_family_is_declared_a_floor() -> None:
     status = re.search(r"^## Status\s*$(.+?)(?=^## |\Z)", readme, re.M | re.S)
     assert status, "README.md has no '## Status' section"
 
+    # Searched WHOLE, not newest-section-only — the same correction #465 made to
+    # the sibling residue guard, applied here because #471 was developed in
+    # parallel and reproduced the defect rather than inheriting the fix.
+    #
+    # Anchoring to the newest section makes a historical log behave like a
+    # current-state document: every future release, on any subject, must restate
+    # this sentence or the suite goes red. It fired on the very next release —
+    # a CLI-label fix — and the tempting repair was to paste git-floor prose into
+    # a CHANGELOG entry about a status board, which is writing something
+    # misleading to satisfy a check.
+    #
+    # The guard still bites: README and shim.py are current-state and still
+    # matched section-by-section, and deleting the sentence from the CHANGELOG
+    # entirely still fails. What is no longer required is repeating it.
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    newest = re.search(r"^## \[[^\]]+\](.+?)(?=^## \[|\Z)", changelog, re.M | re.S)
-    assert newest, "CHANGELOG.md has no '## [x.y.z]' section"
+    assert re.search(r"^## \[[^\]]+\]", changelog, re.M), (
+        "CHANGELOG.md has no '## [x.y.z]' section"
+    )
 
     shim_source = (REPO_ROOT / "src" / "bst_coffee" / "l0" / "shim.py").read_text(
         encoding="utf-8"
@@ -1423,7 +1438,7 @@ def test_the_git_exec_flag_family_is_declared_a_floor() -> None:
 
     surfaces = {
         "README.md § Status": status.group(1),
-        "CHANGELOG.md (newest section)": newest.group(1),
+        "CHANGELOG.md": changelog,
         "src/bst_coffee/l0/shim.py": shim_source,
     }
     claim = _flatten(_GIT_FLOOR_CLAIM)
@@ -2076,9 +2091,21 @@ def test_the_readme_matches_what_the_guard_actually_refuses() -> None:
     status = re.search(r"^## Status\s*$(.+?)(?=^## |\Z)", readme, re.M | re.S)
     assert status, "README.md has no '## Status' section"
 
+    # The CHANGELOG is searched WHOLE, not newest-section-only (#449, corrected
+    # one release after this test shipped). Anchoring to the newest section
+    # makes a historical log behave like a current-state document: every future
+    # release, on any subject, has to restate all three residue phrases or the
+    # suite goes red. The first release after 0.45.0 was about a CLI label and
+    # hit exactly that — and the tempting fix was to paste L0 fence prose into
+    # its release note, which is writing something misleading to satisfy a check.
+    #
+    # The guard still bites. README and shim.py are current-state and are still
+    # matched section-by-section; deleting the statement from the CHANGELOG
+    # entirely still fails here. What is no longer required is repeating it.
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    newest = re.search(r"^## \[[^\]]+\](.+?)(?=^## \[|\Z)", changelog, re.M | re.S)
-    assert newest, "CHANGELOG.md has no '## [x.y.z]' section"
+    assert re.search(r"^## \[[^\]]+\]", changelog, re.M), (
+        "CHANGELOG.md has no '## [x.y.z]' section"
+    )
 
     shim_source = (REPO_ROOT / "src" / "bst_coffee" / "l0" / "shim.py").read_text(
         encoding="utf-8"
@@ -2086,7 +2113,7 @@ def test_the_readme_matches_what_the_guard_actually_refuses() -> None:
 
     surfaces = {
         "README.md § Status": status.group(1),
-        "CHANGELOG.md (newest section)": newest.group(1),
+        "CHANGELOG.md": changelog,
         "src/bst_coffee/l0/shim.py": shim_source,
     }
     for where, text in surfaces.items():
