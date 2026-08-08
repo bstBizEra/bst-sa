@@ -996,21 +996,69 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 # matching the wrapper. Both lists are floors and both need review when a new
 # wrapper or interpreter enters the image; neither is self-maintaining.
 #
-# WHAT THIS DOES NOT CLOSE — mapped in review of #452, filed as follow-ons, and
-# named here so the next reader does not mistake the instrument for a fence:
+# THE FLOOR IS NOT ENOUGH — WHY A DELEGATE ALLOWLIST WAS ADDED (#455).
 #
-#   - Unlisted wrappers. `uv run flock … sh -c`, `script -c`, `su -c`, `ssh`,
-#     `docker run`, `make` and `find … -exec sh -c {} +` all return None even
-#     though the delegate IS a listed shell. `_DELEGATING_WRAPPERS` is a floor
-#     like the leaf list. Note the terminator: `find -exec … \;` is already
-#     denied because `\;` tokenizes to `;` and trips `_SHELL_OPERATORS` — it is
-#     the `+` form that survives, so a test written against `\;` would pass
-#     while measuring nothing.
-#   - **A shell is not required to defeat the fence.** `uv run cp|mv|tee|dd|
-#     install|rm|chmod` writes wherever it likes with no interpreter involved,
-#     and `file_write` never sees it — that is #452's stated motivating harm
-#     and it SURVIVES this change. Nothing below addresses it.
-#   - `uv run $SHELL -c id` — the gate reads pre-expansion text.
+# Everything above is a denylist wearing an allowlist's clothes. Both tables are
+# floors that fail OPEN, and #455 measured what walked through:
+#
+#   R1  `uv run cp|mv|tee|dd|install|rm|chmod|curl -o` — a child process writes
+#       wherever it likes with NO interpreter and NO shell. Verified on the
+#       enforcement path: `_bash_exec_hazard` returned None AND
+#       `fnmatch('uv run cp /etc/passwd /opt/x', 'uv run *')` was True. Both
+#       halves were needed to prove it; either alone proves nothing.
+#   R2  Unlisted wrappers whose delegate IS a listed shell — `uv run flock … sh -c`,
+#       `script -c`, `su -c`, `ssh host …`, `docker run img sh -c`, `make`, and
+#       `find … -exec sh -c {} +`. Note the terminator: `find -exec … \;` was
+#       ALREADY denied, because `\;` tokenizes to `;` and trips
+#       `_SHELL_OPERATORS`; only the `+` form survived. A test written against
+#       `\;` passes while measuring nothing.
+#   R3  `uv run $SHELL -c id` — the gate reads pre-expansion text.
+#
+# Extending the two tables was measured and rejected: two rounds of additions
+# still left `find -exec`, `ssh <host> <cmd>` and `docker run` open, because each
+# needs its own argument grammar. The space of spellings is not enumerable and
+# the residue is invisible from inside a denylist — nothing reports what it did
+# not recognise.
+#
+# So the leaf is INVERTED. Where a command is reached THROUGH a wrapper, the
+# resolved delegate must be on `_ALLOWED_DELEGATES` below; anything else is
+# `unlisted_delegate:<name>`. One predicate closes R1, R2 and R3 at once —
+# `cp`, `find`, `flock`, `su`, `ssh`, `docker`, `make` and `$SHELL` are simply
+# not delegates — and it does so by failing CLOSED, without touching
+# `_DELEGATING_WRAPPERS` or `_INTERPRETER_FLAGS` at all. Those two tables keep
+# their job: they decide what is TRANSPARENT and what is INLINE PROGRAM TEXT.
+# They no longer have to be complete, because what they miss now lands on a list
+# that refuses by default instead of allowing by default.
+#
+# WHAT THIS STILL DOES NOT CLOSE — stated here, in README.md § Status and in
+# CHANGELOG.md in the same words, so no surface implies more than is true:
+#
+#   - **`file_write` does not and cannot constrain a child process.** It is a
+#     matcher over the shim's OWN `Write`/`Edit` calls, so any program a seat
+#     launches writes wherever the OS lets it. #452 and #455 both describe R1 as
+#     "defeating the `file_write` fence"; there was never a fence there to
+#     defeat. An ALLOWLISTED delegate that executes code reaches everything the
+#     OS allows — `uv run pytest` runs the seat's own test files (which
+#     `file_write: ["/opt/bst-sa/agents/N/*"]` explicitly grants it permission to
+#     write), `uv run python3 <script>` runs whatever the seat just wrote, and
+#     agents 2 and 3 are granted `python3 *` directly. **What bounds a seat is
+#     the `bst-agent` user and POSIX modes, not this stage and not `file_write`.**
+#     This list makes the surface legible and narrow; it does not make it empty.
+#   - A FIRST-token command is not governed by this list — only delegates reached
+#     through a wrapper are. `git *`, `gh *`, `tmux *` and `python3 *` are bounded
+#     by the manifest and by the `git` rules above, exactly as before.
+#   - The delegate is resolved as the LAST candidate `_delegate_starts` returns.
+#     `uv run --with pytest cp /tmp/a /opt/x` and `uv run --frozen ruff check src`
+#     are the SAME token shape — `--<option> <bare> <bare> …` — and differ only
+#     in whether the option consumes a value, which this stage does not know.
+#     Last-candidate is the fail-CLOSED reading of that ambiguity: it denies the
+#     first (`cp` runs) at the cost of denying the second (`ruff` runs, and
+#     `check` is refused as if it were the delegate). No documented command in
+#     this repo has the second shape — every `uv run --<opt>` form here is
+#     followed by the delegate and then by option-like tokens only — and a false
+#     DENY names itself in the refusal. Resolving exactly would need a table of
+#     `uv`'s own valued options: a fourth floor, failing open on the next `uv`
+#     release, to avoid a denial the seat can read.
 #
 # KNOWN AND DELIBERATELY NOT CLOSED HERE: `python -` (program text on stdin,
 # via heredoc). `uv run --project /opt/bst-sa python - <<'PY'` is a LIVE,
@@ -1020,7 +1068,9 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 # same hole as `-c`, and closing it means changing those templates first. Per
 # AGENTS.md § "Review notes become issues, not fixes" it is deferred to #454
 # rather than fixed in passing — and the walk below breaks on a bare `-` so the
-# exclusion is explicit in the code, not an oversight.
+# exclusion is explicit in the code, not an oversight. `python` is on the
+# delegate allowlist for exactly that reason, so #455 neither closes #454 nor
+# worsens it.
 
 #: Commands whose job is to run ANOTHER command. Transparent to this stage: the
 #: delegate is evaluated in their place. `uv` qualifies only for `uv run` —
@@ -1080,21 +1130,72 @@ _INTERPRETER_FLAGS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     ),
 }
 
+#: Programs a WRAPPER may launch (#455). Unlike every other table in this file
+#: this one fails **CLOSED**: a delegate reached through a wrapper and not named
+#: here is refused with `unlisted_delegate:<name>`, and — like every hazard — no
+#: grant can buy past it, because this stage runs before the capability lookup.
+#:
+#: WHAT HAPPENS THE FIRST TIME A SEAT NEEDS A DELEGATE NOBODY LISTED. It is
+#: denied. The refusal names the delegate and the rule, e.g.
+#:
+#:      bst-hook: DENY — bash_exec on 'uv run shellcheck x.sh'
+#:                       [bash_exec_hazard:unlisted_delegate:shellcheck]
+#:
+#: and the unblock is one line added to this set: a tracked, reviewed,
+#: CI-visible pull request. That is slower than an operator re-minting a
+#: manifest, and it is the whole point. `keys/` is gitignored, so a manifest
+#: change is an invisible operator action that the next re-mint can silently
+#: undo; a line here is in the diff. The floors above fail OPEN, so what they
+#: miss is a hole nobody sees; this list fails CLOSED, so what it misses is a
+#: denial somebody reads. A list that is wrong LOUDLY beats a list that is wrong
+#: SILENTLY.
+#:
+#: Every entry is derived from the tree, not invented — the survey ran over
+#: `keys/manifest-agent*.json`, `knowledge/playbooks/`, `.claude/`,
+#: `con_agents/`, `scripts/`, `docs/`, `.github/workflows/` and
+#: `src/bst_coffee/maw/templates.py`. Two prefix rules extend it: any `python`
+#: spelling (`_is_python_name`) and any `bst-*` console script.
+_ALLOWED_DELEGATES = frozenset(
+    {
+        "pytest",  # ci.yml, release.yml, pre-push-gate.sh, every role playbook
+        "ruff",  # ci.yml lint + format gates
+        "mypy",  # ci.yml type gate
+        "uv",  # `uv run uv lock` — the in-grant lockfile refresh
+        "uvx",  # `uvx --from <wheel> <cmd>`; a wrapper today, listed for the
+        #        # case where it is ever reached as a leaf
+        "git",  # reached through a wrapper it is still fully governed by the
+        #        # ~30 `_git_hazard` rules above, so it buys nothing the
+        #        # `git *` grant on every manifest does not already sell
+    }
+)
+
 #: Recursion bound for wrapper unwrapping. Each level strips at least one token
 #: and may branch, so this caps the work; nothing legitimate nests six wrappers,
-#: and exceeding it is refused rather than allowed (fail-closed).
+#: and exceeding it is refused rather than allowed (fail-closed). The delegate
+#: allowlist consumes no depth — it is a basename test on tokens the walk has
+#: already reached — so #455 did not move this bound.
 _MAX_DELEGATE_DEPTH = 6
 
 
-def _interpreter_flags(name: str) -> tuple[frozenset[str], frozenset[str]] | None:
-    """Flag sets for an interpreter basename, or None if it is not one.
+def _is_python_name(name: str) -> bool:
+    """`python`, `python3`, `python3.12` and `python3.13t` are one interpreter."""
+    if not name.startswith("python"):
+        return False
+    suffix = name[len("python") :]
+    return all(char.isdigit() or char in "." for char in suffix.rstrip("t"))
 
-    `python`, `python3`, `python3.12` and `python3.13t` are one interpreter.
-    """
-    if name.startswith("python"):
-        suffix = name[len("python") :]
-        if all(char.isdigit() or char in "." for char in suffix.rstrip("t")):
-            return _INTERPRETER_FLAGS["python"]
+
+def _is_allowed_delegate(name: str) -> bool:
+    """May a wrapper launch this basename? See ``_ALLOWED_DELEGATES``."""
+    return (
+        name in _ALLOWED_DELEGATES or _is_python_name(name) or name.startswith("bst-")
+    )
+
+
+def _interpreter_flags(name: str) -> tuple[frozenset[str], frozenset[str]] | None:
+    """Flag sets for an interpreter basename, or None if it is not one."""
+    if _is_python_name(name):
+        return _INTERPRETER_FLAGS["python"]
     return _INTERPRETER_FLAGS.get(name)
 
 
@@ -1190,9 +1291,17 @@ def _wrapper_tail(name: str, tokens: list[str]) -> list[str] | None:
 
 
 def _command_hazard(
-    tokens: list[str], write_roots: tuple[str, ...], depth: int
+    tokens: list[str],
+    write_roots: tuple[str, ...],
+    depth: int,
+    via_wrapper: bool = False,
 ) -> str | None:
-    """Evaluate ONE command. Wrappers are transparent; recurse into the delegate."""
+    """Evaluate ONE command. Wrappers are transparent; recurse into the delegate.
+
+    ``via_wrapper`` says these tokens are what a wrapper actually hands to the
+    OS, which is the only case the delegate allowlist governs — a first-token
+    command is bounded by the manifest, not by ``_ALLOWED_DELEGATES``.
+    """
     if not tokens:
         return None
     if depth > _MAX_DELEGATE_DEPTH:
@@ -1202,15 +1311,38 @@ def _command_hazard(
 
     tail = _wrapper_tail(name, tokens)
     if tail is not None:
-        for start in _delegate_starts(tail, _WRAPPER_POSITIONALS.get(name, 0)):
-            hazard = _command_hazard(tail[start:], write_roots, depth + 1)
+        starts = _delegate_starts(tail, _WRAPPER_POSITIONALS.get(name, 0))
+        for position, start in enumerate(starts):
+            hazard = _command_hazard(
+                tail[start:],
+                write_roots,
+                depth + 1,
+                # Every candidate is scanned for hazards — that over-approximation
+                # is deliberate and fail-closed. But only ONE of them is the
+                # program that runs, and it is the LAST: the walk stops at the
+                # first bare token that cannot be an option's value, so earlier
+                # candidates are the ones that still might be. Marking them all
+                # would let `uv run --with pytest cp /tmp/a /opt/x` pass on the
+                # strength of `pytest`, while `cp` is what executes.
+                via_wrapper=position == len(starts) - 1,
+            )
             if hazard is not None:
                 return hazard
         return None  # a wrapper is not itself a leaf
 
-    if name == "git":
-        return _git_hazard(tokens, write_roots)
-    return _interpreter_hazard(tokens, name)
+    hazard = (
+        _git_hazard(tokens, write_roots)
+        if name == "git"
+        else _interpreter_hazard(tokens, name)
+    )
+    if hazard is not None:
+        return hazard
+    if via_wrapper and not _is_allowed_delegate(name):
+        # `name or tokens[0]`: a trailing-slash token (`uv run -- pytest tests/`)
+        # has an empty basename, and `unlisted_delegate:` with nothing after it
+        # tells a blocked seat nothing. The refusal has to name something.
+        return f"unlisted_delegate:{name or tokens[0]}"
+    return None
 
 
 #: Config keys whose VALUE is executed, or which govern the fence itself.

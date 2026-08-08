@@ -3,6 +3,56 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.0] — 2026-08-08
+
+### Changed
+
+- **A wrapper may now only launch a delegate the code names** (#455). #453 made
+  `uv run` transparent and then asked the leaf a denylist question — "is this a
+  listed interpreter?" — so everything unlisted walked through. Three routes
+  were confirmed on the enforcement path, each returning `None` from the hazard
+  stage *and* matching the `uv run *` that every live manifest grants: `uv run
+  cp|mv|tee|dd|install|rm|chmod` with no interpreter at all; unlisted wrappers
+  carrying a shell the gate would otherwise refuse (`find … -exec sh -c {} +`,
+  `flock`, `script -c`, `su -c`, `ssh`, `docker run`, `make`); and `uv run
+  $SHELL -c id`, which the gate reads before expansion.
+
+  Extending the two tables was measured and rejected: two rounds of additions
+  still left `find -exec`, `ssh <host> <cmd>` and `docker run` open, because
+  each needs its own argument grammar. So the leaf is **inverted**. A command
+  reached *through a wrapper* must resolve to a delegate on a short allowlist —
+  `pytest`, `ruff`, `mypy`, `uv`, `uvx`, `git`, any `python` spelling, any
+  `bst-*` console script — and anything else is refused as
+  `unlisted_delegate:<name>` before any capability is consulted. One predicate
+  closes all three routes; `_DELEGATING_WRAPPERS` and `_INTERPRETER_FLAGS` did
+  not grow by a single row and keep their old jobs. The delegate is resolved
+  past `uv`'s own options as the *last* candidate the walk can still reach, so
+  `uv run --with pytest cp /tmp/a /opt/x` is refused on `cp` rather than
+  admitted on `pytest`.
+
+  Unlike everything else in that stage this list fails **closed**: the floors
+  above it fail open, so what they miss is a hole nobody sees, while what this
+  misses is a denial somebody reads. The first time a seat needs a delegate
+  nobody listed it is denied, the refusal names the delegate and the rule, and
+  the unblock is one line in a tracked, reviewed, CI-visible PR — not an
+  operator re-minting a gitignored manifest that the next re-mint silently
+  undoes. No manifest changed and no seat command was lost: the three live
+  grants stay `uv run *`, and the Step-0 mission-verify heredoc
+  (`uv run --project /opt/bst-sa python - <<'PY'`) that `maw/templates.py`
+  emits on every dispatch still runs.
+
+  **What this does not do, stated the same way in `README.md` and in the code.**
+  `file_write` **does not and cannot constrain a child process** — it matches
+  the shim's own `Write`/`Edit` calls, so any program a seat launches writes
+  wherever the OS lets it. #452 and #455 both describe the `uv run cp` route as
+  defeating the `file_write` fence; there was never a fence there to defeat. An
+  *allowlisted* delegate that executes code reaches everything the OS allows:
+  `uv run pytest` runs the seat's own test files, `uv run python3 <script>` runs
+  whatever the seat just wrote, and agents 2 and 3 are granted `python3 *`
+  outright. What bounds a seat is the **`bst-agent` user and POSIX modes**, not
+  this stage. `python -` on stdin (#454) stays open by choice, because the
+  heredoc above is a live templated procedure.
+
 ## [0.44.3] — 2026-08-07
 
 ### Fixed

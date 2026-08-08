@@ -140,6 +140,28 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
+**v0.45.0 — a wrapper may now only launch a delegate the code names.** #453 made
+`uv run` transparent and then asked the leaf a denylist question — "is this a listed
+interpreter?" — so everything unlisted walked through: `uv run cp|tee|dd` with no
+interpreter at all, unlisted wrappers carrying a shell the gate would otherwise refuse
+(`find … -exec sh -c {} +`, `flock`, `su -c`, `ssh`, `docker run`, `make`), and
+`uv run $SHELL -c id`, which the gate reads before expansion. Each was confirmed on the
+enforcement path: the hazard stage returned `None` *and* the command matched the
+`uv run *` every live manifest grants. Extending the tables was measured and does not
+converge, so the leaf is inverted instead: a command reached **through a wrapper** must
+resolve to a delegate on a short allowlist — `pytest`, `ruff`, `mypy`, `uv`, `uvx`,
+`git`, any `python` spelling, any `bst-*` console script — and anything else is refused
+as `unlisted_delegate:<name>` before any capability is consulted. Unlike every other
+table in that stage this one fails **closed**: the floors above it fail open, so what
+they miss is a hole nobody sees, while what this misses is a denial somebody reads,
+naming the delegate, unblocked by one line in a tracked PR rather than by an operator
+re-minting a gitignored manifest. No manifest changed and no seat command was lost.
+**What it does not do:** `file_write` **does not and cannot constrain a child process** —
+it matches the shim's own `Write`/`Edit` calls, so any program a seat launches writes
+wherever the OS lets it. An *allowlisted* delegate that executes code reaches everything
+the OS allows (`uv run pytest` runs the seat's own test files; agents 2 and 3 hold
+`python3 *` outright). What bounds a seat is the **`bst-agent` user and POSIX modes**,
+not this stage. `python -` on stdin stays open by choice. Prior context —
 **v0.44.3 — the shell-escape guard stopped being `git`-shaped.** #430 closed the `git`
 instance of "a broad grant buys a shell" and left the class open one binary to the left:
 the hazard stage inspected `git` and nothing else, and every manifest grants `uv run *` — so
