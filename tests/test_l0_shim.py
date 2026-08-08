@@ -7,8 +7,13 @@ exercise the real ``cryptography`` library, not a mock.
 
 from __future__ import annotations
 
+import fnmatch
+import importlib.util
 import json
+import re
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -21,6 +26,7 @@ from bst_coffee.l0.shim import (
     SpentNonceLog,
     ToolShim,
     Verdict,
+    _bash_exec_hazard,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -930,6 +936,476 @@ def test_the_uv_commands_the_seats_actually_use_are_still_allowed(
     shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-uv-ok")
     result = shim.check_call(tool="bash_exec", target=command)
     assert result.verdict is Verdict.ALLOW, f"{command!r} → {result.reason}"
+
+
+# ---------------------------------------------------------------------------
+# #455 — the delegate allowlist
+#
+# #453 made wrappers transparent and then asked the leaf a DENYLIST question
+# ("is this a listed interpreter?"), so anything unlisted passed: `uv run cp`
+# with no interpreter at all (R1), `uv run find … -exec sh -c {} +` and the
+# other unlisted wrappers (R2), and `uv run $SHELL -c id` (R3). The leaf now
+# asks an ALLOWLIST question when it was reached through a wrapper.
+# ---------------------------------------------------------------------------
+
+#: R1 — every file utility #455 confirmed executing through `uv run *`.
+_FILE_UTILITIES = (
+    "uv run cp /etc/passwd /opt/x",
+    "uv run mv /etc/passwd /opt/x",
+    "uv run tee /opt/x",
+    "uv run dd of=/opt/x",
+    "uv run install -m 0755 /tmp/a /opt/x",
+    "uv run rm -rf /opt/bst-sa",
+    "uv run chmod 777 /opt/bst-sa",
+    # No URL operand: a bare `https://…` trips the pre-existing
+    # `ambiguous_target` HALT_SOFT (G2-R2-#10) before the hazard stage runs, so
+    # the URL form would assert someone else's rule instead of this one.
+    "uv run curl -o /opt/x",
+)
+
+
+@pytest.mark.parametrize("command", _FILE_UTILITIES)
+def test_uv_run_file_utilities_cannot_write_outside_the_fence(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """#455 R1 — the harm #452 was filed about, by the shortest possible path.
+
+    The test name is #455's and is kept for traceability, but it overstates the
+    mechanism and this docstring is the correction that AC-4 requires: there is
+    no `file_write` fence around a child process to write outside of.
+    ``file_write`` matches the shim's OWN ``Write``/``Edit`` calls, so any
+    program a seat launches writes wherever the OS lets it. What this asserts is
+    narrower and true — `cp`, `tee` and `dd` are refused *before any capability
+    is consulted*, so a seat cannot reach them through the `uv run *` every
+    manifest grants. What bounds the seat once a permitted program runs is the
+    `bst-agent` user and POSIX modes.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-455-r1")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason is not None
+    assert result.reason.startswith("bash_exec_hazard:unlisted_delegate:"), (
+        result.reason
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # R2 — every row of #455's corrected table. The delegate IS a listed
+        # shell in most of these; the wrapper that carries it is not listed, and
+        # extending `_DELEGATING_WRAPPERS` was measured NOT to converge. The
+        # allowlist closes them without the wrapper table growing a single row.
+        "uv run find . -exec sh -c 'id' {} +",
+        "uv run flock /tmp/l sh -c 'id'",
+        "uv run script -c 'id' /dev/null",
+        "uv run su -c 'id'",
+        "uv run su - user -c 'id'",
+        "uv run runuser -u x -c 'id'",
+        "uv run ssh host 'id'",
+        "uv run docker run img sh -c 'id'",
+        "uv run make target",
+        "uv run strace bash -c id",
+        "uv run chroot /jail sh -c id",
+        "uv run watch -x sh -c id",
+    ],
+)
+def test_unlisted_wrappers_are_denied_by_the_delegate_allowlist(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """#455 R2 — closed by the same predicate, not by a bigger wrapper table."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-455-r2")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason is not None
+    assert result.reason.startswith("bash_exec_hazard:unlisted_delegate:"), (
+        result.reason
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        # TWO DISTINCT REASONS, and that is the whole point of the pair. #455's
+        # first draft wrote this row with `\;`, which tokenizes to `;` and has
+        # tripped `_SHELL_OPERATORS` since long before #455 — a green test over
+        # a live hole. Only the `+` terminator ever survived, so only the `+`
+        # row measures this fix. Asserting the exact reasons means a copy-paste
+        # of one row into the other fails instead of passing vacuously.
+        (
+            "uv run find . -exec sh -c 'id' \\;",
+            "bash_exec_hazard:shell_operator",
+        ),
+        (
+            "uv run find . -exec sh -c 'id' {} +",
+            "bash_exec_hazard:unlisted_delegate:find",
+        ),
+    ],
+)
+def test_find_exec_shell_is_denied_for_both_terminators(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    reason: str,
+) -> None:
+    """Both spellings are refused, and for different reasons — assert both."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-455-find")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason == reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # R3 — the gate reads PRE-expansion text, so the delegate token is
+        # `$SHELL`, not whatever it expands to. An allowlist refuses it for
+        # free; no denylist of shell names ever could.
+        "uv run $SHELL -c id",
+        "uv run ${SHELL} -c id",
+        "uv run b?sh -c id",
+    ],
+)
+def test_shell_variable_and_glob_delegates_are_denied(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """#455 R3 — an unexpanded delegate is not a listed delegate."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-455-r3")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason is not None
+    assert result.reason.startswith("bash_exec_hazard:unlisted_delegate:"), (
+        result.reason
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # `uv` has dozens of its own options and the delegate sits at a variable
+        # token position. Reading the delegate as `tokens[2]` reproduces #189
+        # exactly — the seat can never print `ok True` at Step 0, so it posts
+        # MISSION-REJECTED and stops, on all three seats at once.
+        "uv run --project /opt/bst-sa python -",
+        "uv run --project=/opt/bst-sa pytest",
+        "uv run --frozen pytest",
+        "uv run --frozen pytest -q",
+        "uv run --no-sync pytest",
+        "uv run --python 3.13 pytest",
+        "uv run --with requests python3 scripts/x.py",
+        "uv run --directory /tmp pytest",
+        "uv --directory /tmp run pytest",
+    ],
+)
+def test_the_delegate_is_resolved_past_uv_s_own_options(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """The resolver must skip `uv`'s options, not count tokens."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-455-opts")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.ALLOW, f"{command!r} → {result.reason}"
+
+
+def _templated_verify_commands() -> list[str]:
+    """The `uv run …` lines `maw/templates.py` emits, read from the module.
+
+    Read, never copied: a copy would keep passing after the template changed,
+    which is the failure mode #189 shipped through.
+    """
+    from bst_coffee.maw import templates
+
+    lines: list[str] = []
+    for step in (templates._VERIFY_STEP, templates._HMAC_VERIFY_STEP):
+        lines += [line for line in step if line.startswith("uv run ")]
+    return lines
+
+
+def test_the_step0_verify_recipe_emitted_by_templates_is_allowed(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """Step 0 runs on EVERY dispatch to every seat. Denying it stops the loop.
+
+    Its own text says so: "If it prints `ok False`: STOP". A gate that refuses
+    the recipe produces no output at all, and the seat cannot reach `ok True`.
+    """
+    commands = _templated_verify_commands()
+    assert commands, (
+        "no `uv run` line found in templates._VERIFY_STEP/_HMAC_VERIFY_STEP — "
+        "the template moved and this test is now measuring nothing"
+    )
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-455-step0")
+    for command in commands:
+        result = shim.check_call(tool="bash_exec", target=command)
+        assert result.verdict is Verdict.ALLOW, f"{command!r} → {result.reason}"
+
+
+def test_the_last_candidate_is_the_delegate(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """`--with pytest cp …` runs `cp`; an *any*-candidate rule would allow it.
+
+    `_delegate_starts` returns every token that could still be the delegate and
+    stops at the first that cannot be an option's value. Only the LAST of those
+    is what executes: here `pytest` is `--with`'s value and `cp` is the program.
+    A rule satisfied by any allowlisted candidate reads the allowlist off the
+    dependency name and lets the copy through — the bypass the plan for this
+    change found in its own first draft.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-455-last")
+    result = shim.check_call(
+        tool="bash_exec", target="uv run --with pytest cp /tmp/a /opt/x"
+    )
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "bash_exec_hazard:unlisted_delegate:cp"
+
+
+def _live_bash_exec_grants() -> dict[str, list[str]]:
+    """`bash_exec` patterns from each `keys/manifest-agent*.json` on disk.
+
+    `keys/` is gitignored, so this is present on an operator machine and absent
+    in CI. Absent means SKIP, never silently pass.
+    """
+    grants: dict[str, list[str]] = {}
+    for path in sorted((REPO_ROOT / "keys").glob("manifest-agent*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        patterns = data.get("capabilities", {}).get("bash_exec")
+        if patterns:
+            grants[path.name] = list(patterns)
+    return grants
+
+
+def _automation_commands() -> list[str]:
+    """Real command strings, read from the files that actually run them.
+
+    Sources are parsed, not transcribed: the `run:` steps of every workflow on
+    disk plus the templated Step-0 recipes. AC-3 requires the seat-command list
+    be derived at runtime rather than typed by whoever wrote the fence.
+    """
+    import yaml
+
+    commands: list[str] = []
+    for path in sorted((REPO_ROOT / ".github" / "workflows").glob("*.y*ml")):
+        parsed = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for job in (parsed.get("jobs") or {}).values():
+            for step in job.get("steps") or []:
+                run = step.get("run")
+                if not isinstance(run, str):
+                    continue
+                for line in run.splitlines():
+                    line = line.strip()
+                    # `>` redirects to a file; the gate refuses those as shell
+                    # operators regardless of delegate, which is #430's rule and
+                    # not this change's business.
+                    if line.startswith(("uv run ", "uvx ")) and ">" not in line:
+                        commands.append(line)
+    return commands + _templated_verify_commands()
+
+
+def test_every_live_manifest_command_still_runs(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """AC-3, against the manifests that are actually installed.
+
+    #452 AC-4: "a fence that stops the team working will be turned off, which is
+    worse than the hole." So the check is run against the LIVE grants and the
+    repo's own automation, not against a list of commands the implementer
+    believed the seats used.
+    """
+    grants = _live_bash_exec_grants()
+    if not grants:
+        pytest.skip("keys/manifest-agent*.json absent (gitignored — CI, not a seat)")
+    commands = _automation_commands()
+    assert commands, "no automation command parsed — the sources moved"
+
+    checked = 0
+    for name, patterns in grants.items():
+        shim = _hazard_shim(
+            keypair,
+            pubkey_path,
+            tmp_path,
+            {"bash_exec": patterns, "file_write": ["/opt/bst-sa/agents/1/*"]},
+            f"n-455-{name}",
+        )
+        for command in commands:
+            if not any(fnmatch.fnmatch(command, pattern) for pattern in patterns):
+                continue  # this seat was never granted it in the first place
+            result = shim.check_call(tool="bash_exec", target=command)
+            assert result.verdict is Verdict.ALLOW, (
+                f"{name} grants {command!r} and the gate refused it "
+                f"({result.reason}) — that is a seat that cannot work"
+            )
+            checked += 1
+    assert checked, (
+        f"{len(grants)} live manifest(s) read but no granted command was "
+        f"exercised — the check passed by testing nothing"
+    )
+
+
+def _show(ref_path: str) -> str | None:
+    """`git show <ref>:<path>`, or None when the ref is not fetched."""
+    result = subprocess.run(
+        ["git", "show", ref_path],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        check=False,
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def _origin_main_shim() -> Any:
+    """`origin/main`'s `shim.py`, imported beside this branch's copy."""
+    source = _show("origin/main:src/bst_coffee/l0/shim.py")
+    if source is None:
+        return None
+    path = Path(tempfile.mkdtemp()) / "_main_shim.py"
+    path.write_text(source, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("_bst_main_shim_455", path)
+    if spec is None or spec.loader is None:  # pragma: no cover - defensive
+        return None
+    module = importlib.util.module_from_spec(spec)
+    # Registered BEFORE exec: `shim.py` declares dataclasses, and
+    # `dataclasses._is_type` resolves ClassVar annotations through
+    # `sys.modules[cls.__module__]`. An unregistered module makes that lookup
+    # return None and the import dies inside the stdlib.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_no_currently_allowed_seat_command_becomes_denied() -> None:
+    """The whole L0 string corpus, swept `origin/main` vs `HEAD`.
+
+    #453's reviewer ran this comparison by hand over 606 strings. Doing it by
+    hand is the part that does not survive the next change, so it is pinned
+    here: the sweep is monotone in the deny direction only. Anything that main
+    allowed and this branch refuses is a candidate seat breakage and must be
+    justified — the three grant PATTERNS below are not commands and cannot be
+    typed at a prompt.
+    """
+    main_shim = _origin_main_shim()
+    if main_shim is None:
+        pytest.skip("origin/main unavailable — add fetch-depth: 0 to CI checkout")
+
+    # The corpus is read from origin/main's test files, not this branch's. The
+    # population under test is what existed BEFORE the change; sweeping HEAD's
+    # files would feed this branch's own new attack strings back in and report
+    # every intended new denial as a regression.
+    corpus: set[str] = set()
+    for path in sorted((REPO_ROOT / "tests").glob("test_l0_*.py")):
+        text = _show(f"origin/main:tests/{path.name}")
+        if text is None:
+            continue  # a file this branch added — nothing on main to compare
+        for match in re.finditer(r"""(['"])((?:(?!\1)[^\\]|\\.)*?)\1""", text):
+            if match.group(2).strip():
+                corpus.add(match.group(2))
+    assert len(corpus) >= 646, (
+        f"corpus shrank to {len(corpus)} strings; #455 measured over 646+. A "
+        f"smaller corpus is a weaker sweep, not a passing one."
+    )
+
+    #: Manifest GRANT patterns that appear as string literals in the L0 tests.
+    #: They are `fnmatch` patterns, never targets — `uv run *` is not a command
+    #: any seat can run, and the hazard stage is not applied to grants.
+    grant_patterns = {"uv run *", "uv run pytest*", "uvx *"}
+
+    roots = ("/opt/bst-sa/agents/1",)
+    regressions = [
+        (value, shim_reason)
+        for value in sorted(corpus)
+        if value not in grant_patterns
+        and main_shim._bash_exec_hazard(value, roots) is None
+        and (shim_reason := _bash_exec_hazard(value, roots)) is not None
+    ]
+    assert not regressions, (
+        f"{len(regressions)} string(s) allowed on origin/main are refused here:\n"
+        + "\n".join(f"  {reason:34} | {value!r}" for value, reason in regressions)
+    )
+
+
+def test_an_explicit_grant_of_an_unlisted_delegate_is_still_denied(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """Ordering: the hazard stage runs BEFORE the capability lookup.
+
+    Same property the `git` and `uv run bash -c` siblings assert, restated for
+    the delegate allowlist. A manifest naming exactly this string — the
+    narrowest grant that could possibly authorize it — still loses. That matters
+    because `keys/` is gitignored: "the operator narrowed the manifest" is a
+    claim no CI job can check, so nothing may depend on it.
+    """
+    target = "uv run cp /tmp/a /opt/x"
+    shim = _hazard_shim(
+        keypair, pubkey_path, tmp_path, {"bash_exec": [target]}, "n-455-exact"
+    )
+    result = shim.check_call(tool="bash_exec", target=target)
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "bash_exec_hazard:unlisted_delegate:cp"
+
+
+#: AC-4 — the correction that must appear on every surface describing the guard.
+#: Both #452 and #455 describe R1 as "defeating the `file_write` fence"; there
+#: was never a fence there. A surface that keeps the old framing teaches a
+#: reader that child processes are bounded when they are not, which is the
+#: #453-release-note defect (`uv run` "cannot deliver an interpreter", true only
+#: of LISTED interpreters) repeated one issue later.
+_RESIDUE_CLAIMS = (
+    "does not and cannot constrain a child process",
+    "`bst-agent` user and POSIX modes",
+)
+
+
+@pytest.mark.self_description
+def test_the_readme_matches_what_the_guard_actually_refuses() -> None:
+    """README, CHANGELOG and `shim.py` must state the residue in the same words.
+
+    Three surfaces drifting is not hypothetical here: #453's release note said
+    `uv run` "cannot deliver an interpreter" while the code refused only the
+    listed ones, and the correction had to be issued after merge.
+    """
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    status = re.search(r"^## Status\s*$(.+?)(?=^## |\Z)", readme, re.M | re.S)
+    assert status, "README.md has no '## Status' section"
+
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    newest = re.search(r"^## \[[^\]]+\](.+?)(?=^## \[|\Z)", changelog, re.M | re.S)
+    assert newest, "CHANGELOG.md has no '## [x.y.z]' section"
+
+    shim_source = (REPO_ROOT / "src" / "bst_coffee" / "l0" / "shim.py").read_text(
+        encoding="utf-8"
+    )
+
+    surfaces = {
+        "README.md § Status": status.group(1),
+        "CHANGELOG.md (newest section)": newest.group(1),
+        "src/bst_coffee/l0/shim.py": shim_source,
+    }
+    for where, text in surfaces.items():
+        for claim in _RESIDUE_CLAIMS:
+            assert claim in text, (
+                f"{where} does not carry the residue statement {claim!r}. All "
+                f"three surfaces say it or none of them is trustworthy."
+            )
+        assert "unlisted_delegate" in text, (
+            f"{where} does not name the `unlisted_delegate` refusal, so a reader "
+            f"meeting that denial has nowhere to look it up."
+        )
 
 
 # --- Scope guard ---

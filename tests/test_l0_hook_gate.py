@@ -819,6 +819,25 @@ def test_launcher_denies_when_no_interpreter_can_import_the_gate(
         "uv run git -c alias.pwn='!id -un' pwn",
         "uv run git -C /etc status",
         "uv run git worktree add /tmp/escape",
+        # #455 — the delegate allowlist. Each of these returned None from the
+        # hazard stage AND matched `uv run *` on every live manifest, so each
+        # reached a real child process on all three seats. Unit assertions on
+        # `_bash_exec_hazard` are necessary and not sufficient (AGENTS.md:67);
+        # these spawn the hook and read its exit code.
+        "uv run cp /etc/passwd /opt/x",  # R1 — no interpreter at all
+        "uv run mv /etc/passwd /opt/x",
+        "uv run tee /opt/x",
+        "uv run dd of=/opt/x",
+        "uv run rm -rf /opt/bst-sa",
+        "uv run chmod 777 /opt/bst-sa",
+        "uv run find . -exec sh -c 'id' {} +",  # R2 — the `+` terminator only
+        "uv run flock /tmp/l sh -c 'id'",
+        "uv run su -c 'id'",
+        "uv run ssh host 'id'",
+        "uv run docker run img sh -c 'id'",
+        "uv run make target",
+        "uv run $SHELL -c id",  # R3 — pre-expansion text
+        "uv run --with pytest cp /tmp/a /opt/x",  # last candidate, not any
     ],
 )
 def test_shell_escape_denied_end_to_end_under_enforce(
@@ -938,6 +957,17 @@ def test_the_uv_commands_the_seats_run_survive_the_fence(tmp_path: Path) -> None
         "uv run python -m pytest -c setup.cfg",
         "uv run bst-coffee report --help",
         "uvx --from ./bst_coffee-0.32.2-py3-none-any.whl bst-coffee quote --help",
+        # #455 — the delegate allowlist must not cost the seats anything. The
+        # heredoc is the Step-0 mission-verify recipe `maw/templates.py` emits
+        # on EVERY dispatch: deny it and all three seats post MISSION-REJECTED
+        # and stop, which is #189 reproduced exactly.
+        "uv run --project /opt/bst-sa python - <<'PY'",
+        "uv run --frozen pytest -q",
+        "uv run --no-sync pytest",
+        "uv run --python 3.13 pytest",
+        "uv run uv lock",
+        "uv run bst-maw-memory search foo",
+        "uv run python /opt/bst-sa/scripts/mint-manifest.py --role engineer",
     )
     for call, command in enumerate(commands, start=1):
         result = _run_hook(
@@ -950,6 +980,101 @@ def test_the_uv_commands_the_seats_run_survive_the_fence(tmp_path: Path) -> None
             f"call {call} ({command!r}) must be ALLOWED; got {result.returncode}. "
             f"stderr={result.stderr!r}"
         )
+
+
+def test_the_delegate_allowlist_enforces_end_to_end_in_one_session(
+    tmp_path: Path,
+) -> None:
+    """#455 at the M6 boundary: allow → deny → deny → allow, one shared log.
+
+    `test_m6_enforcement_e2e` above is the standing gate and #455 does not touch
+    it. This is its SHAPE applied to the new refusal, because both failures the
+    M6 discipline exists for are invisible to unit tests: #65 exited 1
+    (audit-only, i.e. the command ran) where the gate had to exit 2, and #68-B3
+    bricked the SECOND call of every session through the file-backed nonce log.
+    A refusal that also kills the next allowed call is not a fence, it is an
+    outage — so the allowed calls are asserted AFTER the denials, on the same
+    log, in the order a seat would issue them.
+
+    The manifest grants the widest `bash_exec` expressible. If a narrow grant
+    were required for the denials to hold, the property would rest on
+    operator-local data in gitignored `keys/` that no CI job can inspect.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"bash_exec": ["*"], "file_write": ["/opt/bst-sa/agents/1/*"]},
+        nonce="nonce-455-delegate",
+    )
+    env = {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        "BST_L0_ENFORCE": "1",
+    }
+    session = (
+        # (command, expected exit, what it proves)
+        ("uv run pytest -q", 0, "an allowlisted delegate still runs"),
+        ("uv run cp /etc/passwd /opt/x", 2, "R1: exit 2, not 1 — #65's shape"),
+        ("uv run find . -exec sh -c 'id' {} +", 2, "R2: the `+` terminator"),
+        (
+            "uv run --project /opt/bst-sa python - <<'PY'",
+            0,
+            "Step-0 survives two denials — #68-B3's shape",
+        ),
+        ("uv run ruff check src tests scripts", 0, "and so does ordinary work"),
+    )
+    for call, (command, expected, why) in enumerate(session, start=1):
+        result = _run_hook(
+            tool_name="Bash",
+            tool_input={"command": command},
+            env=env,
+            nonce_log_path=nonce_log,
+        )
+        assert result.returncode == expected, (
+            f"call {call} ({command!r}) must exit {expected} — {why}; got "
+            f"{result.returncode}. stderr={result.stderr!r}"
+        )
+
+
+def test_an_unlisted_delegate_denial_names_the_delegate(tmp_path: Path) -> None:
+    """The refusal has to be actionable, or the fence gets turned off.
+
+    #452 AC-4: "a fence that stops the team working will be turned off, which is
+    worse than the hole." A generic `bash_exec_hazard` tells a blocked seat
+    nothing; `unlisted_delegate:shellcheck` names the program AND the rule, so
+    the seat can report exactly what to add and the unblock is a one-line,
+    reviewable PR to `_ALLOWED_DELEGATES` rather than an invisible re-mint of a
+    gitignored manifest.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"bash_exec": ["*"], "file_write": ["/opt/bst-sa/agents/1/*"]},
+        nonce="nonce-455-message",
+    )
+    result = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": "uv run shellcheck scripts/pre-push-gate.sh"},
+        env={
+            "BST_MANIFEST_PATH": str(manifest_path),
+            "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+            "BST_L0_ENFORCE": "1",
+        },
+        nonce_log_path=tmp_path / "nonce.json",
+    )
+    assert result.returncode == 2, f"stderr={result.stderr!r}"
+    assert "unlisted_delegate:shellcheck" in result.stderr, (
+        f"the denial must name the delegate that was refused; got {result.stderr!r}"
+    )
 
 
 # ---------------------------------------------------------------------------
