@@ -413,6 +413,73 @@ def test_m6_enforcement_e2e(tmp_path: Path) -> None:
     )
 
 
+def test_m6_extcmd_is_blocked_by_the_real_hook(tmp_path: Path) -> None:
+    """#466 through the deployment boundary: a fifth call in the M6 style.
+
+    A unit test on ``_bash_exec_hazard`` cannot see this. ``_should_enforce()``
+    and the exit-code mapping live in ``hook_gate.py``, and #65 shipped a
+    denial that exited **1** — audit-only — where a block was claimed. So the
+    assertion that matters is the exit code coming back from a real subprocess
+    with ``BST_L0_ENFORCE=1``, a signed manifest and a shared file-backed nonce
+    log, exactly as ``test_m6_enforcement_e2e`` does it.
+
+    The manifest grants ``bash_exec: ["git *"]`` — what all three live
+    manifests actually grant — so this proves the refusal comes from the hazard
+    stage and not from a narrow grant. Call 2 reuses the same manifest and
+    nonce log to keep the #68-B3 property in view: the denial must not be the
+    session bricking itself.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={"bash_exec": ["git *"]},
+        nonce="nonce-m6-extcmd",
+    )
+
+    env = {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        "BST_L0_ENFORCE": "1",
+    }
+
+    # 1. An ordinary `git` command under the same grant → ALLOW → exit 0.
+    #    Without this row an exit-2 below would also be satisfied by a hook
+    #    that refuses everything.
+    allowed = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": "git status"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert allowed.returncode == 0, (
+        f"granted `git status` must exit 0; got {allowed.returncode} "
+        f"stderr={allowed.stderr!r}"
+    )
+
+    # 2. #466 itself, same session → DENY → exit 2, naming the rule.
+    denied = _run_hook(
+        tool_name="Bash",
+        tool_input={"command": "git difftool --extcmd='id -un' HEAD"},
+        env=env,
+        nonce_log_path=nonce_log,
+    )
+    assert denied.returncode == 2, (
+        f"`git difftool --extcmd=…` must exit 2 with BST_L0_ENFORCE=1; got "
+        f"{denied.returncode} — exit 1 is the #65 fail-open shape, audit-only "
+        f"where a block was claimed — stderr={denied.stderr!r}"
+    )
+    assert "git_exec_flag:--extcmd" in denied.stderr, (
+        f"the refusal must name the rule so a blocked seat can read it; "
+        f"stderr={denied.stderr!r}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # MCP capability extraction (mcp__<server>__<tool> → "mcp_tool")
 # ---------------------------------------------------------------------------

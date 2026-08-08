@@ -140,6 +140,74 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
+**v0.45.1 — the git rules now know which subcommand they are talking about.**
+`git difftool --extcmd='id -un' HEAD` returned no hazard *and* matched the `git *`
+every live manifest grants: arbitrary execution on all three seats, no wrapper, no
+interpreter, no shell metacharacter. `--extcmd` is `--exec` under another spelling,
+and the flag denylist had three entries. Five more forms were confirmed executing
+against git 2.34.1 — `difftool -x`, `rebase -x`, `bisect run`,
+`filter-branch --tree-filter`, and `clone -c core.hooksPath=<dir>`, the last because
+`-c` *after* the subcommand is `clone`'s own `--config` and the global-option walk
+has already stopped there. The obvious patch was simulated first and is wrong in both
+directions: adding `-x` to a flat list **false-denies `git clean -x -d -f`** (where
+`-x` means *also ignored files*), misses `git clean -xdf` anyway because a clustered
+short option is a different token, and still leaves `bisect run`, `filter-branch` and
+`clone -c` open. A flag has no fixed meaning in git; a *(subcommand, flag)* pair does.
+So the table is keyed by subcommand, and two shapes a flat flag list cannot express
+join it: a command passed as a positional verb (`git_exec_subcommand:bisect:run`) and
+config injection after the subcommand (`git_config_injection:-c`). `--exec`,
+`--upload-pack` and `--receive-pack` stay subcommand-independent, and every keyed
+entry emits the same `git_exec_flag:<flag>` reason. The rules reach through
+`uv run git …` too. It was **not** inverted to an allowlist: a usage-derived one would
+have admitted `rebase`, `clone` and `worktree`, which carry three of the six measured
+forms. `git clone` needed all three rules — `git clone -h` documents `-c/--config`,
+`-u/--upload-pack` (which runs that path, on a plain *local* clone) and
+`--template <dir>` (which copies that directory's hooks in and fires them) twenty-one
+lines apart — and `--template` is the second proof of the thesis after `-x`: a hooks
+directory to `clone`/`init`, a commit-*message* stub to `git commit`. **All three
+rules are keyed by subcommand**, which is what keeps `git grep -c 'A=B'` working:
+`-c` is `--count` there, and a config-setting option after the subcommand exists on
+`clone` and on nothing else across the 262 subcommands this git ships. A fourth rule
+is not a table at all: `git bisect--helper --bisect-run <cmd>` runs the command in
+one step, so any subcommand whose *name* contains `--` — git's own marker for
+internal plumbing — is refused as `git_internal_helper:<name>`. The convention rather
+than a list of the ten helpers, because the source every other table here was derived
+from is wrong in both directions: `git --exec-path` misses `upload-archive--writer`,
+which dispatches, and includes `mergetool--lib`, a mode-0644 shell library that
+answers "is not a git command". `git help -a --no-verbose` has the correct ten; plain
+`git help -a` has zero. Nothing in the tree invokes a helper, so the cost is zero.
+`git remote-ext <remote> <url>` executes its second positional and is a row in the
+positional-command table — it defeats a control git itself enforces, since
+`git clone "ext::<cmd>"` is refused via `protocol.ext.allow` and calling `remote-ext`
+directly skips that dispatch. Both wider sweeps missed it because
+`git remote-ext -h` says `<url>`, not `<command>` — **a demonstrated floor on the
+`-h`-derived method**, not just on the table.
+**What it does not do.** The git exec table is a floor: it was derived from the
+documented option surface of git 2.34.1 and does not know about a subcommand, flag or
+spelling that a later git adds. It was read off `git <subcommand> -h` on git 2.34.1;
+CI runs `ubuntu-latest` and `windows-latest`, neither of which pins a git version and
+neither of which was read, so the table ships against a git it was not derived from.
+`git daemon --access-hook`, `git instaweb`, `git maintenance run` and
+`git help --web` are **unverified, not safe** — open, never watched executing here,
+and deferred rather than closed on plausibility; `git submodule foreach` is refused
+on its documented shape alone. `git for-each-repo --config=<key> <args>` is **open
+and measured open** — it runs `git <args>` in every repository a config key lists and
+so **re-enters this entire rule set from outside**, executing the `rebase -x` the
+table refuses when a seat types it directly. The fix is recursion, not a table row,
+and it is its own issue. The **`ext::` transport is allowed here deliberately** — git
+refuses it via `protocol.ext.allow`, and modelling git's transport policy would mean
+tracking config this stage cannot read; note though that
+`git config protocol.ext.allow always` draws no hazard, the same two-step shape as
+`git config difftool.x.cmd` and the same issue. A **named,
+accepted over-match**: the clustered short-option scan reads a token's leading
+alphanumeric run as option letters, so `git rebase -S<keyid>` or
+`git difftool -O<orderfile>` whose value contains an `x` is refused as
+`git_exec_flag:-x` — fail-closed, reachable rather than impossible, and one space
+from a working spelling; the alternative is an option grammar that would fail open on
+the next git. `git clone -oupstream` and `git clone -bunstable` extend it the same
+way, refused as `git_exec_flag:-u`. One route is **open and measured open**:
+`git config difftool.x.cmd '<cmd>'` is not refused, and `git difftool -t x HEAD` then
+runs it — a different table, and its own issue. Prior context —
 **v0.45.0 — a wrapper may now only launch a delegate the code names.** #453 made
 `uv run` transparent and then asked the leaf a denylist question — "is this a listed
 interpreter?" — so everything unlisted walked through: `uv run cp|tee|dd` with no
