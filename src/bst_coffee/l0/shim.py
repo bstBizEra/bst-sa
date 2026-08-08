@@ -993,6 +993,42 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 # commit-message stub that executes nothing. `--template` means two different
 # things to two subcommands, exactly like `-x`.
 #
+# A FOURTH RULE, AND THE ONLY ONE THAT IS NOT A TABLE: `git bisect--helper
+# --bisect-run <cmd>` runs the command in one step, before the bisect-state
+# check fails — no session, no setup. `_GIT_EXEC_SUBCOMMAND_VERBS` catches
+# `git bisect run`; the plumbing twin is one hyphen pair away and was in no
+# table. `git submodule--helper <command>` is the same shape. Both surfaced in
+# the wider derivation sweep — every option on every shipped subcommand whose
+# help text names a `<command>`, `<cmd>`, `<exec>` or a "path to" — and that
+# sweep returned nothing else the tables did not already hold.
+#
+# THE PREDICATE IS THE `--` CONVENTION, NOT A LIST OF THE TEN HELPERS, and the
+# reason is measured rather than stylistic. The set cannot be enumerated
+# reliably: the two defensible derivations DISAGREE, in both directions, on
+# this exact image.
+#
+#   from `git --exec-path`  →  10 names, including `mergetool--lib`
+#   from `git help -a`      →  10 names, including `upload-archive--writer`
+#   union 11 · intersection 9
+#
+# `git upload-archive--writer` is absent from `--exec-path` — the source every
+# other table here was derived from — and it DISPATCHES (`git
+# upload-archive--writer …` returns git's own error, not "is not a git
+# command"). So an enumerated table would have shipped missing a real,
+# reachable helper. That is the eleventh helper, found before merge instead of
+# after, and it is the same failure this whole change exists to fix: a floor
+# that fails open on the entry nobody listed.
+#
+# The convention fails CLOSED instead. `git-<a>--<b>` is git's own marker for
+# "internal plumbing, not for direct use"; a seat has no business invoking one,
+# and none does — `git grep -InE 'git [a-z][a-z0-9-]*--[a-z0-9-]+'` over the
+# whole tree, INCLUDING the L0 tests, returns nothing. Measured cost: zero. A
+# helper nobody anticipated is refused as `git_internal_helper:<name>`, which
+# is a denial the seat can read and unblock with one line in a tracked PR —
+# not a hole nobody sees. Matched on the SUBCOMMAND, so `git log --oneline`
+# and `git diff --name-only` are untouched: a `--` in an option is not a `--`
+# in a command name.
+#
 # WHAT WAS DELIBERATELY NOT BUILT: a git option grammar. No per-subcommand
 # valued-option table, no `git help -a` parsing at runtime. `shim.py`'s
 # delegate note already refused that shape for `uv` ("a fourth floor, failing
@@ -1054,6 +1090,14 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 #   git difftool -Sextcmd HEAD      -S<pickaxe>     → git_exec_flag:-x
 #   git difftool -Ofix HEAD         -O<orderfile>   → git_exec_flag:-x
 #
+# `clone: {-u}` extends it by the same mechanism, and this is the honest place
+# to say so: `git clone -oupstream <url> <dir>` (`-o<name>`, the remote name)
+# and `git clone -bunstable <url> <dir>` (`-b<branch>`) carry a `u` in their
+# attached value and are refused as `git_exec_flag:-u`. Same shape, same
+# fail-closed direction, same one-space workaround (`git clone -o upstream`),
+# and the same reason for accepting it: the alternative is knowing that `-o`
+# and `-b` take values, which is the grammar.
+#
 # RULING: reachable, accepted, and not "impossible". Review suggested a GPG
 # key ID is hex so `x` cannot occur; that holds for the hex spelling only —
 # `-S` also takes a user ID or e-mail (`-Salex@example.com`), `-S<string>` on
@@ -1064,16 +1108,31 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 # fails open on the next git release, bought to avoid a denial the seat can
 # already read. Not worth it. Filed as a note rather than fixed.
 #
+# OPEN AND MEASURED OPEN — not "unverified". `git for-each-repo
+# --config=<key> <args>` runs `git <args>` in every repository that config key
+# lists, and review WATCHED it execute:
+#
+#   git config --add maintenance.repo <path>              → allowed (step 1)
+#   git for-each-repo --config=maintenance.repo rebase -x id  → ran `id`
+#
+# The second line is the important one and it is worse than a missing table
+# row: it RE-ENTERS THE WHOLE RULE SET FROM OUTSIDE. `rebase -x` is refused by
+# the table above when a seat types it, and is executed anyway when
+# `for-each-repo` types it, because nothing here follows a nested `git`. That
+# is a different mechanism from every rule in this file — the fix is to
+# recurse, not to add a row — so it is deferred to its own issue and recorded
+# here in the words the measurement supports. This entry was on the
+# "unverified" list one revision ago; that was the same mistake as `clone -u`,
+# and it is corrected rather than quietly reworded.
+#
 # OPEN, AND UNVERIFIED RATHER THAN SAFE — these were NOT confirmed executing
 # on this image and are NOT in the tables below: `git daemon --access-hook`,
-# `git instaweb --httpd`, `git maintenance run`, `git help --web`, and
-# `git for-each-repo --config=<key> <args>`, which runs `git <args>` in every
-# repository a config key lists and so is a nested-git route this stage does
-# not follow. They are deferred rather than closed here, per AGENTS.md
-# § "Review notes become issues, not fixes"; a rule with no test is worse than
-# a hole with a name. `git submodule foreach` IS in the verb table below on the
-# strength of its documented shape, but this repository has no submodule, so it
-# was never watched executing here.
+# `git instaweb --httpd`, `git maintenance run`, and `git help --web`. They are
+# deferred rather than closed here, per AGENTS.md § "Review notes become
+# issues, not fixes"; a rule with no test is worse than a hole with a name.
+# `git submodule foreach` IS in the verb table below on the strength of its
+# documented shape, but this repository has no submodule, so it was never
+# watched executing here.
 #
 # `git clone -u <path>` WAS on this list, on the stated ground that it was not
 # measured. Review measured it: it executes on a plain local path, with no
@@ -1759,6 +1818,11 @@ def _git_hazard(tokens: list[str], write_roots: tuple[str, ...]) -> str | None:
     # a canonical ["git", <subcommand>, …] regardless of any global options.
     canonical = ["git", *tokens[index:]]
     subcommand = canonical[1] if len(canonical) > 1 else ""
+    if "--" in subcommand:
+        # git's own naming convention for internal plumbing — see the comment
+        # block above the tables. Matched on the SUBCOMMAND only: `git log
+        # --oneline` has a `--` in an OPTION and is untouched.
+        return f"git_internal_helper:{subcommand}"
     hazard = _git_subcommand_hazard(subcommand, canonical[2:])
     if hazard is not None:
         return hazard

@@ -54,6 +54,23 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   one request — so the attached spelling `-ccore.hooksPath=<dir>` no longer walks
   past the rule that catches the spaced one.
 
+  **A fourth rule, and the only one that is not a table: git's internal
+  plumbing is refused by convention.** `git bisect--helper --bisect-run <cmd>`
+  runs the command in one step, before the bisect-state check fails — the verb
+  table caught `git bisect run` and the plumbing twin was one hyphen pair away.
+  `git submodule--helper <command>` is the same shape. Any subcommand whose
+  *name* contains `--` is now refused as `git_internal_helper:<name>`; a `--`
+  in an option is untouched, so `git log --oneline` and `git diff --name-only`
+  are unaffected. The predicate is the convention rather than a list of the ten
+  helpers this image ships, because **the set cannot be enumerated reliably and
+  that is measured**: `git --exec-path` reports ten dashed helpers and
+  `git help -a` reports ten, they disagree in both directions (union 11,
+  intersection 9), and the name only `git help -a` knows about —
+  `upload-archive--writer` — dispatches. An enumerated table, derived the way
+  every other table here was derived, would have shipped without it. The
+  convention costs nothing measurable: `git grep -InE 'git [a-z][a-z0-9-]*--'`
+  over the whole tree, including the L0 tests, matches nothing.
+
   The denials reach through a wrapper too — `uv run git difftool --extcmd=…` —
   since #453 made the recursion share `_git_hazard`. Nothing was inverted to an
   allowlist: a usage-derived subcommand allowlist would have admitted `rebase`,
@@ -76,11 +93,21 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   version, nor was either read while writing this, so the table ships against a
   git it was not derived from. That edge is unknown rather than covered; it is
   not a claim that CI's git matches, and not a claim that it does not.
-  `git daemon --access-hook`, `git instaweb`, `git maintenance run`,
-  `git help --web` and `git for-each-repo --config=<key> <args>` (which runs
-  `git <args>` in every repository a config key lists) are **unverified, not
-  safe**: they are open, they were not confirmed executing here, and they are
-  deferred rather than closed on plausibility. There is also a **named,
+  `git daemon --access-hook`, `git instaweb`, `git maintenance run` and
+  `git help --web` are **unverified, not safe**: they are open, they were not
+  confirmed executing here, and they are deferred rather than closed on
+  plausibility.
+
+  `git for-each-repo --config=<key> <args>` is **open and measured open**, and
+  was on the "unverified" list one revision ago — the same mistake as
+  `clone -u`, corrected rather than reworded. It runs `git <args>` in every
+  repository the config key lists, and it **re-enters this entire rule set from
+  outside**: `git config --add maintenance.repo <path>` is allowed, and
+  `git for-each-repo --config=maintenance.repo rebase -x id` then executes the
+  `rebase -x` that the table above refuses when a seat types it directly.
+  Nothing here follows a nested `git`, so the fix is recursion rather than a
+  table row — a different mechanism from anything in this change, and its own
+  issue. There is also a **named,
   accepted over-match**: the clustered short-option scan reads a token's leading
   alphanumeric run as option letters, because knowing where a value begins would
   need the per-subcommand option grammar this change refuses to build — so
@@ -88,7 +115,10 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   `x` are refused as `git_exec_flag:-x`. That is reachable rather than
   impossible (a keyid may be an e-mail, a pickaxe string is arbitrary text), and
   it is the fail-closed direction: a denial the seat can read, with a working
-  spelling one space away.
+  spelling one space away. `clone: {-u}` extends the same over-match:
+  `git clone -oupstream <url> <dir>` and `git clone -bunstable <url> <dir>`
+  carry a `u` in an attached value and are refused as `git_exec_flag:-u`, with
+  the same one-space workaround (`git clone -o upstream`).
   One further route is **open and measured open**: `git config difftool.x.cmd
   '<cmd>'` is not refused (`difftool`/`mergetool` are absent from
   `_GIT_CONFIG_HAZARD_KEYS`) and `git difftool -t x HEAD` then runs it. That is

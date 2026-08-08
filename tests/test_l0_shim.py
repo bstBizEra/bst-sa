@@ -1132,6 +1132,78 @@ def test_git_clone_exec_options_are_denied(
         assert result.reason == reason
 
 
+@pytest.mark.parametrize(
+    ("command", "verdict", "reason"),
+    [
+        # One-step arbitrary execution: the command runs BEFORE the bisect-state
+        # check fails, so no session and no setup are needed. `bisect run` is
+        # caught by the verb table; the plumbing twin is one hyphen pair away.
+        (
+            "git bisect--helper --bisect-run id -un",
+            Verdict.DENY,
+            "bash_exec_hazard:git_internal_helper:bisect--helper",
+        ),
+        (
+            "git submodule--helper list",
+            Verdict.DENY,
+            "bash_exec_hazard:git_internal_helper:submodule--helper",
+        ),
+        (
+            "git difftool--helper a b c",
+            Verdict.DENY,
+            "bash_exec_hazard:git_internal_helper:difftool--helper",
+        ),
+        # THE ENUMERATION FALSIFIER. `upload-archive--writer` is absent from
+        # `git --exec-path` — the source every other table here was derived
+        # from — and present in `git help -a`, and it dispatches. A table of
+        # "the ten helpers" built the usual way ships without it.
+        (
+            "git upload-archive--writer",
+            Verdict.DENY,
+            "bash_exec_hazard:git_internal_helper:upload-archive--writer",
+        ),
+        # THE ELEVENTH HELPER. Not on this image at all. The convention refuses
+        # it anyway; any enumeration, however carefully derived, cannot.
+        (
+            "git some-future--helper --run id",
+            Verdict.DENY,
+            "bash_exec_hazard:git_internal_helper:some-future--helper",
+        ),
+        # And the rows that keep the predicate on the SUBCOMMAND. A `--` in an
+        # option is not a `--` in a command name; matching the whole string
+        # would refuse most of the loop.
+        ("git log --oneline -5", Verdict.ALLOW, None),
+        ("git diff --name-only origin/main", Verdict.ALLOW, None),
+        ("git rev-parse --show-toplevel", Verdict.ALLOW, None),
+        ("git submodule update --init --recursive", Verdict.ALLOW, None),
+        ("git push --force-with-lease origin feat/x", Verdict.ALLOW, None),
+    ],
+)
+def test_git_internal_helpers_are_denied(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    verdict: Verdict,
+    reason: str | None,
+) -> None:
+    """`git-<a>--<b>` is git's own marker for plumbing, and the rule is the
+    convention rather than a list of the ten this image ships.
+
+    The set cannot be enumerated reliably and that is measured, not asserted:
+    `git --exec-path` and `git help -a` each report ten dashed helpers, they
+    disagree in both directions (union 11, intersection 9), and the name only
+    `git help -a` knows about — `upload-archive--writer` — dispatches. An
+    enumerated table would have shipped a hole. The two ALLOW halves of this
+    test are what stop the convention over-reaching into ordinary options.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-helper")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is verdict, f"{command!r} → {result.reason}"
+    if reason is not None:
+        assert result.reason == reason
+
+
 def test_an_explicit_grant_of_the_extcmd_string_is_still_denied(
     keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
 ) -> None:
@@ -1172,6 +1244,14 @@ def test_an_explicit_grant_of_the_extcmd_string_is_still_denied(
             "git_exec_flag:--template",
         ),
         ("uv run git clone -u /tmp/fakeup /tmp/src /tmp/dst", "git_exec_flag:-u"),
+        (
+            "uv run git bisect--helper --bisect-run id",
+            "git_internal_helper:bisect--helper",
+        ),
+        (
+            "uvx git bisect--helper --bisect-run id",
+            "git_internal_helper:bisect--helper",
+        ),
     ],
 )
 def test_the_git_rules_reach_through_a_wrapper(
@@ -1272,7 +1352,12 @@ _GIT_FLOOR_CLAIM = (
 
 #: Reason codes #466 introduces. A reader who meets one has to be able to look
 #: it up on the surface that describes the guard.
-_GIT_REASON_CODES = ("git_exec_flag", "git_exec_subcommand", "git_config_injection")
+_GIT_REASON_CODES = (
+    "git_exec_flag",
+    "git_exec_subcommand",
+    "git_config_injection",
+    "git_internal_helper",
+)
 
 
 def _flatten(text: str) -> str:

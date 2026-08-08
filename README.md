@@ -167,22 +167,34 @@ lines apart — and `--template` is the second proof of the thesis after `-x`: a
 directory to `clone`/`init`, a commit-*message* stub to `git commit`. **All three
 rules are keyed by subcommand**, which is what keeps `git grep -c 'A=B'` working:
 `-c` is `--count` there, and a config-setting option after the subcommand exists on
-`clone` and on nothing else across the 262 subcommands this git ships.
+`clone` and on nothing else across the 262 subcommands this git ships. A fourth rule
+is not a table at all: `git bisect--helper --bisect-run <cmd>` runs the command in
+one step, so any subcommand whose *name* contains `--` — git's own marker for
+internal plumbing — is refused as `git_internal_helper:<name>`. The convention rather
+than a list of the ten helpers, because the set cannot be enumerated reliably and
+that is measured: `git --exec-path` and `git help -a` each report ten and disagree in
+both directions, and the name only the latter knows about, `upload-archive--writer`,
+dispatches. Nothing in the tree invokes a helper, so the cost is zero.
 **What it does not do.** The git exec table is a floor: it was derived from the
 documented option surface of git 2.34.1 and does not know about a subcommand, flag or
 spelling that a later git adds. It was read off `git <subcommand> -h` on git 2.34.1;
 CI runs `ubuntu-latest` and `windows-latest`, neither of which pins a git version and
 neither of which was read, so the table ships against a git it was not derived from.
-`git daemon --access-hook`, `git instaweb`, `git maintenance run`, `git help --web`
-and `git for-each-repo --config=<key> <args>` are **unverified, not safe** — open,
-never watched executing here, and deferred rather than closed on plausibility;
-`git submodule foreach` is refused on its documented shape alone. A **named,
+`git daemon --access-hook`, `git instaweb`, `git maintenance run` and
+`git help --web` are **unverified, not safe** — open, never watched executing here,
+and deferred rather than closed on plausibility; `git submodule foreach` is refused
+on its documented shape alone. `git for-each-repo --config=<key> <args>` is **open
+and measured open** — it runs `git <args>` in every repository a config key lists and
+so **re-enters this entire rule set from outside**, executing the `rebase -x` the
+table refuses when a seat types it directly. The fix is recursion, not a table row,
+and it is its own issue. A **named,
 accepted over-match**: the clustered short-option scan reads a token's leading
 alphanumeric run as option letters, so `git rebase -S<keyid>` or
 `git difftool -O<orderfile>` whose value contains an `x` is refused as
 `git_exec_flag:-x` — fail-closed, reachable rather than impossible, and one space
 from a working spelling; the alternative is an option grammar that would fail open on
-the next git. One route is **open and measured open**:
+the next git. `git clone -oupstream` and `git clone -bunstable` extend it the same
+way, refused as `git_exec_flag:-u`. One route is **open and measured open**:
 `git config difftool.x.cmd '<cmd>'` is not refused, and `git difftool -t x HEAD` then
 runs it — a different table, and its own issue. Prior context —
 **v0.45.0 — a wrapper may now only launch a delegate the code names.** #453 made
