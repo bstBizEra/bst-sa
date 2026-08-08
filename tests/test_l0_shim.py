@@ -727,6 +727,14 @@ def test_hazardous_bash_exec_is_denied_under_the_widest_grant(
         "git reset --hard origin/main",  # the survey regex could not see this
         "git for-each-ref --format='%(refname)'",  # %(if) prints, never executes
         "git log -c --format=%H",  # `-c` is a combined diff, and takes no value
+        "git grep -c 'BST_L0_ENFORCE=1'",  # `-c` is --count; the pattern is not config
+        "git switch -c feat/a=b",  # `-c` is --create
+        # The documented workaround for the known `-S<keyid>` / `-O<orderfile>`
+        # over-match: the SPACED spelling carries no letters to misread. If
+        # these ever go red the residue stops being survivable and the
+        # over-match has to be fixed rather than named.
+        "git rebase -S abcxdef origin/main",
+        "git difftool -O fix HEAD",
     ],
 )
 def test_ordinary_commands_still_allowed(
@@ -821,6 +829,10 @@ def test_worktree_fence_is_read_from_the_file_write_grant(
         # git's parse-options accepts clustered shorts, so a rule that only
         # matches the bare `-x` token is one keystroke from being bypassed.
         ("git difftool -yx 'id -un' HEAD", "git_exec_flag:-x"),
+        ("git difftool -xid HEAD", "git_exec_flag:-x"),  # value ATTACHED
+        # Review-found fail-open: the first revision skipped any short token
+        # containing `=`, so this walked past the rule that catches `-xid`.
+        ("git difftool -xid=1 HEAD", "git_exec_flag:-x"),
     ],
 )
 def test_git_difftool_extcmd_is_denied(
@@ -994,8 +1006,17 @@ def test_git_filter_branch_filters_are_denied(
             Verdict.DENY,
             "bash_exec_hazard:git_config_injection:--config",
         ),
+        # ATTACHED and CLUSTERED spellings. `-ccore.hooksPath=<dir>` splits to
+        # `-ccore.hooksPath`, which is in no table — review cloned with an
+        # attacker's hooks through exactly this token while the spaced form
+        # above was correctly refused.
         (
-            "git submodule add -c core.hooksPath=/tmp/h /tmp/src p",
+            "git clone -ccore.hooksPath=/tmp/h /tmp/src /tmp/dst",
+            Verdict.DENY,
+            "bash_exec_hazard:git_config_injection:-c",
+        ),
+        (
+            "git clone -nccore.hooksPath=/tmp/h /tmp/src /tmp/dst",
             Verdict.DENY,
             "bash_exec_hazard:git_config_injection:-c",
         ),
@@ -1004,15 +1025,29 @@ def test_git_filter_branch_filters_are_denied(
             Verdict.DENY,
             "bash_exec_hazard:git_config_injection:--config-env",
         ),
-        # The canary. The rule is the SHAPE `key=value`, not a bare `-c`: this
-        # asks git to reuse a commit message and has been an allowed seat
-        # command since #430. If it is denied, the shape rule collapsed.
-        ("git commit -c HEAD", Verdict.ALLOW, None),
+        # `git submodule add -c …` was a DENY row in the approved plan. git
+        # 2.34.1 REJECTS it — `submodule` documents no `-c`, and `git <sub> -h`
+        # across all 262 shipped subcommands finds a config-setting option on
+        # `clone` alone. Denying a command git itself refuses buys nothing, and
+        # the agnostic rule that produced that denial is what broke `git grep`.
+        ("git submodule add -c core.hooksPath=/tmp/h /tmp/src p", Verdict.ALLOW, None),
+        # The canaries. `-c` means something different to five subcommands and
+        # this rule is keyed to `clone` for that reason.
+        ("git commit -c HEAD", Verdict.ALLOW, None),  # reuse a commit message
+        ("git commit -cHEAD", Verdict.ALLOW, None),  # attached, no `=`
         ("git commit -c HEAD~1 --amend", Verdict.ALLOW, None),
-        # `-c` to `log`/`show` is a combined diff and consumes no value, so the
-        # NEXT token must not be read as a config assignment.
-        ("git log -c --format=%H", Verdict.ALLOW, None),
+        ("git log -c --format=%H", Verdict.ALLOW, None),  # combined diff
         ("git show -c HEAD", Verdict.ALLOW, None),
+        # REGRESSION CANARIES. All three were allowed on `main`, refused by the
+        # first revision of this change, and are ordinary seat actions: `-c` is
+        # `--count` to `grep` and `--create` to `switch`, and a pattern or a
+        # branch name may contain an `=`. This is the denied-but-legitimate
+        # direction — the one that gets fences turned off — and it is why the
+        # rule is keyed by subcommand rather than by the `key=value` shape.
+        ("git grep -c 'BST_L0_ENFORCE=1' -- src", Verdict.ALLOW, None),
+        ("git grep -c team=memory", Verdict.ALLOW, None),
+        ("git grep -ci pattern", Verdict.ALLOW, None),
+        ("git switch -c feat/a=b", Verdict.ALLOW, None),
     ],
 )
 def test_git_config_injection_after_the_subcommand_is_denied(
@@ -1025,6 +1060,72 @@ def test_git_config_injection_after_the_subcommand_is_denied(
 ) -> None:
     """Config injection past the point where the global-option walk stopped."""
     shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-cfg")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is verdict, f"{command!r} → {result.reason}"
+    if reason is not None:
+        assert result.reason == reason
+
+
+@pytest.mark.parametrize(
+    ("command", "verdict", "reason"),
+    [
+        # `-u, --upload-pack <path>` runs that path. Review watched it execute
+        # on a plain LOCAL clone, with no `--no-local` — which retracts this
+        # PR's first revision, where the entry was dropped as "unmeasured".
+        (
+            "git clone -u /tmp/fakeup /tmp/src /tmp/dst",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:-u",
+        ),
+        (
+            "git clone -u/tmp/fakeup /tmp/src /tmp/dst",  # attached
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:-u",
+        ),
+        # `--template <dir>` copies that directory's hooks/ in and fires them.
+        (
+            "git clone --template=/tmp/tmpl /tmp/src /tmp/dst",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--template",
+        ),
+        (
+            "git clone --template /tmp/tmpl /tmp/src /tmp/dst",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--template",
+        ),
+        (
+            "git init --template=/tmp/tmpl",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--template",
+        ),
+        # And the rows that make the subcommand key load-bearing rather than
+        # decorative. `-u` is --set-upstream to `push` and --update-head-ok to
+        # `fetch`; `--template` is a commit-MESSAGE stub to `commit` and
+        # executes nothing. A flat table denies all three.
+        ("git push -u origin feat/x", Verdict.ALLOW, None),
+        ("git fetch -u origin", Verdict.ALLOW, None),
+        ("git commit --template=/tmp/msg.txt", Verdict.ALLOW, None),
+        ("git commit -t /tmp/msg.txt", Verdict.ALLOW, None),
+        ("git clone --depth 1 /tmp/src /tmp/dst", Verdict.ALLOW, None),
+    ],
+)
+def test_git_clone_exec_options_are_denied(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    verdict: Verdict,
+    reason: str | None,
+) -> None:
+    """`git clone -h` lists THREE exec-bearing options, twenty-one lines apart.
+
+    The first revision of this change closed one of them (`--config`, and only
+    in its spaced spelling), dropped the second on a claim measurement then
+    falsified, and never mentioned the third. Reading a help page and then
+    shipping one row off it is the "implies more coverage than was measured"
+    failure AC-7 exists to catch, so all three are asserted here together.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-clone")
     result = shim.check_call(tool="bash_exec", target=command)
     assert result.verdict is verdict, f"{command!r} → {result.reason}"
     if reason is not None:
@@ -1062,6 +1163,15 @@ def test_an_explicit_grant_of_the_extcmd_string_is_still_denied(
             "uv run git clone -c core.hooksPath=/tmp/h /tmp/src /tmp/dst",
             "git_config_injection:-c",
         ),
+        (
+            "uv run git clone -ccore.hooksPath=/tmp/h /tmp/src /tmp/dst",
+            "git_config_injection:-c",
+        ),
+        (
+            "uv run git clone --template=/tmp/tmpl /tmp/src /tmp/dst",
+            "git_exec_flag:--template",
+        ),
+        ("uv run git clone -u /tmp/fakeup /tmp/src /tmp/dst", "git_exec_flag:-u"),
     ],
 )
 def test_the_git_rules_reach_through_a_wrapper(
@@ -1219,6 +1329,7 @@ def test_the_git_exec_flag_family_is_declared_a_floor() -> None:
     # These are the five subcommands the sentence is about; a table that lost
     # one of them would still carry the sentence.
     from bst_coffee.l0.shim import (
+        _GIT_CONFIG_INJECTION_SUBCOMMANDS,
         _GIT_EXEC_FLAGS_BY_SUBCOMMAND,
         _GIT_EXEC_SUBCOMMAND_VERBS,
     )
@@ -1226,9 +1337,16 @@ def test_the_git_exec_flag_family_is_declared_a_floor() -> None:
     assert set(_GIT_EXEC_FLAGS_BY_SUBCOMMAND) == {
         "difftool",
         "rebase",
+        "clone",
+        "init",
+        "init-db",
         "filter-branch",
     }
     assert set(_GIT_EXEC_SUBCOMMAND_VERBS) == {"bisect", "submodule"}
+    # Every rule in this change is keyed by subcommand. Review showed what the
+    # one agnostic rule cost (`git grep -c 'A=B'`), and pinning the key set
+    # here is what stops a later edit quietly widening it back.
+    assert set(_GIT_CONFIG_INJECTION_SUBCOMMANDS) == {"clone"}
 
 
 # --- bash_exec hazards beyond `git`: wrappers and interpreters (#452) ---

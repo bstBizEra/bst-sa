@@ -27,11 +27,32 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   now **keyed by subcommand**, and two rule shapes a flat flag list structurally
   cannot express are added beside it: a command passed as a positional verb
   (`git_exec_subcommand:bisect:run`, `…:submodule:foreach`), and config injection
-  after the subcommand (`git_config_injection:-c`), matched on the *shape*
-  `key=value` so `git commit -c HEAD` keeps working. `--exec`, `--upload-pack`
+  after the subcommand (`git_config_injection:-c`). `--exec`, `--upload-pack`
   and `--receive-pack` keep their subcommand-independent handling and their
   `git_exec_flag:<flag>` reason; the keyed entries emit the same reason, because
   to a blocked seat they are the same refusal.
+
+  **`git clone` needed all three rules, and `--template` is the second proof of
+  the thesis.** `git clone -h` documents three exec-bearing options twenty-one
+  lines apart — `-c/--config <key=value>`, `-u/--upload-pack <path>` (which runs
+  that path, measured, on a plain *local* clone with no `--no-local`) and
+  `--template <dir>` (which copies that directory's `hooks/` into the new
+  repository and fires them). `--template` earns its key exactly as `-x` did: it
+  is a hooks directory to `clone` and `init`, and a commit-*message* stub to
+  `git commit`, which executes nothing.
+
+  **All three rules are keyed by subcommand, and the third one had to be
+  corrected to get there.** Config injection first fired on any `-c` whose value
+  carried an `=`, which refused `git grep -c 'BST_L0_ENFORCE=1'` — `-c` is
+  `--count` to `grep`, and a pattern may contain an `=` — and `git switch -c
+  feat/a=b`. Both are ordinary read-only seat actions, both were allowed before
+  this change, and the reason string named a rule the seat was not breaking.
+  Running `git <sub> -h` across all 262 subcommands this image ships finds a
+  config-setting option on **`clone` alone**, so the rule is keyed there and the
+  false denials disappear by construction rather than by a cleverer predicate.
+  Short options are read the way git reads them — `-c v`, `-cv` and `-ncv` are
+  one request — so the attached spelling `-ccore.hooksPath=<dir>` no longer walks
+  past the rule that catches the spaced one.
 
   The denials reach through a wrapper too — `uv run git difftool --extcmd=…` —
   since #453 made the recursion share `_git_hazard`. Nothing was inverted to an
@@ -54,11 +75,20 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   `CI_RUNNER` repository variable is unset — and neither image pins a git
   version, nor was either read while writing this, so the table ships against a
   git it was not derived from. That edge is unknown rather than covered; it is
-  not a claim that CI's git matches, and not a claim that it does not. `git daemon --access-hook`, `git
-  instaweb`, `git maintenance run`, `git help --web` and `git clone -u <path>`
-  are **unverified, not safe**: they are open, they were not confirmed
-  executing here, and they are deferred to the follow-up issue rather than
-  closed on plausibility — a rule with no test is worse than a hole with a name.
+  not a claim that CI's git matches, and not a claim that it does not.
+  `git daemon --access-hook`, `git instaweb`, `git maintenance run`,
+  `git help --web` and `git for-each-repo --config=<key> <args>` (which runs
+  `git <args>` in every repository a config key lists) are **unverified, not
+  safe**: they are open, they were not confirmed executing here, and they are
+  deferred rather than closed on plausibility. There is also a **named,
+  accepted over-match**: the clustered short-option scan reads a token's leading
+  alphanumeric run as option letters, because knowing where a value begins would
+  need the per-subcommand option grammar this change refuses to build — so
+  `git rebase -S<keyid>` and `git difftool -O<orderfile>` whose value contains an
+  `x` are refused as `git_exec_flag:-x`. That is reachable rather than
+  impossible (a keyid may be an e-mail, a pickaxe string is arbitrary text), and
+  it is the fail-closed direction: a denial the seat can read, with a working
+  spelling one space away.
   One further route is **open and measured open**: `git config difftool.x.cmd
   '<cmd>'` is not refused (`difftool`/`mergetool` are absent from
   `_GIT_CONFIG_HAZARD_KEYS`) and `git difftool -t x HEAD` then runs it. That is

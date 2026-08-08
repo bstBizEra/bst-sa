@@ -966,8 +966,32 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 # table is keyed by subcommand, and two rule SHAPES that a flat flag list
 # cannot express are added beside it: a command passed as a POSITIONAL verb
 # (`bisect run`, `submodule foreach`), and CONFIG INJECTION after the
-# subcommand (`-c key=value`), which is a shape — `key=value` — rather than a
-# key list, so that `git commit -c HEAD` keeps working.
+# subcommand (`-c key=value`).
+#
+# ALL THREE RULES ARE KEYED BY SUBCOMMAND. The first revision of this change
+# left rule 3 subcommand-agnostic — any `-c` whose value carried an `=` — and
+# review measured what that costs: `git grep -c 'BST_L0_ENFORCE=1'` was
+# refused as `git_config_injection:-c`, because `-c` is `--count` to `grep`
+# and the PATTERN contains an `=`. That is a read-only grep, allowed on `main`,
+# refused here, with a reason naming a rule the seat is not breaking — the
+# denied-but-legitimate direction, which is the one that gets fences turned
+# off. `git switch -c feat/a=b` broke the same way. The `key=value` shape test
+# was doing the work a subcommand key should have been doing, and it could not
+# tell a config assignment from a grep pattern because at that point in the
+# token stream nothing can.
+#
+# The derivation says the same thing. `git <sub> -h` was run across all 262
+# subcommands this image ships (see the PR body): **exactly one** documents a
+# config-setting option after the subcommand — `git clone -c, --config
+# <key=value>`. So rule 3 is keyed to `clone`, the false-denies disappear by
+# construction rather than by a cleverer predicate, and no rule in this change
+# fires on a subcommand it was not derived for.
+#
+# The same sweep is why `--template` is here and why it is keyed rather than
+# flat: `git clone/init --template <dir>` copies that directory's `hooks/` into
+# the new repository and fires them, while `git commit --template <file>` is a
+# commit-message stub that executes nothing. `--template` means two different
+# things to two subcommands, exactly like `-x`.
 #
 # WHAT WAS DELIBERATELY NOT BUILT: a git option grammar. No per-subcommand
 # valued-option table, no `git help -a` parsing at runtime. `shim.py`'s
@@ -996,6 +1020,9 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 #     `-O` and nothing else).
 #   - `git for-each-ref --format='%(if)…%(then)…%(end)'` — `%(if)` is a
 #     formatting conditional. It prints; it does not execute.
+#   - `git commit -t/--template <file>` — a commit-message stub. Not a hook
+#     directory, executes nothing, and `commit` is therefore absent from the
+#     `--template` rows below.
 #   - `git difftool -t <tool>` / `--tool=<tool>` — executes only a tool the
 #     CONFIG defines, so it is not a hazard by itself: denying it would refuse
 #     `git difftool --tool=vimdiff`, which executes nothing a seat did not
@@ -1014,17 +1041,44 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 #     image's `git --exec-path`. Absence is not a guarantee on another image;
 #     they are recorded as absent-here rather than as covered.
 #
+# A KNOWN OVER-MATCH, named rather than left to be discovered. The clustered
+# short-option scan below cannot know which letters take a value — that is the
+# option grammar this change refuses to build — so it reads a token's leading
+# ALPHANUMERIC run as option letters and denies if a hazard letter is among
+# them. It stops at the first non-alphanumeric character, because once a value
+# begins the rest of the token is value (`-u/tmp/p`, `-ccore.x=y`). What
+# survives is an attached value whose head is alphanumeric and contains a
+# hazard letter:
+#
+#   git rebase -Sabcxdef HEAD~1     -S<keyid>       → git_exec_flag:-x
+#   git difftool -Sextcmd HEAD      -S<pickaxe>     → git_exec_flag:-x
+#   git difftool -Ofix HEAD         -O<orderfile>   → git_exec_flag:-x
+#
+# RULING: reachable, accepted, and not "impossible". Review suggested a GPG
+# key ID is hex so `x` cannot occur; that holds for the hex spelling only —
+# `-S` also takes a user ID or e-mail (`-Salex@example.com`), `-S<string>` on
+# the diff side is arbitrary text, and `-O` takes a path. The cost is a DENIAL
+# the seat can read, naming `-x`, with a working spelling one space away
+# (`git rebase -S abcxdef`, `git difftool -O fix`) — the fail-closed direction.
+# The alternative is a per-subcommand valued-option table: a fourth floor that
+# fails open on the next git release, bought to avoid a denial the seat can
+# already read. Not worth it. Filed as a note rather than fixed.
+#
 # OPEN, AND UNVERIFIED RATHER THAN SAFE — these were NOT confirmed executing
 # on this image and are NOT in the tables below: `git daemon --access-hook`,
 # `git instaweb --httpd`, `git maintenance run`, `git help --web`, and
-# `git clone -u <path>` (the short spelling of `--upload-pack`, which the flat
-# table above already refuses in its long form — whether it executes for a
-# local clone depends on git's local-clone optimisation and was not measured).
-# They are deferred to the follow-up issue rather than closed here, per
-# AGENTS.md § "Review notes become issues, not fixes"; a rule with no test is
-# worse than a hole with a name. `git submodule foreach` IS in the verb table
-# below on the strength of its documented shape, but this repository has no
-# submodule, so it too was never watched executing here.
+# `git for-each-repo --config=<key> <args>`, which runs `git <args>` in every
+# repository a config key lists and so is a nested-git route this stage does
+# not follow. They are deferred rather than closed here, per AGENTS.md
+# § "Review notes become issues, not fixes"; a rule with no test is worse than
+# a hole with a name. `git submodule foreach` IS in the verb table below on the
+# strength of its documented shape, but this repository has no submodule, so it
+# was never watched executing here.
+#
+# `git clone -u <path>` WAS on this list, on the stated ground that it was not
+# measured. Review measured it: it executes on a plain local path, with no
+# `--no-local`. The claim was false and is retracted — `-u` is in the table
+# below. Recorded because the failure was mine and the surfaces shipped it.
 
 #: (subcommand → flags whose VALUE git runs). Read off `git <sub> -h`, 2.34.1.
 _GIT_EXEC_FLAGS_BY_SUBCOMMAND: dict[str, frozenset[str]] = {
@@ -1034,6 +1088,16 @@ _GIT_EXEC_FLAGS_BY_SUBCOMMAND: dict[str, frozenset[str]] = {
     # `-x, --exec <exec>  add exec lines after each commit`. `--exec` is
     # already subcommand-independent above; `-x` is the spelling that escaped.
     "rebase": frozenset({"-x"}),
+    # `-u, --upload-pack <path>` runs that path — measured executing for a
+    # plain LOCAL clone, no `--no-local` needed. `-u` is `--set-upstream` to
+    # `push` and `--update-head-ok` to `fetch`, both live seat commands, so
+    # this row is the clearest case for keying the table by subcommand rather
+    # than the argument against including it. `--template <dir>` copies that
+    # directory's `hooks/` into the new repo and fires them at clone time.
+    "clone": frozenset({"-u", "--template"}),
+    # Same `--template`, same hooks, no working tree required.
+    "init": frozenset({"--template"}),
+    "init-db": frozenset({"--template"}),  # the alias `git --exec-path` ships
     # `git filter-branch -h`: every `--*-filter` that takes a <command>, plus
     # `--setup <command>`. `--subdirectory-filter <directory>` is deliberately
     # ABSENT — it takes a directory and executes nothing.
@@ -1073,12 +1137,18 @@ _GIT_EXEC_SUBCOMMAND_VERBS: dict[str, frozenset[str]] = {
     "submodule": frozenset({"foreach"}),  # `git submodule foreach [--recursive] <cmd>`
 }
 
-#: Config-setting flags that appear AFTER the subcommand, where the global walk
-#: has already stopped. `git clone -c core.hooksPath=<dir> src dst` fires a
-#: hook at clone time; `git -c core.hooksPath=… clone` is already
-#: `git_global_option:-c`. The predicate is the SHAPE `key=value`, not a key
-#: list and not a subcommand table: config injection always carries an `=`, and
-#: `git commit -c HEAD` — reuse a commit message — does not.
+#: Subcommands that document a config-setting option of their own, AFTER the
+#: point where the global-option walk stops. `git <sub> -h` across all 262
+#: subcommands this image ships returns exactly one: `clone`. Keeping this
+#: keyed — rather than firing on any `-c` with a `key=value`-shaped value — is
+#: what keeps `git grep -c 'A=B'` and `git switch -c feat/a=b` working.
+_GIT_CONFIG_INJECTION_SUBCOMMANDS = frozenset({"clone"})
+
+#: The spellings of that option. `--config-env` is NOT a `clone` option in
+#: 2.34.1 — it is global-only, and `_GIT_GLOBAL_HAZARDS` already refuses it
+#: there. It is carried anyway: it is git's other config-setting spelling, the
+#: cost is refusing a command git itself rejects, and it means the rule does
+#: not have to be revisited if `clone` ever gains it.
 _GIT_CONFIG_INJECTION_FLAGS = frozenset({"-c", "--config", "--config-env"})
 
 # --- non-`git` first tokens: wrappers and interpreters (#452) ---
@@ -1565,6 +1635,44 @@ def _git_worktree_hazard(tokens: list[str], write_roots: tuple[str, ...]) -> str
     return None
 
 
+def _short_option_letters(token: str) -> str:
+    """The option LETTERS of a `-abc<value>` token, or "" if it is not one.
+
+    git's parse-options accepts clustered shorts, and lets a value-taking short
+    option carry its value attached: `-x id`, `-xid` and `-yxid` are the same
+    request. The letters are the token's leading ALPHANUMERIC run — an option
+    letter is always alphanumeric, so the first character that is not one is
+    where the value began (`-u/tmp/p`, `-ccore.x=y`, `-Salice@example.com`).
+
+    Cutting there is what closes the fail-open the first revision shipped: it
+    skipped any token containing `=`, so `git difftool -xid=1 HEAD` walked past
+    a rule that catches `git difftool -xid HEAD`.
+    """
+    if not token.startswith("-") or token.startswith("--") or len(token) < 2:
+        return ""
+    body = token[1:]
+    for index, character in enumerate(body):
+        if not character.isalnum():
+            return body[:index]
+    return body
+
+
+def _short_flag_value(token: str, letter: str) -> str | None:
+    """Value attached to `-<letter>` inside a short-option token, or None.
+
+    `-c v`, `-cv` and `-ncv` are the same request to git; in every attached
+    spelling the value is the rest of the token after the letter. Returns ""
+    when the token ends at the letter, meaning the value is the NEXT token.
+    """
+    if not token.startswith("-") or token.startswith("--") or len(token) < 2:
+        return None
+    body = token[1:]
+    index = body.find(letter)
+    if index < 0:
+        return None
+    return body[index + 1 :]
+
+
 def _git_subcommand_hazard(subcommand: str, args: list[str]) -> str | None:
     """The git exec surface that only means "run this" for SOME subcommand (#466).
 
@@ -1588,16 +1696,9 @@ def _git_subcommand_hazard(subcommand: str, args: list[str]) -> str | None:
     for token in args:
         if token.split("=", 1)[0] in flags:
             return f"git_exec_flag:{token.split('=', 1)[0]}"
-        if (
-            letters
-            and len(token) > 2
-            and token.startswith("-")
-            and not token.startswith("--")
-            and "=" not in token
-        ):
-            for character in token[1:]:
-                if character in letters:
-                    return f"git_exec_flag:-{character}"
+        for character in _short_option_letters(token) if letters else "":
+            if character in letters:
+                return f"git_exec_flag:-{character}"
 
     verbs = _GIT_EXEC_SUBCOMMAND_VERBS.get(subcommand, frozenset())
     for token in args:
@@ -1607,21 +1708,26 @@ def _git_subcommand_hazard(subcommand: str, args: list[str]) -> str | None:
             return f"git_exec_subcommand:{subcommand}:{token}"
         break  # only the FIRST bare token is the verb
 
+    if subcommand not in _GIT_CONFIG_INJECTION_SUBCOMMANDS:
+        return None
     for position, token in enumerate(args):
         name = token.split("=", 1)[0]
-        if name not in _GIT_CONFIG_INJECTION_FLAGS:
-            continue
-        if "=" in token:
-            value = token.split("=", 1)[1]
-        elif position + 1 < len(args) and not args[position + 1].startswith("-"):
-            value = args[position + 1]
+        if name in _GIT_CONFIG_INJECTION_FLAGS and name.startswith("--"):
+            value = token.split("=", 1)[1] if "=" in token else ""
+        elif "c" in _short_option_letters(token):
+            # `-c core.x=y`, `-ccore.x=y` and the clustered `-nccore.x=y` are
+            # one request to git. Reading only the bare `-c` token is the hole
+            # review found: `-ccore.hooksPath=<dir>` split to `-ccore.hooksPath`,
+            # which is in no table, and cloned with an attacker's hooks.
+            value = _short_flag_value(token, "c") or ""
         else:
-            # A following option is not this flag's value. `git log -c
-            # --format=%H` asks for a combined diff, and reading `--format=%H`
-            # as a config assignment would refuse it.
-            value = ""
+            continue
+        if not value and position + 1 < len(args):
+            following = args[position + 1]
+            # A following OPTION is not this flag's value.
+            value = "" if following.startswith("-") else following
         if "=" in value:
-            return f"git_config_injection:{name}"
+            return f"git_config_injection:{'-c' if not name.startswith('--') else name}"
     return None
 
 

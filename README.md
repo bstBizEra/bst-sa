@@ -155,21 +155,34 @@ short option is a different token, and still leaves `bisect run`, `filter-branch
 `clone -c` open. A flag has no fixed meaning in git; a *(subcommand, flag)* pair does.
 So the table is keyed by subcommand, and two shapes a flat flag list cannot express
 join it: a command passed as a positional verb (`git_exec_subcommand:bisect:run`) and
-config injection after the subcommand (`git_config_injection:-c`), matched on the
-shape `key=value` so `git commit -c HEAD` keeps working. `--exec`, `--upload-pack`
-and `--receive-pack` stay subcommand-independent, and every keyed entry emits the
-same `git_exec_flag:<flag>` reason. The rules reach through `uv run git …` too. It
-was **not** inverted to an allowlist: a usage-derived one would have admitted
-`rebase`, `clone` and `worktree`, which carry three of the six measured forms.
+config injection after the subcommand (`git_config_injection:-c`). `--exec`,
+`--upload-pack` and `--receive-pack` stay subcommand-independent, and every keyed
+entry emits the same `git_exec_flag:<flag>` reason. The rules reach through
+`uv run git …` too. It was **not** inverted to an allowlist: a usage-derived one would
+have admitted `rebase`, `clone` and `worktree`, which carry three of the six measured
+forms. `git clone` needed all three rules — `git clone -h` documents `-c/--config`,
+`-u/--upload-pack` (which runs that path, on a plain *local* clone) and
+`--template <dir>` (which copies that directory's hooks in and fires them) twenty-one
+lines apart — and `--template` is the second proof of the thesis after `-x`: a hooks
+directory to `clone`/`init`, a commit-*message* stub to `git commit`. **All three
+rules are keyed by subcommand**, which is what keeps `git grep -c 'A=B'` working:
+`-c` is `--count` there, and a config-setting option after the subcommand exists on
+`clone` and on nothing else across the 262 subcommands this git ships.
 **What it does not do.** The git exec table is a floor: it was derived from the
 documented option surface of git 2.34.1 and does not know about a subcommand, flag or
 spelling that a later git adds. It was read off `git <subcommand> -h` on git 2.34.1;
 CI runs `ubuntu-latest` and `windows-latest`, neither of which pins a git version and
 neither of which was read, so the table ships against a git it was not derived from.
 `git daemon --access-hook`, `git instaweb`, `git maintenance run`, `git help --web`
-and `git clone -u <path>` are **unverified, not safe** — open, never watched executing
-here, and deferred rather than closed on plausibility; `git submodule foreach` is
-refused on its documented shape alone. One route is **open and measured open**:
+and `git for-each-repo --config=<key> <args>` are **unverified, not safe** — open,
+never watched executing here, and deferred rather than closed on plausibility;
+`git submodule foreach` is refused on its documented shape alone. A **named,
+accepted over-match**: the clustered short-option scan reads a token's leading
+alphanumeric run as option letters, so `git rebase -S<keyid>` or
+`git difftool -O<orderfile>` whose value contains an `x` is refused as
+`git_exec_flag:-x` — fail-closed, reachable rather than impossible, and one space
+from a working spelling; the alternative is an option grammar that would fail open on
+the next git. One route is **open and measured open**:
 `git config difftool.x.cmd '<cmd>'` is not refused, and `git difftool -t x HEAD` then
 runs it — a different table, and its own issue. Prior context —
 **v0.45.0 — a wrapper may now only launch a delegate the code names.** #453 made
