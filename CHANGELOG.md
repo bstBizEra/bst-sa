@@ -27,8 +27,10 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   *no readable checks* and never *passed but unparsed*.
 
   The old test asserted `_status_ci_label([{"state": "SUCCESS"}]) == "CI ✓"` and
-  passed for months. **The fixtures are now captured verbatim from `gh`**, because
-  a hand-written dict that agrees with the implementation is how this survived.
+  passed for months. **The fixtures are now generated from a captured `gh`
+  payload** rather than typed, because a hand-written dict that agrees with the
+  implementation is how this survived — and because the first attempt at the
+  fixture was typed and got two of three job IDs wrong.
 
 ## [0.45.1] — 2026-08-08
 

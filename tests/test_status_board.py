@@ -37,12 +37,20 @@ def test_fetch_missions_empty() -> None:
     assert "Status Board" in board
 
 
-#: Captured verbatim from `gh pr view 464 --json statusCheckRollup` on
-#: 2026-08-08, against a PR whose three checks were all green. This is a real
-#: payload, not a hand-written dict — writing the fixture by hand is how #449
-#: survived: the old test asserted `{"state": "SUCCESS"}` and passed, while the
+#: From `gh pr view 464 --json statusCheckRollup` on 2026-08-08, a PR whose
+#: three checks were all green. Hand-writing the fixture is how #449 survived —
+#: the old test asserted `{"state": "SUCCESS"}` and passed for months, while the
 #: shape `gh` actually returns has no `state` key at all and rendered `CI ?` on
 #: every pull request since this repo moved to GitHub Actions.
+#:
+#: The literal below is **generated from the captured JSON, not transcribed**,
+#: because the first attempt at this fixture *was* transcribed and got two of
+#: three entries wrong: the windows and lint job IDs were invented (both 404 on
+#: `gh api actions/jobs/<id>`) and four timestamps were off by seconds. REV
+#: caught it by resolving every URL. Behaviour was unaffected — the code reads
+#: only `conclusion`, `status` and `state` — but a fixture whose header says
+#: "captured" and whose body is typed is the same defect one layer out. All
+#: three `/job/<id>` values here resolve and their names match.
 _REAL_CHECK_RUNS_ALL_GREEN = [
     {
         "__typename": "CheckRun",
@@ -57,18 +65,18 @@ _REAL_CHECK_RUNS_ALL_GREEN = [
         "__typename": "CheckRun",
         "completedAt": "2026-08-08T02:33:47Z",
         "conclusion": "SUCCESS",
-        "detailsUrl": "https://github.com/bstBizEra/bst-sa/actions/runs/31235178618/job/93046210602",
+        "detailsUrl": "https://github.com/bstBizEra/bst-sa/actions/runs/31235178618/job/93046210414",
         "name": "pytest (windows-latest)",
-        "startedAt": "2026-08-08T02:32:13Z",
+        "startedAt": "2026-08-08T02:32:14Z",
         "status": "COMPLETED",
     },
     {
         "__typename": "CheckRun",
-        "completedAt": "2026-08-08T02:32:31Z",
+        "completedAt": "2026-08-08T02:32:24Z",
         "conclusion": "SUCCESS",
-        "detailsUrl": "https://github.com/bstBizEra/bst-sa/actions/runs/31235178618/job/93046210488",
+        "detailsUrl": "https://github.com/bstBizEra/bst-sa/actions/runs/31235178618/job/93046210396",
         "name": "lint + format + types",
-        "startedAt": "2026-08-08T02:32:13Z",
+        "startedAt": "2026-08-08T02:32:12Z",
         "status": "COMPLETED",
     },
 ]
