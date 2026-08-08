@@ -3,6 +3,33 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.2] — 2026-08-08
+
+### Fixed
+
+- **The status board's CI column could never say ✓** (#449). `_status_ci_label`
+  read `r.get("state")`, but `gh pr view --json statusCheckRollup` returns
+  `CheckRun` objects — which carry `status` and `conclusion` and **have no
+  `state` key at all**. The set of states collapsed to `{""}`, no branch
+  matched, and the function fell through to its final `return "CI ?"`. On every
+  pull request, since this repo moved to GitHub Actions.
+
+  `CI ?` reads as "unknown", which is a plausible answer, so nobody
+  investigated. That is the same shape as #443: the board asserting something
+  untrue and doing it quietly. A column structurally incapable of saying ✓ or ✗
+  is worse than no column, because the column implies the question was asked.
+
+  Entries are now read by type. A `CheckRun` mid-flight has `conclusion: null`,
+  so progress comes from `status` and the outcome from `conclusion`; a legacy
+  `StatusContext` still uses `state`; a rollup may contain both. `CANCELLED`,
+  `TIMED_OUT` and `STARTUP_FAILURE` count as failures — `conclusion` has more
+  words than `state` did, and a cancelled job is not a pass. `CI ?` now means
+  *no readable checks* and never *passed but unparsed*.
+
+  The old test asserted `_status_ci_label([{"state": "SUCCESS"}]) == "CI ✓"` and
+  passed for months. **The fixtures are now captured verbatim from `gh`**, because
+  a hand-written dict that agrees with the implementation is how this survived.
+
 ## [0.45.1] — 2026-08-08
 
 ### Fixed

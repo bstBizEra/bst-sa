@@ -140,6 +140,9 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
+**v0.45.2 — the CI column that could never say yes.** The status board read a key `gh` does not
+return, so its CI column rendered `?` on every pull request since this repo moved to Actions (#449).
+Fixtures are now captured from `gh` rather than written by hand. Prior context —
 **v0.45.1 — the git rules now know which subcommand they are talking about.**
 `git difftool --extcmd='id -un' HEAD` returned no hazard *and* matched the `git *`
 every live manifest grants: arbitrary execution on all three seats, no wrapper, no
