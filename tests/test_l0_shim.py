@@ -710,6 +710,23 @@ def test_hazardous_bash_exec_is_denied_under_the_widest_grant(
         "git config user.name 'BST Agent'",
         "gh pr view 420 --json comments --jq '.comments[] | .body'",  # pipe IN A QUOTE
         "uv run pytest -q",
+        # --- #466: one ALLOW row per table the exec-flag rules added, so this
+        # test exercises each of them rather than passing by not reaching them.
+        "git difftool HEAD",  # difftool WITHOUT --extcmd is legitimate
+        "git difftool --tool=vimdiff HEAD",  # --tool runs only a configured tool
+        "git filter-branch --subdirectory-filter docs HEAD",  # a DIRECTORY, not a cmd
+        "git bisect start",  # bisect verb table: only `run` executes
+        "git bisect reset",
+        "git submodule status",  # submodule verb table: only `foreach` executes
+        "git submodule update --init",
+        "git rebase --abort",  # rebase exec-flag table is `-x`, not every flag
+        "git rebase -i origin/main",  # `-i` is not `-x`
+        "git clean -xdf",  # `-x` means "ignored files too" HERE
+        "git clone --depth 1 /tmp/src /tmp/dst",  # clone without -c / -u
+        "git show origin/main:AGENTS.md",  # how a seat reads main
+        "git reset --hard origin/main",  # the survey regex could not see this
+        "git for-each-ref --format='%(refname)'",  # %(if) prints, never executes
+        "git log -c --format=%H",  # `-c` is a combined diff, and takes no value
     ],
 )
 def test_ordinary_commands_still_allowed(
@@ -773,6 +790,445 @@ def test_worktree_fence_is_read_from_the_file_write_grant(
         ).verdict
         is Verdict.DENY
     )
+
+
+# ---------------------------------------------------------------------------
+# #466 — the git exec surface, keyed by subcommand
+#
+# `git difftool --extcmd='id -un' HEAD` returned hazard None on main AND matched
+# the `git *` every live manifest grants: arbitrary execution on all three
+# seats, no wrapper, no interpreter, no shell metacharacter. Five more forms
+# were verified executing against git 2.34.1 (`difftool -x`, `rebase -x`,
+# `bisect run`, `filter-branch --tree-filter`, `clone -c core.hooksPath=…`).
+#
+# The half of this that is NOT about closing holes is the `git clean -x` canary
+# below. `-x` means "run this command" to `difftool` and `rebase` and "also
+# ignored files" to `clean`, so the obvious patch — adding `-x` to the flat
+# `_GIT_SUBCOMMAND_HAZARDS` — refuses a real seat command while still missing
+# `git clean -xdf`, `bisect run`, `filter-branch` and `clone -c`. That is the
+# measurement that forced the table to be keyed by subcommand, and
+# `test_git_clean_x_is_not_an_exec_flag` is what keeps it honest.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        ("git difftool --extcmd='id -un' HEAD", "git_exec_flag:--extcmd"),
+        ("git difftool --extcmd id HEAD", "git_exec_flag:--extcmd"),
+        ("git difftool -x 'id -un' HEAD", "git_exec_flag:-x"),
+        ("git difftool -x sh HEAD", "git_exec_flag:-x"),
+        # git's parse-options accepts clustered shorts, so a rule that only
+        # matches the bare `-x` token is one keystroke from being bypassed.
+        ("git difftool -yx 'id -un' HEAD", "git_exec_flag:-x"),
+    ],
+)
+def test_git_difftool_extcmd_is_denied(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    reason: str,
+) -> None:
+    """#466 as filed: `--extcmd` runs its argument once per differing file."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-extcmd")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason == f"bash_exec_hazard:{reason}"
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        ("git rebase -x 'id -un' origin/main", "git_exec_flag:-x"),
+        ("git rebase -x id HEAD~1", "git_exec_flag:-x"),
+        ("git rebase -ix id origin/main", "git_exec_flag:-x"),  # clustered
+        # The long form was already refused before #466. Asserted beside the
+        # short one so the asymmetry this issue is about cannot come back.
+        ("git rebase --exec 'id -un' origin/main", "git_exec_flag:--exec"),
+    ],
+)
+def test_git_rebase_exec_short_form_is_denied(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    reason: str,
+) -> None:
+    """`--exec` was denied and `-x` was not — the same hole, one subcommand over."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-rebase")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason == f"bash_exec_hazard:{reason}"
+
+
+@pytest.mark.parametrize(
+    ("command", "verdict", "reason"),
+    [
+        (
+            "git bisect run id -un",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_subcommand:bisect:run",
+        ),
+        (
+            "git submodule foreach 'id -un'",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_subcommand:submodule:foreach",
+        ),
+        (
+            "git submodule foreach --recursive 'id -un'",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_subcommand:submodule:foreach",
+        ),
+        # The ALLOW rows belong in THIS test, not somewhere else: without them
+        # the test passes just as well if someone dropped `run` and `foreach`
+        # into a flat flag list, which would take these down with them.
+        ("git bisect start", Verdict.ALLOW, None),
+        ("git bisect reset", Verdict.ALLOW, None),
+        ("git bisect good HEAD~3", Verdict.ALLOW, None),
+        ("git submodule status", Verdict.ALLOW, None),
+        ("git submodule update --init --recursive", Verdict.ALLOW, None),
+        ("git submodule init", Verdict.ALLOW, None),
+    ],
+)
+def test_git_positional_command_subcommands_are_denied(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    verdict: Verdict,
+    reason: str | None,
+) -> None:
+    """A command passed as a POSITIONAL verb — no flag list can see this shape."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-verb")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is verdict, f"{command!r} → {result.reason}"
+    if reason is not None:
+        assert result.reason == reason
+
+
+@pytest.mark.parametrize(
+    ("command", "verdict", "reason"),
+    [
+        (
+            "git filter-branch --setup 'id -un' HEAD",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--setup",
+        ),
+        (
+            "git filter-branch --env-filter 'id -un' HEAD",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--env-filter",
+        ),
+        (
+            "git filter-branch --tree-filter 'id -un' HEAD",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--tree-filter",
+        ),
+        (
+            "git filter-branch --index-filter 'id -un' HEAD",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--index-filter",
+        ),
+        (
+            "git filter-branch --parent-filter 'id -un' HEAD",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--parent-filter",
+        ),
+        (
+            "git filter-branch --msg-filter 'id -un' HEAD",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--msg-filter",
+        ),
+        (
+            "git filter-branch --commit-filter 'id -un' HEAD",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--commit-filter",
+        ),
+        (
+            "git filter-branch --tag-name-filter 'id -un' HEAD",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_flag:--tag-name-filter",
+        ),
+        # `--subdirectory-filter <directory>` is the eighth `--*-filter` and is
+        # the one that takes a DIRECTORY. If it is denied the table matched on
+        # the `-filter` suffix instead of on the eight names read off
+        # `git filter-branch -h`, and the rule over-matches.
+        ("git filter-branch --subdirectory-filter docs HEAD", Verdict.ALLOW, None),
+    ],
+)
+def test_git_filter_branch_filters_are_denied(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    verdict: Verdict,
+    reason: str | None,
+) -> None:
+    """Every `filter-branch` flag whose argument git runs, and only those."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-fb")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is verdict, f"{command!r} → {result.reason}"
+    if reason is not None:
+        assert result.reason == reason
+
+
+@pytest.mark.parametrize(
+    ("command", "verdict", "reason"),
+    [
+        # `-c` AFTER the subcommand is `clone`'s own `--config`. The global-
+        # option walk stopped at `clone`, so `git -c … clone` was refused and
+        # this was not. It fires a post-checkout hook at clone time.
+        (
+            "git clone -c core.hooksPath=/tmp/h /tmp/src /tmp/dst",
+            Verdict.DENY,
+            "bash_exec_hazard:git_config_injection:-c",
+        ),
+        (
+            "git clone --config core.hooksPath=/tmp/h /tmp/src /tmp/dst",
+            Verdict.DENY,
+            "bash_exec_hazard:git_config_injection:--config",
+        ),
+        (
+            "git clone --config=core.hooksPath=/tmp/h /tmp/src /tmp/dst",
+            Verdict.DENY,
+            "bash_exec_hazard:git_config_injection:--config",
+        ),
+        (
+            "git submodule add -c core.hooksPath=/tmp/h /tmp/src p",
+            Verdict.DENY,
+            "bash_exec_hazard:git_config_injection:-c",
+        ),
+        (
+            "git clone --config-env=core.hooksPath=EVIL /tmp/src /tmp/dst",
+            Verdict.DENY,
+            "bash_exec_hazard:git_config_injection:--config-env",
+        ),
+        # The canary. The rule is the SHAPE `key=value`, not a bare `-c`: this
+        # asks git to reuse a commit message and has been an allowed seat
+        # command since #430. If it is denied, the shape rule collapsed.
+        ("git commit -c HEAD", Verdict.ALLOW, None),
+        ("git commit -c HEAD~1 --amend", Verdict.ALLOW, None),
+        # `-c` to `log`/`show` is a combined diff and consumes no value, so the
+        # NEXT token must not be read as a config assignment.
+        ("git log -c --format=%H", Verdict.ALLOW, None),
+        ("git show -c HEAD", Verdict.ALLOW, None),
+    ],
+)
+def test_git_config_injection_after_the_subcommand_is_denied(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    verdict: Verdict,
+    reason: str | None,
+) -> None:
+    """Config injection past the point where the global-option walk stopped."""
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-cfg")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is verdict, f"{command!r} → {result.reason}"
+    if reason is not None:
+        assert result.reason == reason
+
+
+def test_an_explicit_grant_of_the_extcmd_string_is_still_denied(
+    keypair: tuple[Ed25519PrivateKey, Any], pubkey_path: Path, tmp_path: Path
+) -> None:
+    """Ordering: the hazard stage runs BEFORE the capability lookup.
+
+    Same property the `git -c` and `uv run bash -c` siblings assert, restated
+    for #466. A manifest naming exactly this string — the narrowest grant that
+    could possibly authorize it — still loses. If the reason came back as
+    `capability_denied` the check had landed after the lookup, and a real
+    manifest (gitignored, unverifiable by CI) could buy past it.
+    """
+    target = "git difftool --extcmd='id -un' HEAD"
+    shim = _hazard_shim(
+        keypair, pubkey_path, tmp_path, {"bash_exec": [target]}, "n-466-exact"
+    )
+    result = shim.check_call(tool="bash_exec", target=target)
+    assert result.verdict is Verdict.DENY
+    assert result.reason == "bash_exec_hazard:git_exec_flag:--extcmd"
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        ("uv run git difftool --extcmd=id HEAD", "git_exec_flag:--extcmd"),
+        ("uv run git difftool -x id HEAD", "git_exec_flag:-x"),
+        ("uv run git rebase -x id origin/main", "git_exec_flag:-x"),
+        ("uv run git bisect run id", "git_exec_subcommand:bisect:run"),
+        (
+            "uv run git clone -c core.hooksPath=/tmp/h /tmp/src /tmp/dst",
+            "git_config_injection:-c",
+        ),
+    ],
+)
+def test_the_git_rules_reach_through_a_wrapper(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+    reason: str,
+) -> None:
+    """Every manifest grants `uv run *` too, and #453 made the recursion share
+    `_git_hazard`. If these pass while the sibling `git …` rows fail — or the
+    reverse — the rule was duplicated instead of shared, and only one copy was
+    fixed.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-uv")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
+    assert result.reason == f"bash_exec_hazard:{reason}"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git clean -x -d -f",
+        "git clean -xdf",
+        "git clean -f -x",
+        "git clean -X",  # remove ONLY ignored files — a different flag again
+        "git clean -n -x",
+    ],
+)
+def test_git_clean_x_is_not_an_exec_flag(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """The canary that decides the design, not just the code.
+
+    `-x` means "run this command" to `difftool` and `rebase` and "also remove
+    ignored files" to `clean`. Add `-x` to the flat `_GIT_SUBCOMMAND_HAZARDS`
+    and these go red — which is the measured argument for keying the table by
+    subcommand. If this test is green under a flat `-x` denylist then it is not
+    testing what it claims and the rest of this file's #466 rows prove nothing
+    about the structure.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-clean")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.ALLOW, f"{command!r} → {result.reason}"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git status",
+        "git fetch origin",
+        "git add -A",
+        "git commit -m 'fix: close the hole'",
+        "git push -u origin feat/x",  # `-u` is --set-upstream HERE and nothing else
+        "git push --force-with-lease origin feat/x",
+        "git diff origin/main --name-only",
+        "git branch --show-current",
+        "git switch -c feat/x",
+        "git stash push -u",
+        "git log --oneline -5",
+        "git rebase origin/main",
+    ],
+)
+def test_the_delivery_path_survives_its_own_denial(
+    keypair: tuple[Ed25519PrivateKey, Any],
+    pubkey_path: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """Whatever this stage refuses, a seat must still be able to ship the fix.
+
+    Every command here is on the path from "blocked" to "one-line PR that
+    unblocks me". If a future tightening — an inversion to a subcommand
+    allowlist, say — deadlocks the loop, this is the test that says so before
+    the loop finds out. `git push -u` is the load-bearing row: `-u` spells
+    `--set-upstream` here and `--upload-pack` to `clone`, the same collision as
+    `-x`, so a flag rule that forgot its subcommand would take the delivery
+    path down with it.
+    """
+    shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-ship")
+    result = shim.check_call(tool="bash_exec", target=command)
+    assert result.verdict is Verdict.ALLOW, f"{command!r} → {result.reason}"
+
+
+#: The floor sentence, which must appear WORD FOR WORD in `shim.py`, in
+#: `README.md` § Status and in `CHANGELOG.md`. A denylist that does not say it
+#: is a denylist is the #430 defect: three flags enumerated from memory, no
+#: derivation recorded, and a README claiming coverage.
+_GIT_FLOOR_CLAIM = (
+    "The git exec table is a floor: it was derived from the documented option "
+    "surface of git 2.34.1 and does not know about a subcommand, flag or "
+    "spelling that a later git adds."
+)
+
+#: Reason codes #466 introduces. A reader who meets one has to be able to look
+#: it up on the surface that describes the guard.
+_GIT_REASON_CODES = ("git_exec_flag", "git_exec_subcommand", "git_config_injection")
+
+
+def _flatten(text: str) -> str:
+    """Comment markers, wrapping and markdown emphasis removed.
+
+    The same sentence is a wrapped `#` comment block in `shim.py` and prose in
+    two Markdown files. Comparing the raw text would assert something about
+    line lengths; comparing this asserts the claim.
+    """
+    stripped = re.sub(r"(?m)^[ \t]*#[ \t]?", "", text)
+    return re.sub(r"\s+", " ", stripped.replace("`", "").replace("*", "")).strip()
+
+
+@pytest.mark.self_description
+def test_the_git_exec_flag_family_is_declared_a_floor() -> None:
+    """AC-7: three surfaces, one sentence, and no contradiction between them.
+
+    Asserting the sentence in one file would leave the other two free to drift,
+    which is exactly what happened in #453: the release note said `uv run`
+    "cannot deliver an interpreter" while the code refused only the listed
+    ones, and the correction had to be issued after merge.
+    """
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    status = re.search(r"^## Status\s*$(.+?)(?=^## |\Z)", readme, re.M | re.S)
+    assert status, "README.md has no '## Status' section"
+
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    newest = re.search(r"^## \[[^\]]+\](.+?)(?=^## \[|\Z)", changelog, re.M | re.S)
+    assert newest, "CHANGELOG.md has no '## [x.y.z]' section"
+
+    shim_source = (REPO_ROOT / "src" / "bst_coffee" / "l0" / "shim.py").read_text(
+        encoding="utf-8"
+    )
+
+    surfaces = {
+        "README.md § Status": status.group(1),
+        "CHANGELOG.md (newest section)": newest.group(1),
+        "src/bst_coffee/l0/shim.py": shim_source,
+    }
+    claim = _flatten(_GIT_FLOOR_CLAIM)
+    for where, text in surfaces.items():
+        flat = _flatten(text)
+        assert claim in flat, (
+            f"{where} does not carry the floor statement {_GIT_FLOOR_CLAIM!r}. "
+            f"All three say it or none of them is trustworthy."
+        )
+        for code in _GIT_REASON_CODES:
+            assert code in flat, (
+                f"{where} does not name the `{code}` refusal, so a seat that "
+                f"meets that denial has nowhere to look it up."
+            )
+
+    # The floor is only honest if the table it describes is the one that ships.
+    # These are the five subcommands the sentence is about; a table that lost
+    # one of them would still carry the sentence.
+    from bst_coffee.l0.shim import (
+        _GIT_EXEC_FLAGS_BY_SUBCOMMAND,
+        _GIT_EXEC_SUBCOMMAND_VERBS,
+    )
+
+    assert set(_GIT_EXEC_FLAGS_BY_SUBCOMMAND) == {
+        "difftool",
+        "rebase",
+        "filter-branch",
+    }
+    assert set(_GIT_EXEC_SUBCOMMAND_VERBS) == {"bisect", "submodule"}
 
 
 # --- bash_exec hazards beyond `git`: wrappers and interpreters (#452) ---

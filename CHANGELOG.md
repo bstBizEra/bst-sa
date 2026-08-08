@@ -3,6 +3,75 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.1] — 2026-08-08
+
+### Fixed
+
+- **`git difftool --extcmd` ran arbitrary commands under the `git *` grant every
+  seat holds** (#466). The hazard stage returned `None` for it *and* the string
+  matched the `git *` that all three live manifests grant — arbitrary execution
+  on every seat, with no wrapper, no interpreter and no shell metacharacter.
+  `--extcmd` is `--exec` under a different spelling, and `_GIT_SUBCOMMAND_HAZARDS`
+  was a three-entry flat list. Five more forms were confirmed executing against
+  git 2.34.1: `difftool -x`, `rebase -x`, `bisect run`, `filter-branch
+  --tree-filter`, and `clone -c core.hooksPath=<dir>` — the last because `-c`
+  *after* the subcommand is `clone`'s own `--config`, by which point the
+  global-option walk has already stopped.
+
+  **The obvious patch is wrong in both directions, and that is what decided the
+  design.** Adding `--extcmd` and `-x` to the flat list was simulated first: it
+  false-denies `git clean -x -d -f`, where `-x` means *also ignored files*; it
+  misses `git clean -xdf` anyway, because a clustered short option is a different
+  token; and it leaves `bisect run`, `filter-branch` and `clone -c` open. A flag
+  has no fixed meaning in git — a *(subcommand, flag)* pair does. So the table is
+  now **keyed by subcommand**, and two rule shapes a flat flag list structurally
+  cannot express are added beside it: a command passed as a positional verb
+  (`git_exec_subcommand:bisect:run`, `…:submodule:foreach`), and config injection
+  after the subcommand (`git_config_injection:-c`), matched on the *shape*
+  `key=value` so `git commit -c HEAD` keeps working. `--exec`, `--upload-pack`
+  and `--receive-pack` keep their subcommand-independent handling and their
+  `git_exec_flag:<flag>` reason; the keyed entries emit the same reason, because
+  to a blocked seat they are the same refusal.
+
+  The denials reach through a wrapper too — `uv run git difftool --extcmd=…` —
+  since #453 made the recursion share `_git_hazard`. Nothing was inverted to an
+  allowlist: a usage-derived subcommand allowlist would have admitted `rebase`,
+  `clone` and `worktree`, which carry three of the six measured forms, and the
+  only available input for building one (grep over prose) was falsified in a
+  single iteration. That inversion is filed, with sink telemetry as its
+  precondition. No manifest changed and no seat command was lost: a survey of
+  every `git …` occurrence in the playbooks, role prompts, scripts, docs,
+  workflows and sources — 38 distinct subcommands, 359 mentions, extracted with a
+  walk that sees past global options rather than a bare regex — finds
+  `difftool`, `mergetool`, `filter-branch`, `bisect`, `submodule`, `daemon` and
+  `instaweb` at **zero**.
+
+  **What this does not do, stated the same way in `README.md` and in the code.**
+  The git exec table is a floor: it was derived from the documented option
+  surface of git 2.34.1 and does not know about a subcommand, flag or spelling
+  that a later git adds. The table was read off `git <subcommand> -h` on git
+  2.34.1 (Ubuntu 22.04/WSL2). CI runs `ubuntu-latest` and `windows-latest` — the
+  `CI_RUNNER` repository variable is unset — and neither image pins a git
+  version, nor was either read while writing this, so the table ships against a
+  git it was not derived from. That edge is unknown rather than covered; it is
+  not a claim that CI's git matches, and not a claim that it does not. `git daemon --access-hook`, `git
+  instaweb`, `git maintenance run`, `git help --web` and `git clone -u <path>`
+  are **unverified, not safe**: they are open, they were not confirmed
+  executing here, and they are deferred to the follow-up issue rather than
+  closed on plausibility — a rule with no test is worse than a hole with a name.
+  One further route is **open and measured open**: `git config difftool.x.cmd
+  '<cmd>'` is not refused (`difftool`/`mergetool` are absent from
+  `_GIT_CONFIG_HAZARD_KEYS`) and `git difftool -t x HEAD` then runs it. That is
+  a different table from the ones #466 enumerated and gets its own issue.
+  `git submodule foreach` is refused on the strength of its documented shape,
+  never watched executing, because this repository has no submodule. And the
+  #455 residue is unchanged — `file_write`
+  **does not and cannot constrain a child process**:
+  it matches the shim's own `Write`/`Edit` calls, so an
+  allowlisted delegate that executes code reaches everything the OS allows, and
+  a delegate nobody listed is still refused as `unlisted_delegate:<name>`. What
+  bounds a seat is the **`bst-agent` user and POSIX modes**, not this stage.
+
 ## [0.45.0] — 2026-08-08
 
 ### Changed

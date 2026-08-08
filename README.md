@@ -140,6 +140,38 @@ To use `gh`/`git` against this project from Windows, authenticate that checkout 
 
 ## Status
 
+**v0.45.1 — the git rules now know which subcommand they are talking about.**
+`git difftool --extcmd='id -un' HEAD` returned no hazard *and* matched the `git *`
+every live manifest grants: arbitrary execution on all three seats, no wrapper, no
+interpreter, no shell metacharacter. `--extcmd` is `--exec` under another spelling,
+and the flag denylist had three entries. Five more forms were confirmed executing
+against git 2.34.1 — `difftool -x`, `rebase -x`, `bisect run`,
+`filter-branch --tree-filter`, and `clone -c core.hooksPath=<dir>`, the last because
+`-c` *after* the subcommand is `clone`'s own `--config` and the global-option walk
+has already stopped there. The obvious patch was simulated first and is wrong in both
+directions: adding `-x` to a flat list **false-denies `git clean -x -d -f`** (where
+`-x` means *also ignored files*), misses `git clean -xdf` anyway because a clustered
+short option is a different token, and still leaves `bisect run`, `filter-branch` and
+`clone -c` open. A flag has no fixed meaning in git; a *(subcommand, flag)* pair does.
+So the table is keyed by subcommand, and two shapes a flat flag list cannot express
+join it: a command passed as a positional verb (`git_exec_subcommand:bisect:run`) and
+config injection after the subcommand (`git_config_injection:-c`), matched on the
+shape `key=value` so `git commit -c HEAD` keeps working. `--exec`, `--upload-pack`
+and `--receive-pack` stay subcommand-independent, and every keyed entry emits the
+same `git_exec_flag:<flag>` reason. The rules reach through `uv run git …` too. It
+was **not** inverted to an allowlist: a usage-derived one would have admitted
+`rebase`, `clone` and `worktree`, which carry three of the six measured forms.
+**What it does not do.** The git exec table is a floor: it was derived from the
+documented option surface of git 2.34.1 and does not know about a subcommand, flag or
+spelling that a later git adds. It was read off `git <subcommand> -h` on git 2.34.1;
+CI runs `ubuntu-latest` and `windows-latest`, neither of which pins a git version and
+neither of which was read, so the table ships against a git it was not derived from.
+`git daemon --access-hook`, `git instaweb`, `git maintenance run`, `git help --web`
+and `git clone -u <path>` are **unverified, not safe** — open, never watched executing
+here, and deferred rather than closed on plausibility; `git submodule foreach` is
+refused on its documented shape alone. One route is **open and measured open**:
+`git config difftool.x.cmd '<cmd>'` is not refused, and `git difftool -t x HEAD` then
+runs it — a different table, and its own issue. Prior context —
 **v0.45.0 — a wrapper may now only launch a delegate the code names.** #453 made
 `uv run` transparent and then asked the leaf a denylist question — "is this a listed
 interpreter?" — so everything unlisted walked through: `uv run cp|tee|dd` with no
