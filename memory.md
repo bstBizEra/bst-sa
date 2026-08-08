@@ -2428,3 +2428,131 @@ own fix), #450 (the rest of BST-ELF), #458, #459.
 wearing an allowlist's clothes. Its tables are floors, it fails open on everything nobody
 thought of, and **nothing reports what it did not recognise.** Four options are laid out
 there; one of them would give ADR-0009 the named blocked task its condition 0 requires.
+
+## rrr — 2026-08-08 L0 git surface: four rounds, five routes, and a defect that copied itself
+
+> Closing retrospective for the delegated two-hour window. #465 and #471 merged,
+> v0.44.3 → v0.45.2; #449, #452, #455, #466 closed; #467–#474 filed; v0.44.3
+> released and verified by installing it. No rule promoted — see below for why.
+
+**Five one-step arbitrary-execution routes were closed, and none of them existed
+as a hypothesis when the window opened.** All five reachable under `bash_exec:
+["git *"]`, which every seat holds, and all five watched executing against real
+git 2.34.1 rather than reasoned about:
+
+```text
+git_exec_flag:--extcmd             git difftool --extcmd='id' HEAD
+git_config_injection:-c            git clone -ccore.hooksPath=<dir> src dst
+git_exec_flag:-u                   git clone -u <cmd> src dst
+git_internal_helper:bisect--helper git bisect--helper --bisect-run <cmd>
+git_exec_subcommand:remote-ext     git remote-ext origin <cmd>
+```
+
+### Every round was found by reading a surface the PR claimed to have read
+
+REV requested changes on #471 **four times**. The first three were rows on
+`git clone -h` — lines 18, 27 and 39 of the one page AC-6 named as the
+derivation source. The fourth, `remote-ext`, was missed by *both* wider sweeps
+because they keyed on `<command>`/`<cmd>`/`<exec>` and **`git remote-ext -h`
+says `<url>`**. That is a demonstrated floor on the `-h`-derived method itself,
+not the generic caveat that tables are incomplete.
+
+Round three is the one to remember: **the attached short spelling
+`-ccore.hooksPath=` defeated the PR's own config rule, in the PR whose body
+warns against "reproducing this issue inside the PR that fixes it."** The
+clustered-short lesson had been applied to one rule and not to its sibling.
+
+### Two items parked as "unverified" turned out to execute
+
+`git clone -u` was dropped from the plan as unmeasured; REV measured it in
+sixty seconds. `git for-each-repo --config=<key> rebase -x` was on the
+open-and-unverified list; REV measured that too. **Both had shipped the phrase
+"unverified, not safe" into README, CHANGELOG and `shim.py`** before the
+correction. Both retractions are recorded in the code as mistakes rather than
+quietly reworded — the second one explicitly says it is the same mistake as the
+first, one revision later.
+
+*Unverified is a claim, and a claim that nobody has tried to falsify is not a
+safe default. It reads as caution and functions as a placeholder.*
+
+### A claim was dropped for being too strong, not for being wrong
+
+The helper argument began as *"the set cannot be enumerated reliably."* It can:
+`git help -a --no-verbose` gives the correct ten. What is true is narrower and
+harder to argue away — **the source every other table in the file came from is
+wrong in both directions.** `git --exec-path` misses `upload-archive--writer`
+(a dispatchable builtin with no file) and includes `mergetool--lib` (a mode-0644
+shell library git refuses to dispatch). Four plausible sources give **10 / 0 /
+10 / 6** dashed names.
+
+So the predicate is the `--` convention, not a list. Mutation M13 enumerates
+from `--exec-path` instead and reddens exactly two rows: the real helper a
+careful enumeration misses today, and a hypothetical eleventh. REV's note:
+*"dropping a claim for being too strong is rarer than fixing a wrong one."*
+
+### The defect that copied itself — twice, and why no rule was promoted
+
+`test_the_readme_matches_what_the_guard_actually_refuses` (#464) anchored its
+CHANGELOG surface to the **newest section**, which makes a historical log
+behave like a current-state document: every future release, on any subject,
+must restate three residue phrases or the suite goes red. #465 hit it on the
+next release and corrected it.
+
+**#471 then shipped a second residue guard with the same anchor**, because it
+was developed in parallel and never saw the fix. It fired on #465's rebase, and
+the tempting repair — both times — was to paste unrelated L0 prose into a
+CHANGELOG entry about a status board. Refused both times.
+
+Trigger (b) is met on the letter: the same failure recurred twice. **It is not
+promoted, deliberately.** A rule asks the next author to remember; a shared
+helper makes the mistake unavailable. Both guards live in one file, the
+mechanical fix is small, and `AGENTS.md` § Lean Engineering prefers the
+mechanism. Filed rather than promoted — if a third instance appears *after* the
+helper exists, that is a different and much stronger case.
+
+### Three corrections of mine were themselves wrong
+
+- I told ENGIN that `upload-archive--writer` appears in **neither** derivation
+  source. It is in `git help -a --no-verbose`; my zero came from the *default*
+  `git help -a`, which renders categorised prose. **ENGIN's original wording was
+  right and my tightening was not** — and I had passed the wrong reading on to
+  REV, who refused it.
+- I diagnosed GitHub Actions as broken or out of quota after a snapshot showed
+  no runs for 8.7 hours. It was ~7 minutes late.
+- I fed a **fabricated SHA** into a CI polling loop and waited two minutes for
+  an answer that could never arrive. The rule promoted in the previous `rrr`
+  says to cite the SHA you measured; I typed one instead of deriving it.
+
+Each was caught — the first by REV, the others by me on the next command. *The
+pattern is not carelessness about facts; it is confidence about facts that were
+cheap to check.*
+
+### What worked
+
+**Four adversarial rounds on one PR, and the fourth was the first where REV
+found nothing.** REV built its own corpus every round rather than reusing
+ENGIN's numbers, corrected the plan's survey regex (which scored `reset` at 0
+while `git -C … reset --hard` is documented twice), and offered an explicit
+off-ramp at round four rather than escalating — *"I am no longer finding
+defects in what the PR built, I am finding new corners of git."*
+
+**ENGIN rejected a suggested patch twice and was right twice** — once on #453's
+detector, once here when a flat flag list would have false-denied `git clean -x`
+and missed `git clean -xdf` simultaneously. Mutation M3 ships that flat patch so
+the canary reddens if anyone flattens it again.
+
+**`bst-coffee status` printed `CI ✓` for the first time**, on a real PR. That
+column had been structurally incapable of saying yes since the repo moved to
+Actions.
+
+### Scope deferred
+
+Glossary stages: **6** (Security), **7** (Architecture), **9** (Testing).
+
+Filed rather than fixed: #467 · #468 · #469 · #470 · #472 · #473 · #474, plus
+the residue-guard helper. **#472 is the ripe one** — it grew across four
+comments until it answered itself: **3 of 11+ config keys are caught**, and the
+three that are caught prove the author understood the shape. Unlike #471 there
+is no convention to reach for — `core.askpass` looks exactly like
+`core.autocrlf` — which is the argument for an allowlist of what the loop
+actually writes.
