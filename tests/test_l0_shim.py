@@ -895,8 +895,28 @@ def test_git_rebase_exec_short_form_is_denied(
         # The ALLOW rows belong in THIS test, not somewhere else: without them
         # the test passes just as well if someone dropped `run` and `foreach`
         # into a flat flag list, which would take these down with them.
+        # `git remote-ext <remote> <url>` executes its second positional — the
+        # same shape with no verb at all, so the subcommand IS the executor.
+        # It also defeats a control git itself enforces: `git clone "ext::<cmd>"`
+        # is refused by git via `protocol.ext.allow`, and calling `remote-ext`
+        # directly skips that check.
+        (
+            "git remote-ext origin /tmp/w.sh",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_subcommand:remote-ext",
+        ),
+        (
+            "git remote-ext origin 'ext::sh -c id'",
+            Verdict.DENY,
+            "bash_exec_hazard:git_exec_subcommand:remote-ext",
+        ),
         ("git bisect start", Verdict.ALLOW, None),
         ("git bisect reset", Verdict.ALLOW, None),
+        # `remote-ext` must not be matched as a prefix of `remote`. These are
+        # the seat's real remote commands and they carry no executor.
+        ("git remote -v", Verdict.ALLOW, None),
+        ("git remote add origin /tmp/src", Verdict.ALLOW, None),
+        ("git remote get-url origin", Verdict.ALLOW, None),
         ("git bisect good HEAD~3", Verdict.ALLOW, None),
         ("git submodule status", Verdict.ALLOW, None),
         ("git submodule update --init --recursive", Verdict.ALLOW, None),
@@ -1155,7 +1175,9 @@ def test_git_clone_exec_options_are_denied(
         ),
         # THE ENUMERATION FALSIFIER. `upload-archive--writer` is absent from
         # `git --exec-path` — the source every other table here was derived
-        # from — and present in `git help -a`, and it dispatches. A table of
+        # from — and present in `git help -a --no-verbose`, and it dispatches.
+        # (Plain `git help -a` lists ZERO dashed names; the flag matters.)
+        # A table of
         # "the ten helpers" built the usual way ships without it.
         (
             "git upload-archive--writer",
@@ -1190,11 +1212,14 @@ def test_git_internal_helpers_are_denied(
     """`git-<a>--<b>` is git's own marker for plumbing, and the rule is the
     convention rather than a list of the ten this image ships.
 
-    The set cannot be enumerated reliably and that is measured, not asserted:
-    `git --exec-path` and `git help -a` each report ten dashed helpers, they
-    disagree in both directions (union 11, intersection 9), and the name only
-    `git help -a` knows about — `upload-archive--writer` — dispatches. An
-    enumerated table would have shipped a hole. The two ALLOW halves of this
+    The reason is measured, not asserted: `git --exec-path` — the source every
+    other table in `shim.py` was derived from — is wrong in BOTH directions
+    here. It misses `upload-archive--writer`, which dispatches, and includes
+    `mergetool--lib`, which is a mode-0644 shell library and answers "is not a
+    git command". `git help -a --no-verbose` has the correct ten; plain
+    `git help -a` has zero. So an enumeration is only right if the maintainer
+    picks the one source of four that happens to be accurate — and that is
+    before the eleventh helper a later git adds. The two ALLOW halves of this
     test are what stop the convention over-reaching into ordinary options.
     """
     shim = _hazard_shim(keypair, pubkey_path, tmp_path, _WIDEST_GRANT, "n-466-helper")
@@ -1251,6 +1276,10 @@ def test_an_explicit_grant_of_the_extcmd_string_is_still_denied(
         (
             "uvx git bisect--helper --bisect-run id",
             "git_internal_helper:bisect--helper",
+        ),
+        (
+            "uv run git remote-ext origin /tmp/w.sh",
+            "git_exec_subcommand:remote-ext",
         ),
     ],
 )
@@ -1417,6 +1446,7 @@ def test_the_git_exec_flag_family_is_declared_a_floor() -> None:
         _GIT_CONFIG_INJECTION_SUBCOMMANDS,
         _GIT_EXEC_FLAGS_BY_SUBCOMMAND,
         _GIT_EXEC_SUBCOMMAND_VERBS,
+        _GIT_EXEC_SUBCOMMANDS,
     )
 
     assert set(_GIT_EXEC_FLAGS_BY_SUBCOMMAND) == {
@@ -1432,6 +1462,10 @@ def test_the_git_exec_flag_family_is_declared_a_floor() -> None:
     # one agnostic rule cost (`git grep -c 'A=B'`), and pinning the key set
     # here is what stops a later edit quietly widening it back.
     assert set(_GIT_CONFIG_INJECTION_SUBCOMMANDS) == {"clone"}
+    # `remote-fd` is the sibling of `remote-ext` and was measured NOT to
+    # execute. Pinned so it is not added on resemblance, which is how a table
+    # stops describing what was watched running.
+    assert set(_GIT_EXEC_SUBCOMMANDS) == {"remote-ext"}
 
 
 # --- bash_exec hazards beyond `git`: wrappers and interpreters (#452) ---

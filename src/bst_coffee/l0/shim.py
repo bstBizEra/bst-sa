@@ -999,25 +999,34 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 # `git bisect run`; the plumbing twin is one hyphen pair away and was in no
 # table. `git submodule--helper <command>` is the same shape. Both surfaced in
 # the wider derivation sweep — every option on every shipped subcommand whose
-# help text names a `<command>`, `<cmd>`, `<exec>` or a "path to" — and that
-# sweep returned nothing else the tables did not already hold.
+# help text names a `<command>`, `<cmd>`, `<exec>` or a "path to".
 #
 # THE PREDICATE IS THE `--` CONVENTION, NOT A LIST OF THE TEN HELPERS, and the
-# reason is measured rather than stylistic. The set cannot be enumerated
-# reliably: the two defensible derivations DISAGREE, in both directions, on
-# this exact image.
+# reason is measured rather than stylistic: **the source every other table here
+# was derived from is wrong in BOTH directions for this set.**
 #
-#   from `git --exec-path`  →  10 names, including `mergetool--lib`
-#   from `git help -a`      →  10 names, including `upload-archive--writer`
-#   union 11 · intersection 9
+#   git --exec-path            → 10 names: MISSES `upload-archive--writer`,
+#                                which dispatches; INCLUDES `mergetool--lib`,
+#                                which does not — it is mode-0644, its first
+#                                line reads "a shell library for common merge
+#                                tool functions", and `git mergetool--lib`
+#                                answers "is not a git command". A phantom.
+#   git help -a --no-verbose   → 10 names, and these ARE the dispatchable ten.
+#   git help -a                → ZERO dashed names. The default renders
+#                                categorised prose, so a reader reproducing
+#                                this without `--no-verbose` gets nothing and
+#                                concludes the comment is wrong. It is not.
+#   git --list-cmds=builtins   → 6 dashed names.
 #
-# `git upload-archive--writer` is absent from `--exec-path` — the source every
-# other table here was derived from — and it DISPATCHES (`git
-# upload-archive--writer …` returns git's own error, not "is not a git
-# command"). So an enumerated table would have shipped missing a real,
-# reachable helper. That is the eleventh helper, found before merge instead of
-# after, and it is the same failure this whole change exists to fix: a floor
-# that fails open on the entry nobody listed.
+# So the set IS enumerable today — from exactly one of four plausible sources,
+# and the one this file used everywhere else is defective twice over. Getting
+# it right would have meant a maintainer noticing that `--exec-path` lists a
+# non-executable shell library and omits a dispatchable builtin. That is not a
+# floor anyone should be asked to stand on, and it is before considering the
+# eleventh helper a later git adds.
+#
+# The convention has no such dependency: it is git's own naming rule, so it
+# holds for helpers nobody has written yet.
 #
 # The convention fails CLOSED instead. `git-<a>--<b>` is git's own marker for
 # "internal plumbing, not for direct use"; a seat has no business invoking one,
@@ -1076,6 +1085,30 @@ _GIT_SUBCOMMAND_HAZARDS = frozenset({"--exec", "--upload-pack", "--receive-pack"
 #   - `git send-email`, `git p4`, `git svn`, `git hook` — absent from this
 #     image's `git --exec-path`. Absence is not a guarantee on another image;
 #     they are recorded as absent-here rather than as covered.
+#
+# A DEMONSTRATED FLOOR ON THE DERIVATION METHOD ITSELF — not the generic "this
+# table is a floor", but a measured failure of the way every row here was
+# found. `git remote-ext <remote> <url>` executes its second positional, and
+# BOTH independent wider sweeps missed it, for the same reason: they keyed on
+# help text naming a `<command>`, `<cmd>`, `<exec>` or "path to", and
+# `git remote-ext -h` says `<url>`. The row is in `_GIT_EXEC_SUBCOMMANDS`
+# below now, found by review rather than by the method. Re-keying the sweep on
+# `<url>`/`<remote>`/`<address>` afterwards returned ten subcommands, of which
+# only `remote-ext` executes and `remote-fd` was measured not to — so that
+# dimension is closed, and the general lesson stands: an `-h`-derived table is
+# bounded by the vocabulary of the help text, and git's help text is not
+# written to a schema.
+#
+# THE `ext::` TRANSPORT IS ALLOWED AT THIS GATE, DELIBERATELY. `git clone
+# "ext::/tmp/w.sh" d` gets no hazard here, and git refuses it on its own
+# (`transport 'ext' not allowed`, from `protocol.ext.allow`). Modelling that
+# would mean tracking `protocol.*.allow` config this stage cannot read, and a
+# rule whose correctness depends on state it cannot see is worse than no rule —
+# so the gate does not model git's transport policy and should not start.
+# What IS worth recording: the control is git's, not ours, and step one of
+# removing it is allowed here — `git config protocol.ext.allow always` returns
+# no hazard, because `protocol` is not in `_GIT_CONFIG_HAZARD_KEYS`. Same
+# two-step shape as `git config difftool.x.cmd`, same table, same issue.
 #
 # A KNOWN OVER-MATCH, named rather than left to be discovered. The clustered
 # short-option scan below cannot know which letters take a value — that is the
@@ -1195,6 +1228,19 @@ _GIT_EXEC_SUBCOMMAND_VERBS: dict[str, frozenset[str]] = {
     "bisect": frozenset({"run"}),  # `git bisect run <cmd>…`
     "submodule": frozenset({"foreach"}),  # `git submodule foreach [--recursive] <cmd>`
 }
+
+#: Subcommands that ARE the executor — no verb, no flag, the argument is run.
+#: `git remote-ext <remote> <url>` executes its second positional. Two things
+#: make it a row rather than floor residue: it is the same shape as the verb
+#: table above, and it defeats a control git itself enforces. `git clone
+#: "ext::<cmd>"` is refused by git (`transport 'ext' not allowed`) because
+#: `protocol.ext.allow` is consulted in the transport dispatch; invoking
+#: `remote-ext` directly skips that check entirely.
+#:
+#: `git remote-fd <remote> <url>` is the sibling and was measured NOT to
+#: execute, so it is deliberately absent — this table holds what was watched
+#: running, not what looks similar.
+_GIT_EXEC_SUBCOMMANDS = frozenset({"remote-ext"})
 
 #: Subcommands that document a config-setting option of their own, AFTER the
 #: point where the global-option walk stops. `git <sub> -h` across all 262
@@ -1758,6 +1804,9 @@ def _git_subcommand_hazard(subcommand: str, args: list[str]) -> str | None:
         for character in _short_option_letters(token) if letters else "":
             if character in letters:
                 return f"git_exec_flag:-{character}"
+
+    if subcommand in _GIT_EXEC_SUBCOMMANDS:
+        return f"git_exec_subcommand:{subcommand}"
 
     verbs = _GIT_EXEC_SUBCOMMAND_VERBS.get(subcommand, frozenset())
     for token in args:

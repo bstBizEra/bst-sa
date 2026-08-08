@@ -171,10 +171,17 @@ rules are keyed by subcommand**, which is what keeps `git grep -c 'A=B'` working
 is not a table at all: `git bisect--helper --bisect-run <cmd>` runs the command in
 one step, so any subcommand whose *name* contains `--` — git's own marker for
 internal plumbing — is refused as `git_internal_helper:<name>`. The convention rather
-than a list of the ten helpers, because the set cannot be enumerated reliably and
-that is measured: `git --exec-path` and `git help -a` each report ten and disagree in
-both directions, and the name only the latter knows about, `upload-archive--writer`,
-dispatches. Nothing in the tree invokes a helper, so the cost is zero.
+than a list of the ten helpers, because the source every other table here was derived
+from is wrong in both directions: `git --exec-path` misses `upload-archive--writer`,
+which dispatches, and includes `mergetool--lib`, a mode-0644 shell library that
+answers "is not a git command". `git help -a --no-verbose` has the correct ten; plain
+`git help -a` has zero. Nothing in the tree invokes a helper, so the cost is zero.
+`git remote-ext <remote> <url>` executes its second positional and is a row in the
+positional-command table — it defeats a control git itself enforces, since
+`git clone "ext::<cmd>"` is refused via `protocol.ext.allow` and calling `remote-ext`
+directly skips that dispatch. Both wider sweeps missed it because
+`git remote-ext -h` says `<url>`, not `<command>` — **a demonstrated floor on the
+`-h`-derived method**, not just on the table.
 **What it does not do.** The git exec table is a floor: it was derived from the
 documented option surface of git 2.34.1 and does not know about a subcommand, flag or
 spelling that a later git adds. It was read off `git <subcommand> -h` on git 2.34.1;
@@ -187,7 +194,11 @@ on its documented shape alone. `git for-each-repo --config=<key> <args>` is **op
 and measured open** — it runs `git <args>` in every repository a config key lists and
 so **re-enters this entire rule set from outside**, executing the `rebase -x` the
 table refuses when a seat types it directly. The fix is recursion, not a table row,
-and it is its own issue. A **named,
+and it is its own issue. The **`ext::` transport is allowed here deliberately** — git
+refuses it via `protocol.ext.allow`, and modelling git's transport policy would mean
+tracking config this stage cannot read; note though that
+`git config protocol.ext.allow always` draws no hazard, the same two-step shape as
+`git config difftool.x.cmd` and the same issue. A **named,
 accepted over-match**: the clustered short-option scan reads a token's leading
 alphanumeric run as option letters, so `git rebase -S<keyid>` or
 `git difftool -O<orderfile>` whose value contains an `x` is refused as

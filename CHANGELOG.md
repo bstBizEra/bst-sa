@@ -62,14 +62,38 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   *name* contains `--` is now refused as `git_internal_helper:<name>`; a `--`
   in an option is untouched, so `git log --oneline` and `git diff --name-only`
   are unaffected. The predicate is the convention rather than a list of the ten
-  helpers this image ships, because **the set cannot be enumerated reliably and
-  that is measured**: `git --exec-path` reports ten dashed helpers and
-  `git help -a` reports ten, they disagree in both directions (union 11,
-  intersection 9), and the name only `git help -a` knows about —
-  `upload-archive--writer` — dispatches. An enumerated table, derived the way
-  every other table here was derived, would have shipped without it. The
-  convention costs nothing measurable: `git grep -InE 'git [a-z][a-z0-9-]*--'`
-  over the whole tree, including the L0 tests, matches nothing.
+  helpers this image ships, because **the source every other table here was
+  derived from is wrong in both directions for this set**. `git --exec-path`
+  misses `upload-archive--writer`, which dispatches, and includes
+  `mergetool--lib`, which does not — it is a mode-0644 shell library whose own
+  first line says so, and `git mergetool--lib` answers "is not a git command".
+  `git help -a --no-verbose` has the correct ten; plain `git help -a` has
+  **zero** dashed names, because the default renders categorised prose, so the
+  `--no-verbose` matters to anyone reproducing this. An enumeration is
+  therefore only right if the maintainer picks the one accurate source out of
+  four — and that is before the eleventh helper a later git adds. The
+  convention has no such dependency and costs nothing measurable:
+  `git grep -InE 'git [a-z][a-z0-9-]*--'` over the whole tree, including the
+  L0 tests, matches nothing.
+
+  **`git remote-ext <remote> <url>` executes its second positional**, and is
+  now a row in a table that already existed — the subcommand *is* the executor,
+  no verb and no flag, so it joins `bisect run` and `submodule foreach` as
+  `git_exec_subcommand:remote-ext`. It is more than floor residue because it
+  defeats a control git itself enforces: `git clone "ext::<cmd>"` is refused by
+  git via `protocol.ext.allow`, and calling `remote-ext` directly skips the
+  transport dispatch where that check lives. Its sibling `git remote-fd` was
+  measured **not** to execute and is deliberately absent — this table holds
+  what was watched running, not what looks similar.
+
+  **Why every derivation missed it, which is worth more than the row.** Both
+  independent wider sweeps keyed on help text naming a `<command>`, `<cmd>`,
+  `<exec>` or "path to". `git remote-ext -h` says **`<url>`**. That is a
+  demonstrated floor on the `-h`-derived *method*, not the generic "this table
+  is a floor": an enumeration built from help text is bounded by the vocabulary
+  of that help text, and git's is not written to a schema. Re-keying the sweep
+  on `<url>`/`<remote>`/`<address>` afterwards returned ten subcommands, of
+  which only `remote-ext` executes, so that dimension is now closed too.
 
   The denials reach through a wrapper too — `uv run git difftool --extcmd=…` —
   since #453 made the recursion share `_git_hazard`. Nothing was inverted to an
@@ -107,6 +131,19 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   `rebase -x` that the table above refuses when a seat types it directly.
   Nothing here follows a nested `git`, so the fix is recursion rather than a
   table row — a different mechanism from anything in this change, and its own
+  issue.
+
+  **The `ext::` transport is allowed at this gate, deliberately.**
+  `git clone "ext::/tmp/w.sh" d` draws no hazard here, and git refuses it on
+  its own (`transport 'ext' not allowed`, from `protocol.ext.allow`).
+  Modelling that would mean tracking `protocol.*.allow` config this stage
+  cannot read, and a rule whose correctness depends on state it cannot see is
+  worse than no rule — the gate does not model git's transport policy and
+  should not start. What is worth recording is that the control is git's, not
+  ours, and **step one of removing it is allowed here**:
+  `git config protocol.ext.allow always` draws no hazard, because `protocol`
+  is not in `_GIT_CONFIG_HAZARD_KEYS`. That is the same two-step shape as
+  `git config difftool.x.cmd`, in the same table, and belongs to the same
   issue. There is also a **named,
   accepted over-match**: the clustered short-option scan reads a token's leading
   alphanumeric run as option letters, because knowing where a value begins would
