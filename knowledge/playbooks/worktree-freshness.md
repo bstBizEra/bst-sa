@@ -24,6 +24,12 @@ a stale base and re-fight already-merged conflicts.
 Run this (as the worktree owner) **before** `drive()` dispatches — it is safe to
 run every time, whether or not the worktrees have drifted:
 
+> **Operator-run, from the root repo — not a seat command.** `git -C` is denied by
+> L0 (#430) and stays denied (#470); a fenced seat has no need for it, because its
+> cwd is already its own worktree. This loop refreshes all three from outside the
+> fence, so it is not subject to the gate.
+
+<!-- context: operator -->
 ```bash
 for N in 1 2 3; do
   git -C /opt/bst-sa/agents/$N fetch origin

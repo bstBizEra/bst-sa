@@ -19,7 +19,8 @@ ROLE:        who the receiver is + their stance (plan-not-build / build-the-plan
 AUTHORITY:   the verifiable artifact the task derives from (GitHub issue/PR #) — "verify it independently"
 QUALITY BAR: the standard to match (line-evidence / first-pass-clean / one concrete ask)
 FENCE:       pre-loaded denial-avoidance so the receiver wastes no cycles —
-             granted prefixes only [git, gh, uv run, python3]; no leading cd (use git -C);
+             granted prefixes only [git, gh, uv run, python3]; no leading cd, and no
+             git -C (denied) — a seat's cwd IS its worktree, so run git there;
              --body-file for URL/multi-line bodies; git grep not grep; uv lock is denied;
              validate scripts via python3 not bash -n
 THINK FIRST: name the one hard/safety-critical thing to reason about before acting

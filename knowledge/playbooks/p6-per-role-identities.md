@@ -178,8 +178,10 @@ uv run python /opt/bst-sa/scripts/mint-manifest.py \
 
 The existing `keys/*.gh-token` pattern matches `…X.gh-token`, **not**
 `keys/.gh-token-archi` (which ends `-archi`). This PR adds **`keys/.gh-token-*`** so
-the three per-role broker files are ignored **before** they are ever minted. Verify:
+the three per-role broker files are ignored **before** they are ever minted. Verify
+(**operator-run, from the root repo** — `git -C` is denied for seats, #470):
 
+<!-- context: operator -->
 ```bash
 git -C /opt/bst-sa check-ignore keys/.gh-token-archi keys/.gh-token-engin keys/.gh-token-rev
 ```

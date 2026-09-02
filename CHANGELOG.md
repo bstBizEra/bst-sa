@@ -3,6 +3,51 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.3] — 2026-09-03
+
+### Fixed
+
+- **The playbooks prescribed `git -C`, and the gate refuses it** (#470). The FENCE
+  line in `mission-authoring.md` — pre-loaded into *every* mission — told each seat
+  "no leading cd (use git -C)", and `git -C` is denied by `_GIT_GLOBAL_HAZARDS`
+  (#430). A seat that followed the playbook was refused; a seat that reached for
+  `cd` broke the same line's other half. **Neither branch was compliant**, and the
+  rule sat in the loop's own operating procedure. Pre-existing on `main` since #430.
+
+  The issue proposed admitting `-C` when its target resolves inside a `file_write`
+  root, reusing `_git_worktree_hazard`'s containment check. **That is not what
+  shipped, and the reason is that the premise was wrong.** The four `git -C` sites
+  are two populations, not one. Three are operator-run from the root repo — the
+  `for N in 1 2 3` refresh loop in `worktree-freshness.md` (labelled "as the
+  worktree owner") and quoted again in `self-driving-loop-operations.md`, plus a
+  `.gitignore` verification in `p6-per-role-identities.md`. Operator shells are not
+  hooked by L0, so those already run; a shell `for` loop would be refused for a seat
+  regardless of `-C`. Only the two seat-facing *advice* lines were broken.
+
+  And a seat never needed `-C` at all: `maw/orchestrator.py:_default_seat_cwd`
+  returns `<repo>/agents/<pane>` and passes it as `cwd=`, so a dispatched seat
+  starts **in its own worktree**. `git -C /opt/bst-sa/agents/1 fetch origin` was
+  only ever a longer spelling of `git fetch origin`. Loosening a fail-closed
+  enforcement path to satisfy advice with no concrete need behind it would be
+  changing enforcement to match documentation rather than the reverse. **`-C`
+  remains unconditionally denied; no enforcement-path file was modified.** The
+  version tier dropped from minor to patch as a result.
+
+  The two seat-facing lines now state the real rule, the three operator blocks
+  carry a machine-readable `<!-- context: operator -->` marker, and
+  `tests/test_playbook_seat_commands.py` asserts no unmarked fence prescribes a
+  refused git form.
+
+  **What the new test does not do.** It filters to `git_*` hazard reasons and
+  ignores `shell_operator` and `unparseable_command`, because a documentation line
+  carrying a heredoc, a continuation or a `<placeholder>` (which `shlex` reads as a
+  redirect) says nothing about whether a seat may run the real command — 15 of 27
+  extracted commands trip those two reasons as pure extraction artifacts. It also
+  does **not** close #461's shape: `AGENTS.md:64` mandating `gh api` is a
+  capability-lookup question, not a hazard one, and lives in inline-backtick prose
+  rather than a fence. That stays #461's own AC-4; this module is not evidence for
+  it.
+
 ## [0.45.2] — 2026-08-08
 
 ### Fixed
