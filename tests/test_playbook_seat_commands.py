@@ -63,9 +63,14 @@ def _seat_commands(text: str) -> list[str]:
         if not lines[index].startswith("```bash"):
             index += 1
             continue
-        operator = any(
-            OPERATOR_MARKER in lines[look] for look in range(max(0, index - 3), index)
-        )
+        # The marker binds to the fence it precedes. Scan back over blank lines
+        # only: a fixed 3-line lookback silently stopped applying once a third
+        # blank line appeared, turning an operator block into a seat-facing one
+        # and reddening CI for a reformat.
+        look = index - 1
+        while look >= 0 and not lines[look].strip():
+            look -= 1
+        operator = look >= 0 and OPERATOR_MARKER in lines[look]
         index += 1
         body: list[str] = []
         while index < len(lines) and not lines[index].startswith("```"):
@@ -120,7 +125,13 @@ def test_the_extractor_finds_the_known_commands() -> None:
     turn the check above into a vacuous pass.
     """
     commands = _all_seat_commands()
-    assert len(commands) >= 15, f"extractor found only {len(commands)} commands"
+    # 27 commands across 8 files at the time of writing. A `>= 15` floor let the
+    # corpus lose 44% of itself and still read as clean — a partial measurement
+    # that looks complete. Both floors sit just under the measured values, so a
+    # real regression trips them while an ordinary playbook edit does not.
+    assert len(commands) >= 24, f"extractor found only {len(commands)} commands"
+    files = {name for name, _ in commands}
+    assert len(files) >= 7, f"extractor read only {sorted(files)}"
     assert any(command.startswith("git ") for _, command in commands), (
         "no git command found — the parser is not reading the fences"
     )
@@ -137,11 +148,19 @@ def test_the_check_catches_a_reintroduced_git_dash_c() -> None:
     assert _git_rule_reason(commands[0]) == "git_global_option:-C"
 
 
-def test_an_operator_marked_fence_is_skipped() -> None:
-    """The marker must actually exempt, or the operator blocks would fail above."""
+@pytest.mark.parametrize("blank_lines", [0, 1, 2, 3, 5])
+def test_an_operator_marked_fence_is_skipped(blank_lines: int) -> None:
+    """The marker must exempt at ANY blank-line gap, or the operator blocks fail above.
+
+    The first revision looked back a fixed three lines, so a third blank line
+    between the marker and its fence silently un-exempted the block — CI would
+    have gone red on a pure reformat, pointing at a playbook nobody had changed
+    in substance. Parametrised because the bug was invisible at gap 0.
+    """
     document = (
-        "<!-- context: operator -->\n"
-        "```bash\ngit -C /opt/bst-sa/agents/1 fetch origin\n```\n"
+        "<!-- context: operator -->"
+        + "\n" * (blank_lines + 1)
+        + "```bash\ngit -C /opt/bst-sa/agents/1 fetch origin\n```\n"
     )
     assert _seat_commands(document) == []
 
