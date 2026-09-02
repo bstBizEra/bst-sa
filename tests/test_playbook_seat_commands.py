@@ -62,8 +62,7 @@ def _seat_commands(text: str) -> list[str]:
             index += 1
             continue
         operator = any(
-            OPERATOR_MARKER in lines[look]
-            for look in range(max(0, index - 3), index)
+            OPERATOR_MARKER in lines[look] for look in range(max(0, index - 3), index)
         )
         index += 1
         body: list[str] = []
@@ -106,8 +105,8 @@ def test_no_seat_facing_playbook_command_uses_a_denied_git_form() -> None:
         for name, command in _all_seat_commands()
         if (reason := _git_rule_reason(command)) is not None
     ]
-    assert not offenders, "playbooks prescribe git forms a seat may not run:\n" + "\n".join(
-        offenders
+    assert not offenders, (
+        "playbooks prescribe git forms a seat may not run:\n" + "\n".join(offenders)
     )
 
 
@@ -120,9 +119,9 @@ def test_the_extractor_finds_the_known_commands() -> None:
     """
     commands = _all_seat_commands()
     assert len(commands) >= 15, f"extractor found only {len(commands)} commands"
-    assert any(
-        command.startswith("git ") for _, command in commands
-    ), "no git command found — the parser is not reading the fences"
+    assert any(command.startswith("git ") for _, command in commands), (
+        "no git command found — the parser is not reading the fences"
+    )
 
 
 def test_the_check_catches_a_reintroduced_git_dash_c() -> None:
