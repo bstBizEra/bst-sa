@@ -505,6 +505,8 @@ def test_no_unrelated_modifications() -> None:
         # a release rewrites the Status paragraph in memory.md, and memory.md
         # is half this guard's anchor.
         "tests/test_workflow_contracts.py",
+        # fix(playbooks): #470 git -C prescribed to seats — admissibility guard.
+        "tests/test_playbook_seat_commands.py",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:
