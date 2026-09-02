@@ -43,6 +43,8 @@ OPERATOR_MARKER = "context: operator"
 #: A line is a candidate only if it STARTS with a granted prefix — the same
 #: prefixes the FENCE line names. Prose mentioning `git` mid-sentence is not a
 #: prescribed command.
+#: The playbooks are UTF-8 (em dashes, arrows). Windows defaults to cp1252,
+#: so every read here is explicit — CI runs `windows-latest` too.
 GRANTED_PREFIX = re.compile(r"^(git|gh|uv run|python3)\b")
 
 #: Stand-ins a seat substitutes before typing. `$N` is the pane number.
@@ -94,7 +96,7 @@ def _all_seat_commands() -> list[tuple[str, str]]:
     return [
         (path.name, command)
         for path in sorted(PLAYBOOKS.glob("*.md"))
-        for command in _seat_commands(path.read_text())
+        for command in _seat_commands(path.read_text(encoding="utf-8"))
     ]
 
 
