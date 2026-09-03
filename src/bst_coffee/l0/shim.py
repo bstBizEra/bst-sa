@@ -1589,7 +1589,12 @@ def _interpreter_hazard(tokens: list[str], name: str) -> str | None:
     entry = _interpreter_flags(name)
     if entry is None:
         return None
-    text_flags, valued_flags = entry
+    # `valued_flags` is no longer read: the candidate-boundary rule below steps
+    # over any value without needing to know which flags take one, which is the
+    # whole point of it (no table has to be complete for the walk to be safe).
+    # The column stays in `_INTERPRETER_FLAGS` because perl's `-m` entry is what
+    # keeps the python-scoped terminator above from mis-handling perl.
+    text_flags, _valued_flags = entry
     #: Clustered short options are the same flag: `bash -lc 'x'` and
     #: `python3 -Bc 'x'` are `-c`. Only single-dash tokens cluster — `--config`
     #: contains a "c" and must never match.
@@ -1647,11 +1652,24 @@ def _interpreter_hazard(tokens: list[str], name: str) -> str | None:
             # "DELIBERATELY NOT CLOSED HERE" note above (#454 owns it).
             break
         flag = token.split("=", 1)[0]
-        if flag == "-m":
-            # Everything after `-m <module>` provably belongs to the module, so
-            # `python3 -m pytest -c setup.cfg` must stay admissible. Without this
-            # terminator the boundary rule denies it — measured: it is the shim's
-            # own docstring example and a live assertion in two test modules.
+        if flag == "-m" and _is_python_name(name):
+            # PYTHON ONLY. Everything after `-m <module>` provably belongs to the
+            # module, so `python3 -m pytest -c setup.cfg` must stay admissible;
+            # without the terminator the boundary rule denies it, and it is the
+            # shim's own docstring example plus a live assertion in two test
+            # modules.
+            #
+            # Scoped because `-m` is NOT python-specific. It is a boolean option
+            # of bash and dash (job control) and a VALUED option of perl — which
+            # this table already lists. Unscoped, `bash -m -c '<prog>'` and
+            # `sh -m -c '<prog>'` went from DENY to ALLOW, and real bash executes
+            # the body. `bash -m -O extglob -c` even defeated this rule's own
+            # headline fix with a two-character prefix.
+            #
+            # Not reachable under today's manifests (no seat is granted `bash *`,
+            # and `uv run bash` is `unlisted_delegate:bash`), but this stage runs
+            # BEFORE the capability lookup precisely so a mis-minted manifest
+            # cannot buy an escape — it must hold regardless of grant breadth.
             break
         if flag in text_flags:
             return f"inline_program_text:{name}:{flag}"

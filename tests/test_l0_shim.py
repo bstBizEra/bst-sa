@@ -2896,3 +2896,55 @@ def test_the_stdin_program_exclusion_is_unchanged() -> None:
     assert _bash_exec_hazard("python3 -c 'x'", _484_ROOTS) == (
         "inline_program_text:python3:-c"
     )
+
+
+# --- #484 follow-up: the `-m` terminator is PYTHON-ONLY -----------------------
+#
+# `-m` is a boolean option of bash and dash (job control) and a valued option of
+# perl. Applying python's terminator to every interpreter turned
+# `bash -m -c '<prog>'` from DENY to ALLOW, and real bash executes the body.
+# `bash -m -O extglob -c` defeated this rule's own headline fix with a
+# two-character prefix.
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("bash -m -c 'id -un'", "inline_program_text:bash:-c"),
+        ("sh -m -c 'id -un'", "inline_program_text:sh:-c"),
+        ("bash -m -O extglob -c 'id -un'", "inline_program_text:bash:-c"),
+        ("bash -m -m -c 'id -un'", "inline_program_text:bash:-c"),
+        ("node -m -e 'x'", "inline_program_text:node:-e"),
+    ],
+)
+def test_dash_m_does_not_end_a_non_python_option_region(
+    command: str, expected: str
+) -> None:
+    """Control: the un-prefixed form denies identically in the same invocation.
+
+    Without that pairing, a DENY here could come from anywhere; with it, the
+    assertion is that the `-m` prefix changed nothing.
+    """
+    unprefixed = command.replace(" -m ", " ", 1)
+    assert _bash_exec_hazard(unprefixed, ()) == expected
+    assert _bash_exec_hazard(command, ()) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 -m pytest -c setup.cfg",
+        "uv run python -m pytest -c setup.cfg",
+        "python -m bst_coffee.cli",
+        "python3 -X dev -m pytest",
+    ],
+)
+def test_dash_m_still_ends_the_python_option_region(command: str) -> None:
+    """The terminator must survive scoping — this is what it exists for.
+
+    Control: swapping the module for an inline-text flag must DENY, so an ALLOW
+    produced by a walk that never ran is distinguishable from a correct one.
+    """
+    assert _bash_exec_hazard(command, ()) is None, f"false deny: {command}"
+    twin = command.replace("-m pytest", "-c 'x'").replace("-m bst_coffee.cli", "-c 'x'")
+    assert _bash_exec_hazard(twin, ()) is not None, f"twin allows: {twin}"
