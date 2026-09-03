@@ -1580,11 +1580,18 @@ def _resolved_prefix(pattern: str) -> str | None:
     Reduces a glob to the text before its first ``*`` — the same rule
     ``_write_roots_of`` already applies — then resolves it. The reduction is
     **total**: it is defined for every pattern including one with a mid-path
-    ``*``, and the head is **strictly weaker** than the glob it came from
-    (``<S>/*/sub/*`` reduces to ``<S>/``, which constrains less). So a
-    containment test on the head can never contradict the glob; it can only
-    remove matches whose RESOLUTION escapes. That is what makes this
-    well-defined where "resolve the pattern" is not.
+    ``*``, and the head is weaker than the glob it came from **for a pattern
+    whose ``*`` begins a path segment** — the only shape this repo mints
+    (``<S>/*/sub/*`` reduces to ``<S>/``, which constrains less). For those, a
+    containment test on the head cannot contradict the glob; it can only remove
+    matches whose RESOLUTION escapes.
+
+    **The limit, measured rather than assumed away:** for a MID-SEGMENT ``*``
+    the implication does not hold. ``<root>1*`` matches ``<root>10/x.py``, whose
+    resolution does not escape, yet the head ``<root>1`` does not contain it, so
+    the stage refuses. That is fail-CLOSED, and the corpus has zero mid-segment
+    globs — but ``mint-manifest.py`` validates nothing, so the shape is
+    operator-mintable and the limit is stated rather than hidden.
 
     A pattern with no head at all (``*``) returns None, making the caller a
     no-op rather than a deny-all.

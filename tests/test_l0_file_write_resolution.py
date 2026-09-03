@@ -17,13 +17,20 @@ The file is separate from `tests/test_l0_shim.py` so its anchor is PR-unique.
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
+import time
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from bst_coffee.l0.shim import (
+    ToolShim,
+    Verdict,
     _file_write_escapes_resolved_root,
     _normalize_target,
     _resolved_prefix,
@@ -195,3 +202,107 @@ def test_the_deployed_manifests_are_unaffected() -> None:
                 f"/opt/bst-sa/agents/{other}/src/x.py", pattern
             )
     assert seen, "no live file_write grant was examined — the test asserted nothing"
+
+
+# --- the ENFORCEMENT path, not just the helper ------------------------------
+#
+# Every test above calls `_file_write_escapes_resolved_root` directly. Review
+# measured what that leaves uncovered: with the call site in `check_call`
+# disabled and the helper untouched, the whole suite stayed green. The call
+# site, the `continue`-not-DENY across multiple patterns, the distinct `reason`
+# and the `event_type` claim were all unexercised — the "instruments the fix can
+# silence" shape. These drive `ToolShim.check_call` instead.
+
+
+def _signed_manifest(
+    priv: Ed25519PrivateKey, tmp_path: Path, patterns: list[str]
+) -> Path:
+    now = time.time()
+    doc: dict[str, Any] = {
+        "actor": "operator",
+        "issued_at": now,
+        "expires_at": now + 3600,
+        "nonce": "nonce-481",
+        "capabilities": {"file_write": patterns},
+    }
+    payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    doc["signature"] = priv.sign(payload).hex()
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+class _Sink:
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def record_event(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+
+
+def _shim_for(tmp_path: Path, patterns: list[str]) -> tuple[ToolShim, _Sink]:
+    priv = Ed25519PrivateKey.generate()
+    pub = tmp_path / "operator.pub.pem"
+    pub.write_bytes(
+        priv.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    manifest = _signed_manifest(priv, tmp_path, patterns)
+    sink = _Sink()
+    shim = ToolShim.from_env(
+        env={
+            "BST_MANIFEST_PATH": str(manifest),
+            "BST_OPERATOR_PUBKEY_PATH": str(pub),
+        },
+        sink=sink,
+    )
+    return shim, sink
+
+
+def test_the_enforcement_path_refuses_a_symlinked_target(tree: Path) -> None:
+    """Drives `check_call`, so the call site itself is covered.
+
+    Asserts the verdict, the distinct `reason`, AND that the audit `event_type`
+    is still `capability_denied` — the claim that the 17-subtype set is
+    unchanged. Control: the in-root target is ALLOWED through the same shim, so
+    a DENY cannot come from a broken manifest.
+    """
+    shim, sink = _shim_for(tree, [f"{tree}/root/*"])
+
+    allowed = shim.check_call(tool="file_write", target=f"{tree}/root/x.py")
+    assert allowed.verdict is Verdict.ALLOW
+
+    denied = shim.check_call(tool="file_write", target=f"{tree}/root/link/x.py")
+    assert denied.verdict is Verdict.DENY
+    assert denied.reason == "file_write_outside_resolved_root"
+
+    events = [e for e in sink.events if e.get("event_type")]
+    assert events, "no audit event recorded — the event_type claim is unverified"
+    assert events[-1]["event_type"] == "capability_denied"
+
+
+def test_a_second_pattern_can_still_match_after_the_first_fails(tree: Path) -> None:
+    """`continue`, not DENY — a seat may hold several patterns.
+
+    The p6 playbook mints two. Without the `continue` this ALLOW is a DENY, so
+    the test discriminates the loop's control flow, not just the predicate.
+    """
+    # The second pattern must match LEXICALLY too, or the `continue` never
+    # reaches it. `root/link/*` does, and its head resolves to `outside/`,
+    # which contains the resolved target — i.e. the seat is explicitly
+    # granted the symlinked location.
+    shim, _ = _shim_for(tree, [f"{tree}/root/*", f"{tree}/root/link/*"])
+    result = shim.check_call(tool="file_write", target=f"{tree}/root/link/x.py")
+    assert result.verdict is Verdict.ALLOW, (
+        "the second pattern grants the RESOLVED location; the loop must reach it"
+    )
+
+    only_first, _ = _shim_for(tree, [f"{tree}/root/*"])
+    assert (
+        only_first.check_call(
+            tool="file_write", target=f"{tree}/root/link/x.py"
+        ).verdict
+        is Verdict.DENY
+    ), "with the second pattern dropped this must deny, or the test proves nothing"

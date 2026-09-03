@@ -27,9 +27,9 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
   **Why that is well-defined where "resolve the pattern" is not.** The head
   reduction is **total** — defined for every pattern including a mid-path `*` —
-  and **strictly weaker** than the glob it came from (`<S>/*/sub/*` reduces to
+  and weaker than the glob it came from **for a pattern whose `*` begins a path segment** (`<S>/*/sub/*` reduces to
   `<S>/`, which constrains less). So the added stage can never contradict the
-  glob; it can only remove matches whose *resolution* escapes. The corpus makes
+  glob; it can only remove matches whose *resolution* escapes. **The limit:** for a **mid-segment** `*` the implication does not hold — `<root>1*` matches `<root>10/x.py`, whose resolution does not escape, yet the head `<root>1` does not contain it, so the stage refuses. Fail-**closed**, measured, and the corpus has zero such patterns — but `mint-manifest.py` validates nothing, so the shape is operator-mintable. The corpus makes
   it moot in practice: **zero mid-path globs** across all tracked files, and all
   three live manifests carry exactly `/opt/bst-sa/agents/N/*`.
 
