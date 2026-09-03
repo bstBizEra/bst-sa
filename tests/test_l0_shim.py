@@ -2687,7 +2687,7 @@ def test_the_git_global_classification_is_exhaustive_for_git_2_34_1() -> None:
     mutation empties that constant, so the expected sets are spelled out in full
     rather than counted or imported.
     """
-    assert _GIT_GLOBAL_VALUED == frozenset(
+    expected_valued = frozenset(
         {
             "-c",
             "-C",
@@ -2700,7 +2700,8 @@ def test_the_git_global_classification_is_exhaustive_for_git_2_34_1() -> None:
             "--work-tree",
         }
     )
-    assert _GIT_GLOBAL_BOOLEAN == frozenset(
+    assert expected_valued == _GIT_GLOBAL_VALUED
+    expected_boolean = frozenset(
         {
             "--bare",
             "--glob-pathspecs",
@@ -2716,7 +2717,8 @@ def test_the_git_global_classification_is_exhaustive_for_git_2_34_1() -> None:
             "--paginate",
         }
     )
-    assert _GIT_GLOBAL_QUERY == frozenset(
+    assert expected_boolean == _GIT_GLOBAL_BOOLEAN
+    expected_query = frozenset(
         {
             "--exec-path",
             "--help",
@@ -2727,6 +2729,7 @@ def test_the_git_global_classification_is_exhaustive_for_git_2_34_1() -> None:
             "--version",
         }
     )
+    assert expected_query == _GIT_GLOBAL_QUERY
 
 
 @pytest.mark.parametrize(
