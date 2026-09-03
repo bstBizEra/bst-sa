@@ -30,8 +30,12 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   shipped.** Three of the four playbook `git -C` sites are operator-run from the
   root repo — the `for N in 1 2 3` refresh loop in `worktree-freshness.md`, quoted
   again in `self-driving-loop-operations.md`, and a `.gitignore` check in
-  `p6-per-role-identities.md`. Operator shells are not hooked, so those already
-  ran. Loosening a fail-closed enforcement path to satisfy advice is changing
+  `p6-per-role-identities.md`. A **raw** operator terminal has no PreToolUse hook,
+  so those run there. An operator working through a Claude Code session in this
+  repo **is** hooked — `.claude/settings.json` matches every Bash call and there is
+  no operator/seat distinction anywhere in `hook_gate.py` or `shim.py` — and would
+  be denied on every `git -C` whenever `BST_L0_ENFORCE=1`. The marker is
+  documentation for the guard test; the gate reads no marker. Loosening a fail-closed enforcement path to satisfy advice is changing
   enforcement to match documentation rather than the reverse. **`-C` remains
   unconditionally denied; no enforcement-path file was modified.** Tier: patch.
 
