@@ -34,7 +34,7 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   so those run there. An operator working through a Claude Code session in this
   repo **is** hooked — `.claude/settings.json` matches every Bash call and there is
   no operator/seat distinction anywhere in `hook_gate.py` or `shim.py` — and would
-  be denied on every `git -C` whenever `BST_L0_ENFORCE=1`. The marker is
+  be denied on every `git -C` whenever `BST_L0_ENFORCE=1` **and** `BST_MANIFEST_PATH` is set (`_should_enforce` requires both, so a flag alone leaves the seat audit-only). The marker is
   documentation for the guard test; the gate reads no marker. Loosening a fail-closed enforcement path to satisfy advice is changing
   enforcement to match documentation rather than the reverse. **`-C` remains
   unconditionally denied; no enforcement-path file was modified.** Tier: patch.

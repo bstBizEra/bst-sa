@@ -29,7 +29,8 @@ run every time, whether or not the worktrees have drifted:
 > pane is launched in its own worktree. This loop refreshes all three from outside the
 > fence. A raw operator terminal has no PreToolUse hook, so this runs there; run
 > from a Claude Code session in this repo it **is** hooked, and is denied whenever
-> `BST_L0_ENFORCE=1`.
+> `BST_L0_ENFORCE=1` **and** `BST_MANIFEST_PATH` is set — `_should_enforce`
+> requires both, so the flag alone leaves the session audit-only.
 
 <!-- context: operator -->
 ```bash
