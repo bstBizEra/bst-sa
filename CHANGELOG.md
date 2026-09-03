@@ -49,25 +49,37 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   the decision — a seat with the wrong cwd is a reason to fix the pane, not to
   loosen the gate — but the claim is now scoped where it is made.
 
-  **What the guard does and does not do.** `tests/test_playbook_seat_commands.py`
-  scans ```` ```bash ```` fences in `knowledge/playbooks/`, skipping any marked
-  `<!-- context: operator -->`, and asserts none trips a **git** rule. It joins
-  `\`-continuations and classifies each shell-chained segment separately —
-  without that, `git -C /etc status && echo done` was dropped as `shell_operator`
-  and the guard **reported PASS on the exact regression it exists to catch**.
-  all 23 extracted commands classify cleanly at the raw hazard stage (was 12 of
-  27) and all 23 are admissible after chained segments are split — **no
-  residual**. The corpus shrank from 27 as genuinely-operator fences gained
-  markers; six fences now carry one. An earlier draft of this entry called all 15
-  then-unclassified commands *"pure extraction artifacts"* — **at least one was a
-  genuine denied form** (`git -c credential.helper='!f(){…}'`) — the guard now
-  classifies it rather than dropping it, and it is **excluded** by an operator
-  marker rather than "caught", with
-  its genuinely-operator fence marked. The module does **not** close #461's shape:
-  `AGENTS.md:64` mandating `gh api` is a capability-lookup question, not a hazard
-  one, and lives in inline prose rather than a fence. It reads only
-  `knowledge/playbooks/*.md`, only ```` ```bash ```` fences, and treats the
-  operator marker as an unaudited opt-out bounded by corpus-size floors.
+  **What the guard is, and what it gives up.** `tests/test_playbook_seat_commands.py`
+  scans ```` ```bash ```` fences in `knowledge/playbooks/` plus the rendered fence,
+  skipping any marked `<!-- context: operator -->`, and matches whole **lines**
+  against the relocating git options (`-C`, `--git-dir`, `--work-tree`).
+
+  An earlier design coupled it to `_bash_exec_hazard` through an extractor that
+  split shell operators, joined `\`-continuations, neutralised heredocs and
+  substituted placeholders, so that new gate rules would be inherited for free.
+  Measured across six review rounds it did the opposite: **the extractor handed
+  the gate spans that were not commands, and the gate answered `None` about
+  them.** `git / gh / uv run / python3 / git -C <path>` classifies clean — the
+  hazard stage reads `/` as the subcommand and stops walking before `-C` — so a
+  fence could prescribe the denied form under a green suite. Three laundering
+  paths were found that way, each inside the fix for the one before it, and one
+  edit deleted the module's primary test outright under an ignored `ruff` F821.
+
+  The line regex was measured head-to-head against that machinery on fifteen
+  spellings: **it catches four the machinery missed, misses none it caught, and
+  false-positives on nothing in the shipped fence** — at roughly an eighth of the
+  surface (182 lines against 324), with no corpus counts, no floors and no
+  extraction layer to be wrong. Per AGENTS.md § Lean Engineering that is rung ⑥
+  dressed as rung ⑤, corrected.
+
+  **What it gives up, stated rather than implied:** automatic inheritance of
+  future gate rules. The option list is hand-maintained, so
+  `test_the_denied_form_list_still_matches_the_gate` asserts every option named
+  here is still a live `_GIT_GLOBAL_HAZARDS` member and fails loudly when that
+  is owed. It also does **not** close #461's shape — `AGENTS.md:64` mandating
+  `gh api` is a capability-lookup question in inline prose, not a hazard in a
+  fence.
+
 
 ## [0.45.2] — 2026-08-08
 
