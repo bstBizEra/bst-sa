@@ -922,6 +922,19 @@ _GIT_GLOBAL_HAZARDS = frozenset(
 #: git global options that consume a separate following token, so the walk does
 #: not mistake their VALUE for the subcommand (`git -c k=v commit` → `commit`,
 #: not `k=v`).
+#:
+#: `--shallow-file` was missing here, and that was a universal bypass (#483):
+#: because its value was not skipped, the walk read the VALUE as the subcommand
+#: and stopped — before every later global hazard, before the exec-flag table,
+#: before the config table and before the worktree fence. `git --shallow-file s
+#: -c alias.x='!id' x` executed arbitrary shell under the `git *` grant every
+#: manifest holds, and survived `uv run` / `env` / `timeout` too.
+#:
+#: `--exec-path` is retained deliberately though it never consumes a separate
+#: token (bare `git --exec-path` prints and exits; the value form is
+#: `--exec-path=<p>`). It is also in `_GIT_GLOBAL_HAZARDS`, which fires first,
+#: so the membership is unreachable residue rather than a live rule — recorded
+#: rather than removed so the next audit does not read it as a measurement.
 _GIT_GLOBAL_VALUED = frozenset(
     {
         "-c",
@@ -932,6 +945,55 @@ _GIT_GLOBAL_VALUED = frozenset(
         "--super-prefix",
         "--config-env",
         "--exec-path",
+        "--shallow-file",
+    }
+)
+
+#: git global options that take NO value. Together with `_GIT_GLOBAL_VALUED`,
+#: `_GIT_GLOBAL_QUERY` and `_GIT_GLOBAL_HAZARDS` this closes the top-level
+#: option region: a token in none of the four is refused rather than allowed to
+#: end the walk. That inversion is the actual fix for #483 — adding the missing
+#: row alone would leave the CLASS open, and `git --attr-source HEAD -c
+#: alias.x='!id' x` (an option a later git adds) is the shape that proves it.
+#:
+#: Derived from git 2.34.1 by harvesting `/usr/bin/git`'s string table and
+#: probing each candidate behaviourally with `git <opt> zzz-not-a-git-command`,
+#: NOT from `git --help`: git 2.34.1's own usage string omits `--shallow-file`
+#: entirely, so a help-derived table could never have caught the bypass. The
+#: region is exact-match and does NOT cluster (`-Pp`, `-pP`, `-ccore.x=y`, `-Cx`
+#: are all `unknown option`), which is why an exact-match classification is safe
+#: here and would not be inside a subcommand's `parse-options` region.
+#:
+#: CI pins no git version. A newer git's new global is therefore refused LOUDLY,
+#: by name, fixable in one tracked line — rather than silently re-opening every
+#: rule below it.
+_GIT_GLOBAL_BOOLEAN = frozenset(
+    {
+        "--bare",
+        "--glob-pathspecs",
+        "--icase-pathspecs",
+        "--literal-pathspecs",
+        "--no-literal-pathspecs",
+        "--no-optional-locks",
+        "--no-pager",
+        "--no-replace-objects",
+        "--noglob-pathspecs",
+        "-P",
+        "-p",
+        "--paginate",
+    }
+)
+
+#: git global options that answer and exit; they never reach a subcommand.
+_GIT_GLOBAL_QUERY = frozenset(
+    {
+        "--exec-path",
+        "--html-path",
+        "--info-path",
+        "--man-path",
+        "--version",
+        "--help",
+        "--list-cmds",
     }
 )
 
@@ -1854,6 +1916,17 @@ def _git_hazard(tokens: list[str], write_roots: tuple[str, ...]) -> str | None:
             break  # the subcommand — global options end here
         name = token.split("=", 1)[0]
         if name in _GIT_GLOBAL_HAZARDS:
+            return f"git_global_option:{name}"
+        if (
+            name not in _GIT_GLOBAL_VALUED
+            and name not in _GIT_GLOBAL_BOOLEAN
+            and name not in _GIT_GLOBAL_QUERY
+        ):
+            # #483: an unrecognised global must not be able to END this walk.
+            # It cannot be classified, so its arity is unknown; if it in fact
+            # takes a value, the value is read as the subcommand and every rule
+            # below is skipped. Refusing here is loud and costs one tracked line
+            # to correct; admitting it is silent and re-opens the whole table.
             return f"git_global_option:{name}"
         if name in _GIT_GLOBAL_VALUED and "=" not in token:
             index += 1  # skip the value so it is not read as the subcommand

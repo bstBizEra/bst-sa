@@ -10,6 +10,7 @@ from __future__ import annotations
 import fnmatch
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,6 +24,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from bst_coffee.l0.shim import (
+    _GIT_GLOBAL_BOOLEAN,
+    _GIT_GLOBAL_QUERY,
+    _GIT_GLOBAL_VALUED,
     SpentNonceLog,
     ToolShim,
     Verdict,
@@ -2588,3 +2592,181 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("not on the feat/l0-g1-shim PR branch (anchor files not in diff)")
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
+
+
+# --- #483: `git --shallow-file <v>` was a universal prefix -------------------
+#
+# `--shallow-file` consumes a following token but was in neither
+# `_GIT_GLOBAL_VALUED` nor `_GIT_GLOBAL_HAZARDS`, so the walk read its VALUE as
+# the subcommand and stopped — before every later rule. Measured: 11 of 11 rule
+# families re-opened, arbitrary shell reached, and it survived the wrapper
+# recursion. git 2.34.1's own usage string omits the option entirely, so no
+# help-derived table could have caught it; the tables are now derived by
+# behavioural probe and the walk refuses an unrecognised global outright.
+
+_SHALLOW = "git --shallow-file s "
+#: Normalised the way `_write_roots_of` normalises a grant. A raw POSIX
+#: literal false-denied on `windows-latest`, where the candidate resolves to
+#: `D:\\opt\\...` while the root stayed `/opt/...` and never matched — a defect
+#: in the fixture, not in the walk, and only CI could see it.
+_483_ROOTS = (os.path.abspath("/opt/bst-sa/agents/1"),)
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        "-c alias.x='!id' x",
+        "-C /tmp/elsewhere status",
+        "--git-dir /tmp/r/.git status",
+        "--work-tree /etc status",
+        "--namespace n status",
+        "--super-prefix p status",
+        "--config-env x=Y status",
+        "--exec-path=/tmp x",
+    ],
+)
+def test_shallow_file_prefix_does_not_reopen_the_global_hazards(rest: str) -> None:
+    """The prefix must not change the verdict, and the baseline must be a DENY.
+
+    Asserting equality with the baseline computed in the SAME invocation is the
+    positive control: if the un-prefixed form ever stops denying, this fails
+    rather than passing vacuously against two `None`s.
+    """
+    baseline = _bash_exec_hazard(f"git {rest}", _483_ROOTS)
+    assert baseline is not None, f"baseline no longer denies: git {rest}"
+    assert _bash_exec_hazard(_SHALLOW + rest, _483_ROOTS) == baseline
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        "rebase -x id HEAD",
+        "bisect run id",
+        "filter-branch --tree-filter id HEAD",
+        "difftool -x id HEAD",
+        "bisect--helper --bisect-run id",
+        "config core.hooksPath /tmp/evil",
+        "worktree add /tmp/escape",
+    ],
+)
+def test_shallow_file_prefix_does_not_reopen_the_subcommand_rules(rest: str) -> None:
+    """Same equality assertion across the exec, config and worktree tables."""
+    baseline = _bash_exec_hazard(f"git {rest}", _483_ROOTS)
+    assert baseline is not None, f"baseline no longer denies: git {rest}"
+    assert _bash_exec_hazard(_SHALLOW + rest, _483_ROOTS) == baseline
+
+
+@pytest.mark.parametrize("wrapper", ["uv run ", "env FOO=1 ", "timeout 5 "])
+def test_shallow_file_prefix_is_closed_through_a_wrapper(wrapper: str) -> None:
+    """#452's recursion must carry the fix.
+
+    Control: the un-prefixed form through the same wrapper must ALREADY deny,
+    which proves the recursion is entered and the wrapper is not swallowing the
+    command before `_git_hazard` ever sees it.
+    """
+    plain = wrapper + "git -c alias.x='!id' x"
+    assert _bash_exec_hazard(plain, _483_ROOTS) == "git_global_option:-c"
+    assert (
+        _bash_exec_hazard(wrapper + _SHALLOW + "-c alias.x='!id' x", _483_ROOTS)
+        == "git_global_option:-c"
+    )
+
+
+@pytest.mark.parametrize("option", ["--not-a-real-git-option", "--attr-source"])
+def test_an_unrecognised_global_cannot_terminate_the_walk(option: str) -> None:
+    """The structural half — adding the missing row alone leaves the class open.
+
+    `--attr-source` is measured `unknown option` on git 2.34.1, i.e. exactly the
+    shape of a global a NEWER git introduces. CI pins no git version, so this is
+    the case that decides whether the next such option is refused loudly or
+    silently re-opens every rule below it.
+    """
+    command = f"git {option} v -c alias.x='!id' x"
+    assert _bash_exec_hazard(command, _483_ROOTS) == f"git_global_option:{option}"
+
+
+def test_the_git_global_classification_is_exhaustive_for_git_2_34_1() -> None:
+    """Anti-drift, compared against literals written HERE, never re-derived.
+
+    An instrument derived from the constant under test passes vacuously when a
+    mutation empties that constant, so the expected sets are spelled out in full
+    rather than counted or imported.
+    """
+    expected_valued = frozenset(
+        {
+            "-c",
+            "-C",
+            "--config-env",
+            "--exec-path",
+            "--git-dir",
+            "--namespace",
+            "--shallow-file",
+            "--super-prefix",
+            "--work-tree",
+        }
+    )
+    assert expected_valued == _GIT_GLOBAL_VALUED
+    expected_boolean = frozenset(
+        {
+            "--bare",
+            "--glob-pathspecs",
+            "--icase-pathspecs",
+            "--literal-pathspecs",
+            "--no-literal-pathspecs",
+            "--no-optional-locks",
+            "--no-pager",
+            "--no-replace-objects",
+            "--noglob-pathspecs",
+            "-P",
+            "-p",
+            "--paginate",
+        }
+    )
+    assert expected_boolean == _GIT_GLOBAL_BOOLEAN
+    expected_query = frozenset(
+        {
+            "--exec-path",
+            "--help",
+            "--html-path",
+            "--info-path",
+            "--list-cmds",
+            "--man-path",
+            "--version",
+        }
+    )
+    assert expected_query == _GIT_GLOBAL_QUERY
+
+
+@pytest.mark.parametrize(
+    ("allowed", "denied_twin"),
+    [
+        ("git status", "git -c alias.x='!id' x"),
+        ("git --no-pager log --oneline -5", "git --no-pager -c alias.x='!id' x"),
+        ("git -P log --oneline", "git -P -C /etc status"),
+        ("git --literal-pathspecs status", "git --literal-pathspecs -C /etc status"),
+        ("git --bare status", "git --bare worktree add /tmp/escape"),
+        (
+            "git --no-optional-locks status --porcelain",
+            "git --no-optional-locks --git-dir /tmp/.git status",
+        ),
+        ("git --shallow-file s status", "git --shallow-file s -C /etc status"),
+        ("git --shallow-file=s status", "git --shallow-file=s -C /etc status"),
+        ("git --list-cmds=builtins", "git --list-cmds=builtins rebase -x id HEAD"),
+        ("git --version", "git --version difftool -x id HEAD"),
+        ("git worktree add /opt/bst-sa/agents/1/wt", "git worktree add /tmp/escape"),
+    ],
+)
+def test_a_legitimate_global_is_still_admissible(
+    allowed: str, denied_twin: str
+) -> None:
+    """The ALLOW direction — the criterion that decides this change.
+
+    Every ALLOW is paired with a mutated twin that must DENY. An ALLOW produced
+    by a walk that never ran is indistinguishable from a correct one without the
+    pairing, and a rule that silently denies legitimate commands is how fences
+    get switched off.
+    """
+    assert _bash_exec_hazard(allowed, _483_ROOTS) is None, f"false deny: {allowed}"
+    assert _bash_exec_hazard(denied_twin, _483_ROOTS) is not None, (
+        f"twin no longer denies, so the ALLOW proves nothing: {denied_twin}"
+    )

@@ -3,6 +3,59 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.4] — 2026-09-03
+
+### Fixed
+
+- **`git --shallow-file <v>` was a universal prefix that re-opened every git
+  rule** (#483). Arbitrary shell execution past the gate, under the `git *`
+  grant every live manifest holds — no wrapper, no interpreter, no shell
+  metacharacter.
+
+  `--shallow-file` consumes a following token but appeared in **neither**
+  `_GIT_GLOBAL_HAZARDS` nor `_GIT_GLOBAL_VALUED`. The global-option walk stops
+  at the first token that does not start with `-` and treats it as the
+  subcommand, so the unskipped value was read as the subcommand and the walk
+  stopped there — before every later global hazard, before the exec-flag table
+  (#471), before the config table, before the worktree fence. Eleven of eleven
+  rule families re-opened, and it survived the #452 wrapper recursion through
+  `uv run`, `env` and `timeout`.
+
+  ```
+  $ git --shallow-file s -c alias.probe='!echo SHELL_RAN_AS:$(id -un)' probe
+  SHELL_RAN_AS:vily
+  ```
+
+  The value need not exist, so no filesystem precondition bounded it.
+
+  **A row alone would not have fixed the class.** The tables were derived from
+  help text, and **git 2.34.1's own usage string omits `--shallow-file`
+  entirely** — a control derived from a tool's self-description inherits that
+  description's blind spots, and the tool does not say what it omitted. So the
+  walk is **inverted**: git's top-level region is now classified four ways
+  (hazard / valued / boolean / query) and a token in none of them is refused as
+  `git_global_option:<name>` rather than being allowed to end the walk. That is
+  what closes `git --attr-source HEAD -c alias.x='!id' x` — an option a *newer*
+  git adds, and CI pins no git version.
+
+  The classification was derived by harvesting `/usr/bin/git`'s string table and
+  probing each candidate behaviourally, **not** from `--help`. The region is
+  exact-match and does not cluster (`-Pp`, `-pP`, `-ccore.x=y`, `-Cx` are all
+  `unknown option`), which is why an exact-match classification is safe here and
+  would **not** be inside a subcommand's `parse-options` region — see #482,
+  where the same approach was measured and rejected for that reason.
+
+  `--shallow-file` is added to the **valued** set, not the hazard set: the
+  defect was a parser bug, not a hazardous capability, and `git --shallow-file s
+  status` is legitimate. `--exec-path` is retained in the valued set as
+  documented residue — it never consumes a separate token, and the hazard set
+  fires first, so the membership is unreachable rather than a live rule.
+
+  Measured over 21 legitimate global-bearing commands, including every boolean
+  global: **zero false denies.** Each ALLOW in the battery is paired with a
+  mutated twin that must DENY, because an ALLOW from a walk that never ran is
+  indistinguishable from a correct one.
+
 ## [0.45.3] — 2026-09-03
 
 ### Fixed
