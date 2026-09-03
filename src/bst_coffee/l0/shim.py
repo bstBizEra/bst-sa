@@ -1789,7 +1789,16 @@ def _git_config_hazard(tokens: list[str]) -> str | None:
 #:
 #: So a prefix of a valued long option is treated as that option, and short
 #: options are read through `_short_option_letters` / `_short_flag_value`
-#: rather than by a third hand-rolled parser.
+#: rather than by a third hand-rolled parser — walking the cluster
+#: left-to-right and stopping at the FIRST valued letter, because git takes
+#: the rest of the token as that letter's value. Testing the letters
+#: independently made `-bB` skip a token it must not.
+#:
+#: RESIDUE: **CI pins no git version** (`ci.yml` installs only `uv`), so this
+#: table ships against a git it was not derived from. That drift is detected
+#: at BUILD time by `test_the_worktree_valued_option_table_matches_the_shipped_git`,
+#: which probes the git actually present — not at gate time, because
+#: refusing at CI beats refusing a seat over a version nobody could probe.
 _WORKTREE_ADD_VALUED_LONG = frozenset({"--reason"})
 _WORKTREE_ADD_VALUED_SHORT = frozenset({"b", "B"})
 
@@ -1866,10 +1875,24 @@ def _worktree_add_path_index(tokens: list[str]) -> int | None:
             continue
         if token.startswith("-"):
             letters = _short_option_letters(token)
-            for letter in _WORKTREE_ADD_VALUED_SHORT:
-                if letter in letters and _short_flag_value(token, letter) == "":
+            for letter in letters:
+                if letter not in _WORKTREE_ADD_VALUED_SHORT:
+                    continue
+                # git's parse-options: the FIRST valued letter in a cluster
+                # consumes the REST of the token as its value, or the next token
+                # when it is the last character. Everything after it is that
+                # value, not more option letters.
+                #
+                # Testing the valued letters independently was a fail-open in a
+                # spelling `main` refuses: for `-bB`, `b` correctly reported the
+                # attached value "B", but the loop went on to test `B`, whose
+                # value is "", and skipped a token — landing the walk on the
+                # commit-ish, which for a seat resolves inside its own fence.
+                # `-Bweb`, `-Blib`, `-bSUB` are the same shape, and they are
+                # ordinary branch names.
+                if _short_flag_value(token, letter) == "":
                     index += 1  # value is the NEXT token; attached needs no skip
-                    break
+                break
             index += 1
             continue
         break

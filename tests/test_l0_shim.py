@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -2926,3 +2927,115 @@ def test_the_worktree_valued_option_tables_are_not_empty() -> None:
     assert _WORKTREE_ADD_VALUED_LONG
     assert _WORKTREE_ADD_VALUED_SHORT
     assert _WORKTREE_END_OF_OPTIONS
+
+
+# --- #482 follow-up: the cluster walk must stop at the FIRST valued letter ---
+#
+# Testing the valued letters independently was a fail-open in a spelling `main`
+# refuses. For `-bB`, `b` correctly reports the attached value "B", but the loop
+# went on to test `B`, whose value is "", and skipped a token — landing the walk
+# on the commit-ish, which for a seat resolves INSIDE its own fence. `-Bweb`,
+# `-Blib`, `-bSUB` are the same shape, and they are ordinary branch names.
+#
+# The bug is cwd-dependent: the commit-ish only resolves inside the fence when
+# the process cwd IS the seat worktree, which is what it is in deployment. Every
+# test below therefore pins the cwd rather than inheriting the runner's.
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git worktree add -bB /tmp/evil main",
+        "git worktree add -Bweb /tmp/evil main",
+        "git worktree add -Blib /tmp/evil main",
+        "git worktree add -bSUB /tmp/evil main",
+        "git worktree add -fbB2 /tmp/evil main",
+    ],
+)
+def test_a_clustered_valued_letter_does_not_swallow_the_path(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An attached value must not be re-read as a second valued option.
+
+    Control: the same command from a cwd OUTSIDE the fence must also deny, so a
+    green result cannot come from the commit-ish happening to resolve outside.
+    """
+    root = tmp_path / "seat"
+    root.mkdir()
+    roots = (os.path.abspath(str(root)),)
+    monkeypatch.chdir(root)
+    assert _bash_exec_hazard(command, roots) == "worktree_outside_fence:" + (
+        os.path.abspath("/tmp/evil")
+    )
+    monkeypatch.chdir(tmp_path)
+    assert _bash_exec_hazard(command, roots) is not None
+
+
+def test_the_documented_cluster_forms_are_still_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The separated-value spellings the fix exists for must still work.
+
+    Paired with escape twins so an ALLOW from a walk that never ran is
+    distinguishable from a correct one.
+    """
+    root = tmp_path / "seat"
+    root.mkdir()
+    roots = (os.path.abspath(str(root)),)
+    monkeypatch.chdir(root)
+    for allowed, twin in [
+        (
+            f"git worktree add -b feat/x {root} main",
+            "git worktree add -b feat/x /tmp/evil main",
+        ),
+        (
+            f"git worktree add -B feat/x {root} main",
+            "git worktree add -B feat/x /tmp/evil main",
+        ),
+        (
+            f"git worktree add -bfeat/x {root} main",
+            "git worktree add -bfeat/x /tmp/evil main",
+        ),
+        (
+            f"git worktree add -fb feat/x {root} main",
+            "git worktree add -fb feat/x /tmp/evil main",
+        ),
+    ]:
+        assert _bash_exec_hazard(allowed, roots) is None, f"false deny: {allowed}"
+        assert _bash_exec_hazard(twin, roots) is not None, f"twin allows: {twin}"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git absent")
+def test_the_worktree_valued_option_table_matches_the_shipped_git() -> None:
+    """Anti-drift: the table was derived from git 2.34.1 by behavioural probe.
+
+    CI pins no git version, so this is the drift detector the plan promised and
+    the first revision did not ship. It probes the git actually present rather
+    than reading `-h`, because `repair` is absent from `git worktree -h` while
+    being a real verb (#486) — a help-derived table is incomplete by
+    construction.
+
+    Control: the probe must classify at least one option, so a git whose output
+    this cannot parse fails loudly instead of asserting nothing.
+    """
+    valued: set[str] = set()
+    for option in ("--reason", "-b", "-B", "--force", "--detach", "--lock"):
+        probe = subprocess.run(
+            ["git", "worktree", "add", option],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        blob = probe.stdout + probe.stderr
+        if "requires a value" in blob or "requires an argument" in blob:
+            valued.add(option)
+    assert valued, "the probe classified nothing — it cannot detect drift"
+    unexpected = {
+        option
+        for option in valued
+        if option.lstrip("-") not in _WORKTREE_ADD_VALUED_SHORT
+        and option not in _WORKTREE_ADD_VALUED_LONG
+    }
+    assert not unexpected, (
+        f"this git reports valued options the table omits: {sorted(unexpected)}"
+    )
