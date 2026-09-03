@@ -55,8 +55,10 @@ crontab -l -u vily
 
 A seat on a stale branch resolves a stale `bst_coffee` and the Step-0 verify import
 fails *before any git op* (capstone seam 3 — `agents/2` was 47 commits behind). Run
-the idempotent refresh from `worktree-freshness.md`:
+the idempotent refresh from `worktree-freshness.md` — **operator-run, from the root
+repo, not a seat command** (see that playbook; `git -C` is denied for seats):
 
+<!-- context: operator -->
 ```bash
 for N in 1 2 3; do
   git -C /opt/bst-sa/agents/$N fetch origin
@@ -228,8 +230,12 @@ pane 3 = REV (`agents/3`); the envelope's `agent` field is the pane number.
 > `TmuxDispatcher.dispatch`; the prototype `scripts/_demo_drive.py` is **retired**.
 > Don't resurrect it — drive through `TmuxDispatcher`.
 
-Plus the standing fence rules: no leading `cd` (use `git -C <path>`); `--body-file`
-for any URL/multi-line body; `git grep`, never bare `grep`.
+Plus the standing fence rules: no leading `cd`, and **`git -C` is denied too** — a
+seat runs git from the worktree its pane was launched in, with no path prefix at
+all. (`_default_seat_cwd` fixes that cwd for `SubprocessDispatcher`, the Windows
+default; `TmuxDispatcher` — the Linux/WSL2 default — inherits whatever created the
+pane, so this is a property of pane setup, not something the code guarantees); `--body-file` for any URL/multi-line body; `git grep`, never bare
+`grep`.
 
 ---
 

@@ -3,6 +3,84 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.3] — 2026-09-03
+
+### Fixed
+
+- **The mission fence prescribed `git -C`, which the gate denies** (#470).
+  `maw/templates.py:_GATE_BEHAVIOR` — emitted by `render()` into every mission
+  preamble for all three roles, and dispatched by `bst-maw-drive` — read
+  *"no leading cd — use absolute paths or `git -C <path>`"*. `git -C` is refused
+  by `_GIT_GLOBAL_HAZARDS` (#430). A seat that followed the fence was refused; a
+  seat that reached for `cd` broke the same line's other half. Neither branch was
+  compliant, inside the loop's own operating procedure. Pre-existing since #430.
+
+  **The first revision of this fix rewrote the playbook that documents the fence
+  and left the code that emits it untouched.** `mission-authoring.md` *describes*
+  the fence; `templates.py:_GATE_BEHAVIOR` **is** the fence. Every dispatched seat
+  would still have read the denied form, and the two surfaces would have
+  contradicted each other. Review caught it by **invoking `render()`** rather than
+  reading the playbook — the rule that a shipped command is verified by invoking
+  it, not by reading the module. Both surfaces are now corrected, and
+  `test_the_rendered_mission_fence_prescribes_no_denied_command` asserts against
+  rendered output so the code cannot drift from the docs again.
+
+  The issue proposed admitting `-C` when its target resolves inside a `file_write`
+  root, reusing `_git_worktree_hazard`'s containment check. **That is not what
+  shipped.** Three of the four playbook `git -C` sites are operator-run from the
+  root repo — the `for N in 1 2 3` refresh loop in `worktree-freshness.md`, quoted
+  again in `self-driving-loop-operations.md`, and a `.gitignore` check in
+  `p6-per-role-identities.md`. A **raw** operator terminal has no PreToolUse hook,
+  so those run there. An operator working through a Claude Code session in this
+  repo **is** hooked — `.claude/settings.json` matches every Bash call and there is
+  no operator/seat distinction anywhere in `hook_gate.py` or `shim.py` — and would
+  be denied on every `git -C` whenever `BST_L0_ENFORCE=1` **and** `BST_MANIFEST_PATH` is set (`_should_enforce` requires both, so a flag alone leaves the seat audit-only). The marker is
+  documentation for the guard test; the gate reads no marker. Loosening a fail-closed enforcement path to satisfy advice is changing
+  enforcement to match documentation rather than the reverse. **`-C` remains
+  unconditionally denied; no enforcement-path file was modified.** Tier: patch.
+
+  **A limit on the supporting evidence, stated rather than implied.**
+  `_default_seat_cwd` returns `<repo>/agents/<pane>` and passes it as `cwd=`, but
+  its only consumer is `SubprocessDispatcher` — the **Windows** default.
+  `TmuxDispatcher`, which `make_dispatcher` selects on Linux/WSL2 and which the
+  self-driving playbook mandates, sets **no cwd at all**; a pane's cwd is set by
+  whatever created it, which is outside this repo. So "a dispatched seat starts in
+  its own worktree" is established for one transport of two. It does not overturn
+  the decision — a seat with the wrong cwd is a reason to fix the pane, not to
+  loosen the gate — but the claim is now scoped where it is made.
+
+  **What the guard is, and what it gives up.** `tests/test_playbook_seat_commands.py`
+  scans ```` ```bash ```` fences in `knowledge/playbooks/` plus the rendered fence,
+  skipping any marked `<!-- context: operator -->`, and matches whole **lines**
+  against the relocating git options (`-C`, `--git-dir`, `--work-tree`).
+
+  An earlier design coupled it to `_bash_exec_hazard` through an extractor that
+  split shell operators, joined `\`-continuations, neutralised heredocs and
+  substituted placeholders, so that new gate rules would be inherited for free.
+  Measured across six review rounds it did the opposite: **the extractor handed
+  the gate spans that were not commands, and the gate answered `None` about
+  them.** `git / gh / uv run / python3 / git -C <path>` classifies clean — the
+  hazard stage reads `/` as the subcommand and stops walking before `-C` — so a
+  fence could prescribe the denied form under a green suite. Three laundering
+  paths were found that way, each inside the fix for the one before it, and one
+  edit deleted the module's primary test outright under an ignored `ruff` F821.
+
+  The line regex was measured head-to-head against that machinery on fifteen
+  spellings: **it catches four the machinery missed, misses none it caught, and
+  false-positives on nothing in the shipped fence** — at roughly an eighth of the
+  surface (182 lines against 324), with no corpus counts, no floors and no
+  extraction layer to be wrong. Per AGENTS.md § Lean Engineering that is rung ⑥
+  dressed as rung ⑤, corrected.
+
+  **What it gives up, stated rather than implied:** automatic inheritance of
+  future gate rules. The option list is hand-maintained, so
+  `test_the_denied_form_list_still_matches_the_gate` asserts every option named
+  here is still a live `_GIT_GLOBAL_HAZARDS` member and fails loudly when that
+  is owed. It also does **not** close #461's shape — `AGENTS.md:64` mandating
+  `gh api` is a capability-lookup question in inline prose, not a hazard in a
+  fence.
+
+
 ## [0.45.2] — 2026-08-08
 
 ### Fixed

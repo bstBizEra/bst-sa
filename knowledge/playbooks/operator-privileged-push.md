@@ -30,6 +30,7 @@ at the push. The **operator** then pushes that exact, unchanged commit using the
 **broker token** — `bst-sa-agent` (App **4028945**), which carries
 **`workflows:write` + `contents:write`** precisely for this hand-off:
 
+<!-- context: operator -->
 ```bash
 # 1. Mint a fresh broker token (stdout only — never written into keys/ or a log).
 BROKER_TOK="$(keys/agent-token.sh)"

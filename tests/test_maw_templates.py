@@ -979,6 +979,10 @@ def test_no_unrelated_modifications() -> None:
         # carries the same patterns so the protection survives its deletion.
         "keys/.gitignore",
         "tests/test_keys_are_ignored.py",
+        # fix(playbooks): #470 the mission fence prescribed a denied git form.
+        "tests/test_playbook_seat_commands.py",
+        # fix(playbooks): #470 worktree creation is operator work; fence marked.
+        "knowledge/playbooks/git-worktree-lifecycle.md",
     }
     anchor = frozenset({"src/bst_coffee/maw/templates.py"})
     if not files & anchor:

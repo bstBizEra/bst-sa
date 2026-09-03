@@ -29,6 +29,7 @@ The two that matter most here are the two never used: `lock` and `remove`.
 
 ## 2. Create it locked, in one step
 
+<!-- context: operator -->
 ```bash
 git worktree add --lock --reason "bst-sa seat 1 (fenced)" agents/1 <branch>
 ```
@@ -259,6 +260,11 @@ They are merged. The repo squash-merges, so branch commits are never ancestors o
 rather than the one a script needs — *did this content ship?* The working test is
 plumbing-shaped:
 
+> **Operator-run.** The pipeline is illustrative: a fenced seat may not run it
+> as written, because L0 denies shell `|` (AGENTS.md, bare-prefix rule). A seat
+> splits it into two calls.
+
+<!-- context: operator -->
 ```bash
 git diff --diff-filter=A --name-only origin/main..."$branch" \
   | while read -r f; do git cat-file -e "origin/main:$f" || echo "MISSING $f"; done
