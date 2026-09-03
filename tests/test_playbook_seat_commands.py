@@ -208,6 +208,15 @@ def _command_shaped(line: str) -> list[str]:
     for match in re.finditer(r"\b(?:git|gh|uv run|python3)\b[^,;.`]*", line):
         found.append(match.group(0).strip())
     return [f for f in found if GRANTED_PREFIX.match(f)]
+
+
+def test_no_seat_facing_playbook_command_uses_a_denied_git_form() -> None:
+    """The regression #470 fixed: a playbook prescribing a refused git form."""
+    offenders = [
+        f"{name}: {command}  ->  {reason}"
+        for name, command in _all_seat_commands()
+        if (reason := _inadmissible_reason(command)) is not None
+    ]
     assert not offenders, (
         "playbooks prescribe git forms a seat may not run:\n" + "\n".join(offenders)
     )
