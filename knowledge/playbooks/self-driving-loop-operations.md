@@ -231,8 +231,10 @@ pane 3 = REV (`agents/3`); the envelope's `agent` field is the pane number.
 > Don't resurrect it — drive through `TmuxDispatcher`.
 
 Plus the standing fence rules: no leading `cd`, and **`git -C` is denied too** — a
-seat's cwd is already its own worktree (`agents/<n>`), so run git there with no path
-prefix at all; `--body-file` for any URL/multi-line body; `git grep`, never bare
+seat runs git from the worktree its pane was launched in, with no path prefix at
+all. (`_default_seat_cwd` fixes that cwd for `SubprocessDispatcher`, the Windows
+default; `TmuxDispatcher` — the Linux/WSL2 default — inherits whatever created the
+pane, so this is a property of pane setup, not something the code guarantees.); `--body-file` for any URL/multi-line body; `git grep`, never bare
 `grep`.
 
 ---

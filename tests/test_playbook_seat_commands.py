@@ -1,7 +1,8 @@
 """No playbook may prescribe a git form the L0 gate refuses a seat (#470).
 
-`mission-authoring.md` handed every mission a FENCE line reading *"no leading cd
-(use git -C)"*, and `git -C` is denied by `_GIT_GLOBAL_HAZARDS` (#430). A seat that
+`maw/templates.py:_GATE_BEHAVIOR` — the fence `render()` emits into every mission
+preamble — read *"no leading cd (use git -C)"*, and `git -C` is denied by
+`_GIT_GLOBAL_HAZARDS` (#430). `mission-authoring.md` only documents that fence. A seat that
 followed the playbook was refused; a seat that reached for `cd` instead broke the
 same line's other half. Neither branch was compliant, and the rule sat in the
 loop's own operating procedure.
@@ -38,7 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PLAYBOOKS = REPO_ROOT / "knowledge" / "playbooks"
 
 #: Marks a fence as operator-run, from the root repo, outside the L0 hook.
-OPERATOR_MARKER = "context: operator"
+OPERATOR_MARKER = "<!-- context: operator -->"
 
 #: A line is a candidate only if it STARTS with a granted prefix — the same
 #: prefixes the FENCE line names. Prose mentioning `git` mid-sentence is not a
@@ -70,7 +71,9 @@ def _seat_commands(text: str) -> list[str]:
         look = index - 1
         while look >= 0 and not lines[look].strip():
             look -= 1
-        operator = look >= 0 and OPERATOR_MARKER in lines[look]
+        # Exact match, not a substring: prose merely mentioning the phrase must
+        # not exempt the fence that follows it.
+        operator = look >= 0 and lines[look].strip() == OPERATOR_MARKER
         index += 1
         body: list[str] = []
         while index < len(lines) and not lines[index].startswith("```"):
@@ -84,7 +87,11 @@ def _seat_commands(text: str) -> list[str]:
         joined: list[str] = []
         for raw in body:
             line = raw.strip()
-            if joined and joined[-1].endswith("\\"):
+            if (
+                joined
+                and joined[-1].endswith("\\")
+                and not joined[-1].lstrip().startswith("#")
+            ):
                 joined[-1] = joined[-1][:-1].rstrip() + " " + line
             else:
                 joined.append(line)
@@ -104,7 +111,7 @@ _HEREDOC = re.compile(r"<<-?\s*'?[A-Za-z_][A-Za-z_0-9]*'?")
 #: its own command and must be classified on its own; before this split,
 #: `git -C /etc status && echo done` was dropped as `shell_operator` and the
 #: denied `git -C` was never reached.
-_SEPARATORS = re.compile(r"\s(?:&&|\|\||\||;)\s")
+_SEPARATORS = re.compile(r"(?:&&|\|\||\||;)")
 
 
 def _substituted(command: str) -> str:
@@ -119,18 +126,24 @@ def _segments(command: str) -> list[str]:
     return [part.strip() for part in _SEPARATORS.split(command) if part.strip()]
 
 
-def _git_rule_reason(command: str) -> str | None:
-    """The `git_*` hazard a command trips, or None. Other reasons are ignored.
+def _inadmissible_reason(command: str) -> str | None:
+    """The reason a seat may not run this command, or None.
 
-    Every chained segment is classified separately. Checking the raw line let a
-    trailing `&& echo done` mask the denied `git -C` in front of it — the guard
-    reported PASS on the exact regression it exists to catch.
+    Asks the admissibility question directly — `_bash_exec_hazard(...) is not
+    None` — rather than a string proxy for it. The previous revision tested
+    `hazard.startswith("git_")`, which silently excluded `worktree_outside_fence`:
+    that reason is returned by `_git_hazard` itself and IS a git rule, it just
+    lacks the prefix. A live corpus offender passed because of it.
+
+    Every chained segment is classified separately, and the separators carry no
+    whitespace requirement — `git status; git -C /etc status` and
+    `git -C /etc status&&echo done` both escaped a `\\s`-anchored pattern.
     """
     for segment in _segments(_substituted(command)):
         if not GRANTED_PREFIX.match(segment):
             continue
         hazard = _bash_exec_hazard(segment, WRITE_ROOTS)
-        if hazard is not None and hazard.startswith("git_"):
+        if hazard is not None:
             return hazard
     return None
 
@@ -148,7 +161,7 @@ def test_no_seat_facing_playbook_command_uses_a_denied_git_form() -> None:
     offenders = [
         f"{name}: {command}  ->  {reason}"
         for name, command in _all_seat_commands()
-        if (reason := _git_rule_reason(command)) is not None
+        if (reason := _inadmissible_reason(command)) is not None
     ]
     assert not offenders, (
         "playbooks prescribe git forms a seat may not run:\n" + "\n".join(offenders)
@@ -183,7 +196,7 @@ def test_the_check_catches_a_reintroduced_git_dash_c() -> None:
     document = "```bash\ngit -C /opt/bst-sa/agents/1 fetch origin\n```\n"
     commands = _seat_commands(document)
     assert commands, "the synthetic fence was not parsed"
-    assert _git_rule_reason(commands[0]) == "git_global_option:-C"
+    assert _inadmissible_reason(commands[0]) == "git_global_option:-C"
 
 
 @pytest.mark.parametrize("blank_lines", [0, 1, 2, 3, 5])
@@ -239,12 +252,15 @@ def test_the_rendered_mission_fence_prescribes_no_denied_command() -> None:
     checked = 0
     for role in ("architect", "engineer", "reviewer"):
         rendered = render(template_for(role, issue=470, pr=None))
-        for quoted in re.findall(r"`([^`\n]+)`", rendered):
-            candidate = quoted.strip()
+        spans = re.findall(r"`([^`\n]+)`", rendered)
+        # Raw lines too. Backticks are typography: the same denied advice
+        # written without them was invisible to a backtick-only scan.
+        raw = [ln.strip().lstrip("-*").strip() for ln in rendered.splitlines()]
+        for candidate in (s.strip() for s in spans + raw):
             if not GRANTED_PREFIX.match(candidate):
                 continue
             checked += 1
-            reason = _git_rule_reason(candidate)
+            reason = _inadmissible_reason(candidate)
             assert reason is None, (
                 f"{role} mission fence prescribes {candidate!r} -> {reason}"
             )

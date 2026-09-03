@@ -29,6 +29,7 @@ The two that matter most here are the two never used: `lock` and `remove`.
 
 ## 2. Create it locked, in one step
 
+<!-- context: operator -->
 ```bash
 git worktree add --lock --reason "bst-sa seat 1 (fenced)" agents/1 <branch>
 ```

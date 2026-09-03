@@ -54,7 +54,9 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   23 of 25 extracted commands now classify cleanly (was 12 of 27); the residual 2
   are in `git-worktree-lifecycle.md`. An earlier draft of this entry called all 15
   then-unclassified commands *"pure extraction artifacts"* — **at least one was a
-  genuine denied form** (`git -c credential.helper='!f(){…}'`), now caught, with
+  genuine denied form** (`git -c credential.helper='!f(){…}'`) — the guard now
+  classifies it rather than dropping it, and it is **excluded** by an operator
+  marker rather than "caught", with
   its genuinely-operator fence marked. The module does **not** close #461's shape:
   `AGENTS.md:64` mandating `gh api` is a capability-lookup question, not a hazard
   one, and lives in inline prose rather than a fence. It reads only
