@@ -27,6 +27,9 @@ from bst_coffee.l0.shim import (
     _GIT_GLOBAL_BOOLEAN,
     _GIT_GLOBAL_QUERY,
     _GIT_GLOBAL_VALUED,
+    _WORKTREE_ADD_VALUED_LONG,
+    _WORKTREE_ADD_VALUED_SHORT,
+    _WORKTREE_END_OF_OPTIONS,
     SpentNonceLog,
     ToolShim,
     Verdict,
@@ -2770,3 +2773,156 @@ def test_a_legitimate_global_is_still_admissible(
     assert _bash_exec_hazard(denied_twin, _483_ROOTS) is not None, (
         f"twin no longer denies, so the ALLOW proves nothing: {denied_twin}"
     )
+
+
+# --- #482: an option VALUE was read as the worktree path --------------------
+#
+# `_git_worktree_hazard` skipped option NAMES but never their VALUES, and the
+# defect was live in both directions: `-b agents/1 /tmp/evil main` never
+# examined `/tmp/evil` (fail-open, and `-b` needs no `--lock`), while the repo's
+# own documented locked add was refused, naming a path that does not exist.
+#
+# This is a `parse-options` region, so unlike #483's top-level region it
+# abbreviates and clusters — hence the prefix rule and the reuse of
+# `_short_option_letters` / `_short_flag_value` rather than a third parser.
+
+_482_ROOTS = (os.path.abspath("/opt/bst-sa/agents/1"),)
+_482_ESCAPE = "worktree_outside_fence:" + os.path.abspath("/tmp/evil")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git worktree add --lock --reason /opt/bst-sa/agents/1 /tmp/evil HEAD",
+        "git worktree add --reason /opt/bst-sa/agents/1 /tmp/evil main",
+        "git worktree add -b agents/1 /tmp/evil main",
+        "git worktree add -B agents/1 /tmp/evil main",
+        "git worktree add -fb agents/1 /tmp/evil main",
+        "uv run git worktree add -b agents/1 /tmp/evil main",
+        "env FOO=1 git worktree add -b agents/1 /tmp/evil main",
+    ],
+)
+def test_an_option_value_is_not_mistaken_for_the_worktree_path(command: str) -> None:
+    """The reason must name the REAL path, not merely be a denial.
+
+    A bare `is not None` cannot distinguish this hazard from another, and it
+    cannot distinguish naming `/tmp/evil` from naming the option's value — which
+    is exactly the bug.
+    """
+    assert _bash_exec_hazard(command, _482_ROOTS) == _482_ESCAPE
+
+
+@pytest.mark.parametrize("abbrev", ["--r", "--re", "--reas", "--reaso", "--reason"])
+def test_an_abbreviated_valued_option_is_still_skipped(abbrev: str) -> None:
+    """git's `parse-options` accepts any unique prefix — measured, not assumed.
+
+    `git worktree add --r` answers "option `reason' requires a value", so an
+    exact-match table leaves `--lock --r <root> <escape>` fail-open. This is the
+    `--shallow-file` shape (#483) inside a subcommand region.
+    """
+    command = f"git worktree add --lock {abbrev} /opt/bst-sa/agents/1 /tmp/evil HEAD"
+    assert _bash_exec_hazard(command, _482_ROOTS) == _482_ESCAPE
+
+
+@pytest.mark.parametrize(
+    ("allowed", "escape_twin"),
+    [
+        (
+            'git worktree add --lock --reason "bst-sa seat 1 (fenced)" '
+            "/opt/bst-sa/agents/1 main",
+            'git worktree add --lock --reason "bst-sa seat 1 (fenced)" /tmp/evil main',
+        ),
+        (
+            "git worktree add -b feat/x /opt/bst-sa/agents/1 main",
+            "git worktree add -b feat/x /tmp/evil main",
+        ),
+        (
+            "git worktree add -B feat/x /opt/bst-sa/agents/1 main",
+            "git worktree add -B feat/x /tmp/evil main",
+        ),
+        (
+            "git worktree add -bfeat/x /opt/bst-sa/agents/1 main",
+            "git worktree add -bfeat/x /tmp/evil main",
+        ),
+        (
+            "git worktree add -fb feat/x /opt/bst-sa/agents/1 main",
+            "git worktree add -fb feat/x /tmp/evil main",
+        ),
+        (
+            "git worktree add --force /opt/bst-sa/agents/1/wt",
+            "git worktree add --force /tmp/evil",
+        ),
+        (
+            "git worktree add --lock /opt/bst-sa/agents/1/wt",
+            "git worktree add --lock /tmp/evil",
+        ),
+        (
+            "git worktree add --detach /opt/bst-sa/agents/1/wt main",
+            "git worktree add --detach /tmp/evil main",
+        ),
+        (
+            "git worktree add --lock --reason=x /opt/bst-sa/agents/1/wt",
+            "git worktree add --lock --reason=x /tmp/evil",
+        ),
+        (
+            "git worktree add /opt/bst-sa/agents/1/wt",
+            "git worktree add /tmp/evil",
+        ),
+    ],
+)
+def test_a_legitimate_worktree_add_is_still_allowed(
+    allowed: str, escape_twin: str
+) -> None:
+    """The ALLOW direction, each case paired with a twin that must DENY.
+
+    The first row is the command `knowledge/playbooks/git-worktree-lifecycle.md`
+    documents, matched by content rather than line number because #479 shifted
+    it. Before this change it was refused. An ALLOW produced by a walk that
+    never ran is indistinguishable from a correct one without the pairing.
+    """
+    assert _bash_exec_hazard(allowed, _482_ROOTS) is None, f"false deny: {allowed}"
+    assert _bash_exec_hazard(escape_twin, _482_ROOTS) == _482_ESCAPE, (
+        f"twin no longer denies, so the ALLOW proves nothing: {escape_twin}"
+    )
+
+
+@pytest.mark.parametrize("terminator", ["--", "--end-of-options"])
+def test_end_of_options_is_honoured(terminator: str) -> None:
+    """After the terminator the next token is the path, whatever it starts with.
+
+    Asserting the reason STRING is the point: before this change these already
+    denied, but named `/opt/bst-sa` — the commit-ish resolved as the candidate.
+    A verdict-only assertion would have passed against the bug.
+    """
+    command = f"git worktree add {terminator} /tmp/evil main"
+    assert _bash_exec_hazard(command, _482_ROOTS) == _482_ESCAPE
+
+
+def test_the_documented_locked_add_appears_once_in_the_playbook() -> None:
+    """Non-vacuity control for the ALLOW case above — pinned by content.
+
+    If the playbook stops carrying that invocation, the paired test is asserting
+    about a command nothing prescribes, and this fails rather than passing.
+    """
+    playbook = (
+        Path(__file__).resolve().parents[1]
+        / "knowledge"
+        / "playbooks"
+        / "git-worktree-lifecycle.md"
+    )
+    # Two lines carry `--reason`: the concrete invocation, and a checklist
+    # template (`--reason "<why>" <path> <branch>`). Only the concrete one is
+    # what the paired ALLOW case above asserts about, so match on its text.
+    matches = [
+        line
+        for line in playbook.read_text(encoding="utf-8").splitlines()
+        if "worktree add" in line and "bst-sa seat 1 (fenced)" in line
+    ]
+    assert len(matches) == 1, f"expected exactly one documented locked add: {matches}"
+
+
+def test_the_worktree_valued_option_tables_are_not_empty() -> None:
+    """An emptied table would make every test above pass vacuously."""
+    assert _WORKTREE_ADD_VALUED_LONG
+    assert _WORKTREE_ADD_VALUED_SHORT
+    assert _WORKTREE_END_OF_OPTIONS

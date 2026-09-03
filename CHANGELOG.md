@@ -3,6 +3,61 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.5] — 2026-09-03
+
+### Fixed
+
+- **The worktree fence read an option's value as the worktree path** (#482).
+  `_git_worktree_hazard` took the first token after `worktree add` that did not
+  begin with `-`, skipping option **names** but never their **values**. Live in
+  both directions:
+
+  - **fail-open** — `git worktree add -b agents/1 /tmp/evil main` read
+    `agents/1` as the path, resolved it inside the fence, and **never examined
+    `/tmp/evil`**. `-b` needs no `--lock` precondition and `agents/1` is a real
+    branch in this repo, so this was the *everyday* spelling of the escape. Real
+    git 2.34.1 creates the worktree at the escape path, `exit=0`.
+  - **false-deny** — `git worktree add --lock --reason "bst-sa seat 1 (fenced)"
+    <root> main` was refused, naming `/opt/bst-sa/bst-sa seat 1 (fenced)`, a
+    path that does not exist. That is the repo's own documented invocation, and
+    a denied-but-legitimate command is how fences get switched off.
+
+  The issue named only `--reason`, and its headline spelling is not even
+  executable — real git answers `fatal: --reason requires --lock`.
+
+  **This is a `parse-options` region, so #483's fix does not transfer.** git's
+  *top-level* region is exact-match and non-clustering, which is what made a
+  closed classification safe there. Measured here, all three properties fail:
+
+  ```
+  git worktree add --r              -> option `reason' requires a value
+  git worktree add -fb              -> switch `b' requires a value
+  git worktree add -bXBRANCH P HEAD -> exit 0, worktree created
+  ```
+
+  So a prefix of a valued long option is treated as that option, and short
+  options are read through the existing `_short_option_letters` /
+  `_short_flag_value` helpers — written for #466/#471 against exactly this
+  grammar — rather than a third hand-rolled parser.
+
+  **#484's table-free boundary rule was also rejected, on measurement.** That
+  walk hunts a *flag*, so over-skipping is fail-closed and free. This one hunts
+  a *positional*: over-skipping shifts the candidate onto the commit-ish, which
+  in this repo is routinely a branch named `agents/1` resolving **inside** the
+  fence. Scored on a 30-case table it came out **worse than no fix at all**.
+
+  `--` and `--end-of-options` now terminate the option region. Before, they were
+  walked past as ordinary dash-tokens, so `git worktree add -- /tmp/evil main`
+  denied while naming `/opt/bst-sa` — **correct by accident**, which is why every
+  test here asserts the reason string rather than the verdict.
+
+  Measured: 9 escape spellings refused naming the real path, 10 legitimate forms
+  allowed with zero false denies, each ALLOW paired with a twin that must DENY.
+  Reverting the walk turns 16 of 33 assertions red.
+
+  **Not closed here:** `git worktree move` is the same escape under a different
+  verb and remains open (#486) — the guard's condition is `tokens[2] != "add"`.
+
 ## [0.45.4] — 2026-09-03
 
 ### Fixed
