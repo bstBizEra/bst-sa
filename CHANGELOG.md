@@ -55,9 +55,10 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   `\`-continuations and classifies each shell-chained segment separately —
   without that, `git -C /etc status && echo done` was dropped as `shell_operator`
   and the guard **reported PASS on the exact regression it exists to catch**.
-  23 of 24 extracted commands classify cleanly under the raw hazard stage (was
-  12 of 27), all 24 are admissible once chained segments are split, and the
-  residual 1 is in `git-worktree-lifecycle.md`. An earlier draft of this entry called all 15
+  all 23 extracted commands classify cleanly at the raw hazard stage (was 12 of
+  27) and all 23 are admissible after chained segments are split — **no
+  residual**. The corpus shrank from 27 as genuinely-operator fences gained
+  markers; six fences now carry one. An earlier draft of this entry called all 15
   then-unclassified commands *"pure extraction artifacts"* — **at least one was a
   genuine denied form** (`git -c credential.helper='!f(){…}'`) — the guard now
   classifies it rather than dropping it, and it is **excluded** by an operator

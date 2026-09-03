@@ -18,7 +18,7 @@ asserts none of the rest trips a **git** rule. It asks ``_bash_exec_hazard(...) 
 and naming them is the point:** chained forms are split on shell operators, so
 ``shell_operator`` is unreachable by construction and is NOT asserted; and a
 segment not starting with a granted prefix is skipped. A piped recipe the gate
-refuses outright therefore reads clean here — `git-worktree-lifecycle.md:263` is
+refuses outright therefore reads clean here — `git-worktree-lifecycle.md:269` is
 such a line, and is operator-marked for that reason. An earlier revision claimed
 "no filter"; that was false in the opposite direction to the revision before it,
 which claimed a ``git_*`` filter the code had already dropped. An earlier revision tested ``hazard.startswith("git_")``
@@ -198,16 +198,21 @@ def _command_shaped(line: str) -> list[str]:
     denied command sits mid-sentence. Backticks are typography, so the bare
     spelling must be found too.
     """
-    # Strip parenthesised enumerations first. The fence's own first line reads
-    # "(git / gh / uv run / python3)", which is prose, not a command. Dropping
-    # every candidate that CONTAINED it was too broad: the bare-command regex
-    # spans a whole clause, so anything appended to that line was swallowed and
-    # discarded with it — a denied command could be laundered past this check.
-    line = re.sub(r"\([^)]*\)", " ", line)
+    # Do NOT strip parenthesised text. A previous revision did, to silence the
+    # fence's own enumeration "(git / gh / uv run / python3)" — and thereby went
+    # blind to the defect's ORIGINAL spelling, which #470 quotes verbatim:
+    # "no leading cd (use git -C);". The whole suite stayed green while render()
+    # handed every seat that exact instruction. A narrow false positive was
+    # traded for a wide false negative on this module's primary control.
+    #
+    # The real cause was span width, not parentheses: the bare-command regex ran
+    # to the end of the clause and swallowed the enumeration. Ending the span at
+    # ")" and an em dash keeps candidates short enough that the enumeration
+    # stands alone and is recognisable as prose by its " / " separators.
     found = [span.strip() for span in re.findall(r"`([^`\n]+)`", line)]
-    for match in re.finditer(r"\b(?:git|gh|uv run|python3)\b[^,;.`]*", line):
+    for match in re.finditer(r"\b(?:git|gh|uv run|python3)\b[^,;.`)—]*", line):
         found.append(match.group(0).strip())
-    return [f for f in found if GRANTED_PREFIX.match(f)]
+    return [f for f in found if GRANTED_PREFIX.match(f) and " / " not in f]
 
 
 def test_no_seat_facing_playbook_command_uses_a_denied_git_form() -> None:
