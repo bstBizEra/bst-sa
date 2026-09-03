@@ -10,6 +10,7 @@ from __future__ import annotations
 import fnmatch
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -2604,7 +2605,11 @@ def test_no_unrelated_modifications() -> None:
 # behavioural probe and the walk refuses an unrecognised global outright.
 
 _SHALLOW = "git --shallow-file s "
-_483_ROOTS = ("/opt/bst-sa/agents/1",)
+#: Normalised the way `_write_roots_of` normalises a grant. A raw POSIX
+#: literal false-denied on `windows-latest`, where the candidate resolves to
+#: `D:\\opt\\...` while the root stayed `/opt/...` and never matched — a defect
+#: in the fixture, not in the walk, and only CI could see it.
+_483_ROOTS = (os.path.abspath("/opt/bst-sa/agents/1"),)
 
 
 @pytest.mark.parametrize(
