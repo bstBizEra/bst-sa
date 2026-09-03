@@ -2586,6 +2586,8 @@ def test_no_unrelated_modifications() -> None:
         # carries the same patterns so the protection survives its deletion.
         "keys/.gitignore",
         "tests/test_keys_are_ignored.py",
+        # fix(l0): #481 file_write grants matched lexically; resolution stage.
+        "tests/test_l0_file_write_resolution.py",
     }
     anchor = frozenset({"src/bst_coffee/l0/shim.py"})
     if not files & anchor:

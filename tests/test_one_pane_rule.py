@@ -509,6 +509,8 @@ def test_no_unrelated_modifications() -> None:
         "tests/test_playbook_seat_commands.py",
         # fix(playbooks): #470 worktree creation is operator work; fence marked.
         "knowledge/playbooks/git-worktree-lifecycle.md",
+        # fix(l0): #481 file_write grants matched lexically; resolution stage.
+        "tests/test_l0_file_write_resolution.py",
     }
     anchor = frozenset({"AGENTS.md", "memory.md"})
     if not files & anchor:
