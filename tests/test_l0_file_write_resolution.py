@@ -139,8 +139,12 @@ def test_replacing_fnmatch_with_containment_would_widen_a_literal_grant() -> Non
     assert not fnmatch.fnmatch(_normalize_target(target), _normalize_target(pattern)), (
         "today's matcher already allows this, so the rejection has no basis"
     )
+    # `/`, not `os.sep`. This asserts a property of the REJECTED DESIGN over the
+    # POSIX-shaped grants this repo actually mints (`/opt/bst-sa/agents/N/...`),
+    # not a property of the host filesystem — on `windows-latest` `os.sep` is
+    # `\\` and the comparison silently stops meaning anything.
     containment_would_allow = target.startswith(
-        pattern.split("*", 1)[0].rstrip("/") + os.sep
+        pattern.split("*", 1)[0].rstrip("/") + "/"
     )
     assert containment_would_allow, "the rejected option is not the widening one"
 
