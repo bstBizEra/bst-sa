@@ -2770,3 +2770,129 @@ def test_a_legitimate_global_is_still_admissible(
     assert _bash_exec_hazard(denied_twin, _483_ROOTS) is not None, (
         f"twin no longer denies, so the ALLOW proves nothing: {denied_twin}"
     )
+
+
+# --- #484: an unlisted valued interpreter flag hid `-c` ---------------------
+#
+# The walk ended at the first bare token and stepped over a value only for
+# flags in `valued_flags`, so an UNLISTED valued flag ended it early and the
+# `-c` after it was never reached. Real python and bash executed the body.
+# `+O`/`+o` are valid valued bash options that a row could not even reach,
+# because the walk exited at `startswith("-")` before any table lookup.
+
+_484_ROOTS = (os.path.abspath("/opt/bst-sa/agents/1"),)
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (
+            "python3 --check-hash-based-pycs always -c 'import os'",
+            "inline_program_text:python3:-c",
+        ),
+        (
+            "python3 -W ignore --check-hash-based-pycs always -c 'import os'",
+            "inline_program_text:python3:-c",
+        ),
+        ("bash -O extglob -c 'id -un'", "inline_program_text:bash:-c"),
+        ("bash +O extglob -c 'id -un'", "inline_program_text:bash:-c"),
+        ("bash +o posix -c 'id -un'", "inline_program_text:bash:-c"),
+        ("sh +o errexit -c 'id -un'", "inline_program_text:sh:-c"),
+    ],
+)
+def test_an_unlisted_valued_interpreter_flag_does_not_hide_inline_text(
+    command: str, expected: str
+) -> None:
+    """The reason must equal what the un-prefixed form emits, not merely deny."""
+    assert _bash_exec_hazard(command, _484_ROOTS) == expected
+
+
+@pytest.mark.parametrize("prefix", ["+O extglob", "+o posix"])
+def test_a_plus_prefixed_option_region_is_still_an_option_region(prefix: str) -> None:
+    """`+` is a real option prefix for bash and dash.
+
+    A table row cannot reach these: the previous walk exited at
+    `startswith("-")` before any lookup, so `+O`/`+o` were never classified at
+    all. Control: the un-prefixed form must already deny in the same invocation.
+    """
+    assert _bash_exec_hazard("bash -c 'id -un'", _484_ROOTS) == (
+        "inline_program_text:bash:-c"
+    )
+    assert _bash_exec_hazard(f"bash {prefix} -c 'id -un'", _484_ROOTS) == (
+        "inline_program_text:bash:-c"
+    )
+
+
+@pytest.mark.parametrize(
+    "option", ["--not-a-real-python-option", "--another-unlisted-option"]
+)
+def test_an_unrecognised_interpreter_flag_cannot_terminate_the_walk(
+    option: str,
+) -> None:
+    """The structural half: no table has to be complete for the walk to be safe.
+
+    Control: the same unrecognised flag with NO `-c` after it must still ALLOW,
+    so this cannot pass by denying everything.
+    """
+    assert _bash_exec_hazard(f"python3 {option} v -c 'x'", _484_ROOTS) == (
+        "inline_program_text:python3:-c"
+    )
+    assert _bash_exec_hazard(f"python3 {option} v script.py", _484_ROOTS) is None
+
+
+@pytest.mark.parametrize("wrapper", ["uv run ", "env FOO=1 ", "timeout 5 "])
+def test_the_interpreter_bypass_is_closed_through_a_wrapper(wrapper: str) -> None:
+    """Control: the un-prefixed form through the same wrapper must already deny,
+    proving the #452 recursion is entered rather than the wrapper swallowing it.
+    """
+    assert _bash_exec_hazard(f"{wrapper}python3 -c 'x'", _484_ROOTS) == (
+        "inline_program_text:python3:-c"
+    )
+    assert (
+        _bash_exec_hazard(
+            f"{wrapper}python3 --check-hash-based-pycs always -c 'x'", _484_ROOTS
+        )
+        == "inline_program_text:python3:-c"
+    )
+
+
+@pytest.mark.parametrize(
+    ("allowed", "denied_twin"),
+    [
+        ("python3 scripts/x.py", "python3 -c 'x'"),
+        (
+            "python3 -m pytest -c setup.cfg",
+            "python3 -X dev --check-hash-based-pycs always -c 'x'",
+        ),
+        ("uv run python -m pytest -c setup.cfg", "uv run python -c 'x'"),
+        ("python3 -X dev scripts/x.py", "python3 -X dev -c 'x'"),
+        ("python3 -B scripts/x.py", "python3 -B -c 'x'"),
+        ("python3 -BEs scripts/x.py", "python3 -BEs -c 'x'"),
+        ("uv run pytest -q", "uv run python3 -c 'x'"),
+        ("uv run ruff check .", "uv run bash -c 'x'"),
+        ("bash scripts/x.sh -c y", "bash -c 'y'"),
+    ],
+)
+def test_a_legitimate_interpreter_invocation_is_still_admissible(
+    allowed: str, denied_twin: str
+) -> None:
+    """The ALLOW direction — the criterion that decides this change.
+
+    `python3 -m pytest -c setup.cfg` is the shim's own docstring example and a
+    live assertion elsewhere in this suite; without the `-m` terminator the
+    boundary rule denies it, so that pairing is the load-bearing one.
+    """
+    assert _bash_exec_hazard(allowed, _484_ROOTS) is None, f"false deny: {allowed}"
+    assert _bash_exec_hazard(denied_twin, _484_ROOTS) is not None, (
+        f"twin no longer denies, so the ALLOW proves nothing: {denied_twin}"
+    )
+
+
+def test_the_stdin_program_exclusion_is_unchanged() -> None:
+    """#454 owns `python -`; this change must not close it by accident."""
+    assert (
+        _bash_exec_hazard("uv run --project /opt/bst-sa python -", _484_ROOTS) is None
+    )
+    assert _bash_exec_hazard("python3 -c 'x'", _484_ROOTS) == (
+        "inline_program_text:python3:-c"
+    )
