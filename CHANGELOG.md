@@ -7,46 +7,59 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
 
 ### Fixed
 
-- **The playbooks prescribed `git -C`, and the gate refuses it** (#470). The FENCE
-  line in `mission-authoring.md` — pre-loaded into *every* mission — told each seat
-  "no leading cd (use git -C)", and `git -C` is denied by `_GIT_GLOBAL_HAZARDS`
-  (#430). A seat that followed the playbook was refused; a seat that reached for
-  `cd` broke the same line's other half. **Neither branch was compliant**, and the
-  rule sat in the loop's own operating procedure. Pre-existing on `main` since #430.
+- **The mission fence prescribed `git -C`, which the gate denies** (#470).
+  `maw/templates.py:_GATE_BEHAVIOR` — emitted by `render()` into every mission
+  preamble for all three roles, and dispatched by `bst-maw-drive` — read
+  *"no leading cd — use absolute paths or `git -C <path>`"*. `git -C` is refused
+  by `_GIT_GLOBAL_HAZARDS` (#430). A seat that followed the fence was refused; a
+  seat that reached for `cd` broke the same line's other half. Neither branch was
+  compliant, inside the loop's own operating procedure. Pre-existing since #430.
+
+  **The first revision of this fix rewrote the playbook that documents the fence
+  and left the code that emits it untouched.** `mission-authoring.md` *describes*
+  the fence; `templates.py:_GATE_BEHAVIOR` **is** the fence. Every dispatched seat
+  would still have read the denied form, and the two surfaces would have
+  contradicted each other. Review caught it by **invoking `render()`** rather than
+  reading the playbook — the rule that a shipped command is verified by invoking
+  it, not by reading the module. Both surfaces are now corrected, and
+  `test_the_rendered_mission_fence_prescribes_no_denied_command` asserts against
+  rendered output so the code cannot drift from the docs again.
 
   The issue proposed admitting `-C` when its target resolves inside a `file_write`
   root, reusing `_git_worktree_hazard`'s containment check. **That is not what
-  shipped, and the reason is that the premise was wrong.** The four `git -C` sites
-  are two populations, not one. Three are operator-run from the root repo — the
-  `for N in 1 2 3` refresh loop in `worktree-freshness.md` (labelled "as the
-  worktree owner") and quoted again in `self-driving-loop-operations.md`, plus a
-  `.gitignore` verification in `p6-per-role-identities.md`. Operator shells are not
-  hooked by L0, so those already run; a shell `for` loop would be refused for a seat
-  regardless of `-C`. Only the two seat-facing *advice* lines were broken.
+  shipped.** Three of the four playbook `git -C` sites are operator-run from the
+  root repo — the `for N in 1 2 3` refresh loop in `worktree-freshness.md`, quoted
+  again in `self-driving-loop-operations.md`, and a `.gitignore` check in
+  `p6-per-role-identities.md`. Operator shells are not hooked, so those already
+  ran. Loosening a fail-closed enforcement path to satisfy advice is changing
+  enforcement to match documentation rather than the reverse. **`-C` remains
+  unconditionally denied; no enforcement-path file was modified.** Tier: patch.
 
-  And a seat never needed `-C` at all: `maw/orchestrator.py:_default_seat_cwd`
-  returns `<repo>/agents/<pane>` and passes it as `cwd=`, so a dispatched seat
-  starts **in its own worktree**. `git -C /opt/bst-sa/agents/1 fetch origin` was
-  only ever a longer spelling of `git fetch origin`. Loosening a fail-closed
-  enforcement path to satisfy advice with no concrete need behind it would be
-  changing enforcement to match documentation rather than the reverse. **`-C`
-  remains unconditionally denied; no enforcement-path file was modified.** The
-  version tier dropped from minor to patch as a result.
+  **A limit on the supporting evidence, stated rather than implied.**
+  `_default_seat_cwd` returns `<repo>/agents/<pane>` and passes it as `cwd=`, but
+  its only consumer is `SubprocessDispatcher` — the **Windows** default.
+  `TmuxDispatcher`, which `make_dispatcher` selects on Linux/WSL2 and which the
+  self-driving playbook mandates, sets **no cwd at all**; a pane's cwd is set by
+  whatever created it, which is outside this repo. So "a dispatched seat starts in
+  its own worktree" is established for one transport of two. It does not overturn
+  the decision — a seat with the wrong cwd is a reason to fix the pane, not to
+  loosen the gate — but the claim is now scoped where it is made.
 
-  The two seat-facing lines now state the real rule, the three operator blocks
-  carry a machine-readable `<!-- context: operator -->` marker, and
-  `tests/test_playbook_seat_commands.py` asserts no unmarked fence prescribes a
-  refused git form.
-
-  **What the new test does not do.** It filters to `git_*` hazard reasons and
-  ignores `shell_operator` and `unparseable_command`, because a documentation line
-  carrying a heredoc, a continuation or a `<placeholder>` (which `shlex` reads as a
-  redirect) says nothing about whether a seat may run the real command — 15 of 27
-  extracted commands trip those two reasons as pure extraction artifacts. It also
-  does **not** close #461's shape: `AGENTS.md:64` mandating `gh api` is a
-  capability-lookup question, not a hazard one, and lives in inline-backtick prose
-  rather than a fence. That stays #461's own AC-4; this module is not evidence for
-  it.
+  **What the guard does and does not do.** `tests/test_playbook_seat_commands.py`
+  scans ```` ```bash ```` fences in `knowledge/playbooks/`, skipping any marked
+  `<!-- context: operator -->`, and asserts none trips a **git** rule. It joins
+  `\`-continuations and classifies each shell-chained segment separately —
+  without that, `git -C /etc status && echo done` was dropped as `shell_operator`
+  and the guard **reported PASS on the exact regression it exists to catch**.
+  23 of 25 extracted commands now classify cleanly (was 12 of 27); the residual 2
+  are in `git-worktree-lifecycle.md`. An earlier draft of this entry called all 15
+  then-unclassified commands *"pure extraction artifacts"* — **at least one was a
+  genuine denied form** (`git -c credential.helper='!f(){…}'`), now caught, with
+  its genuinely-operator fence marked. The module does **not** close #461's shape:
+  `AGENTS.md:64` mandating `gh api` is a capability-lookup question, not a hazard
+  one, and lives in inline prose rather than a fence. It reads only
+  `knowledge/playbooks/*.md`, only ```` ```bash ```` fences, and treats the
+  operator marker as an unaudited opt-out bounded by corpus-size floors.
 
 ## [0.45.2] — 2026-08-08
 

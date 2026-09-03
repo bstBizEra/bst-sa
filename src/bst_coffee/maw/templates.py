@@ -47,7 +47,8 @@ ROLES = ("architect", "engineer", "reviewer")
 # constraint that shapes the work is also a tested invariant of the templates.
 _GATE_BEHAVIOR: tuple[str, ...] = (
     "granted prefixes only (git / gh / uv run / python3) — no other executables",
-    "no leading `cd` — use absolute paths or `git -C <path>`",
+    "no leading `cd`; the `-C`, `--git-dir` and `--work-tree` git options are "
+    "denied too — run git from the worktree your pane was launched in",
     "`--body-file` for any URL or multi-line body — never inline it",
     "`git grep`, never bare `grep`",
 )

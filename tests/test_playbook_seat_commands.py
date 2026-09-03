@@ -78,23 +78,61 @@ def _seat_commands(text: str) -> list[str]:
             index += 1
         if operator:
             continue
+        # Join `\`-continuations first. A trailing backslash left the command
+        # truncated mid-quote, `shlex` returned `unparseable_command`, and the
+        # denied form on the joined line was never classified.
+        joined: list[str] = []
         for raw in body:
             line = raw.strip()
+            if joined and joined[-1].endswith("\\"):
+                joined[-1] = joined[-1][:-1].rstrip() + " " + line
+            else:
+                joined.append(line)
+        for line in joined:
             if line and not line.startswith("#") and GRANTED_PREFIX.match(line):
                 found.append(line)
     return found
 
 
+#: `<branch-name>` in a doc is a stand-in a human fills in — but `shlex` reads
+#: `<` as a redirect, so the whole command classified as `shell_operator` and
+#: was dropped. Same for heredoc openers.
+_PLACEHOLDER = re.compile(r"<[^<>\s]{1,40}>")
+_HEREDOC = re.compile(r"<<-?\s*'?[A-Za-z_][A-Za-z_0-9]*'?")
+
+#: Shell separators a documentation line may chain commands with. Each side is
+#: its own command and must be classified on its own; before this split,
+#: `git -C /etc status && echo done` was dropped as `shell_operator` and the
+#: denied `git -C` was never reached.
+_SEPARATORS = re.compile(r"\s(?:&&|\|\||\||;)\s")
+
+
 def _substituted(command: str) -> str:
     for token, value in PLACEHOLDERS.items():
         command = command.replace(token, value)
-    return command
+    command = _HEREDOC.sub("", command)
+    return _PLACEHOLDER.sub("PLACEHOLDER", command)
+
+
+def _segments(command: str) -> list[str]:
+    """The command and any commands chained onto it, each stripped."""
+    return [part.strip() for part in _SEPARATORS.split(command) if part.strip()]
 
 
 def _git_rule_reason(command: str) -> str | None:
-    """The `git_*` hazard a command trips, or None. Other reasons are ignored."""
-    hazard = _bash_exec_hazard(_substituted(command), WRITE_ROOTS)
-    return hazard if hazard is not None and hazard.startswith("git_") else None
+    """The `git_*` hazard a command trips, or None. Other reasons are ignored.
+
+    Every chained segment is classified separately. Checking the raw line let a
+    trailing `&& echo done` mask the denied `git -C` in front of it — the guard
+    reported PASS on the exact regression it exists to catch.
+    """
+    for segment in _segments(_substituted(command)):
+        if not GRANTED_PREFIX.match(segment):
+            continue
+        hazard = _bash_exec_hazard(segment, WRITE_ROOTS)
+        if hazard is not None and hazard.startswith("git_"):
+            return hazard
+    return None
 
 
 def _all_seat_commands() -> list[tuple[str, str]]:
@@ -125,13 +163,13 @@ def test_the_extractor_finds_the_known_commands() -> None:
     turn the check above into a vacuous pass.
     """
     commands = _all_seat_commands()
-    # 27 commands across 8 files at the time of writing. A `>= 15` floor let the
+    # 25 commands across 7 files at the time of writing. A `>= 15` floor let the
     # corpus lose 44% of itself and still read as clean — a partial measurement
     # that looks complete. Both floors sit just under the measured values, so a
     # real regression trips them while an ordinary playbook edit does not.
-    assert len(commands) >= 24, f"extractor found only {len(commands)} commands"
+    assert len(commands) >= 22, f"extractor found only {len(commands)} commands"
     files = {name for name, _ in commands}
-    assert len(files) >= 7, f"extractor read only {sorted(files)}"
+    assert len(files) >= 6, f"extractor read only {sorted(files)}"
     assert any(command.startswith("git ") for _, command in commands), (
         "no git command found — the parser is not reading the fences"
     )
@@ -180,3 +218,35 @@ def test_git_dash_capital_c_is_still_denied(command: str) -> None:
     tempted to admit, and admitting it is the change #470 rejected.
     """
     assert _bash_exec_hazard(command, WRITE_ROOTS) == "git_global_option:-C"
+
+
+def test_the_rendered_mission_fence_prescribes_no_denied_command() -> None:
+    """The fence a seat actually receives must not name a command the gate denies.
+
+    This is the surface the first revision of #470 missed. `mission-authoring.md`
+    *documents* the fence; `maw/templates.py:_GATE_BEHAVIOR` **is** the fence —
+    `render()` emits it into every mission preamble for all three roles, and
+    `bst-maw-drive` dispatches it. Rewriting the playbook while leaving the tuple
+    alone left every dispatched seat still reading "use `git -C <path>`", with the
+    playbook and the code then contradicting each other.
+
+    So this asserts against `render()` output, invoking the renderer rather than
+    reading the constant — the AGENTS.md rule that a shipped command is verified
+    by invoking it.
+    """
+    from bst_coffee.maw.templates import render, template_for
+
+    checked = 0
+    for role in ("architect", "engineer", "reviewer"):
+        rendered = render(template_for(role, issue=470, pr=None))
+        for quoted in re.findall(r"`([^`\n]+)`", rendered):
+            candidate = quoted.strip()
+            if not GRANTED_PREFIX.match(candidate):
+                continue
+            checked += 1
+            reason = _git_rule_reason(candidate)
+            assert reason is None, (
+                f"{role} mission fence prescribes {candidate!r} -> {reason}"
+            )
+    # Positive control: an empty sweep must not read as a clean one.
+    assert checked >= 3, f"only {checked} commands read out of the rendered fences"
