@@ -14,11 +14,11 @@ only ever a longer spelling of `git`. The advice was wrong, not the enforcement.
 
 **What this module checks, precisely.** It extracts commands from ```bash fences in
 `knowledge/playbooks/`, skips any fence marked ``<!-- context: operator -->``, and
-asserts none of the rest trips a **git** rule. It deliberately ignores
-``shell_operator`` and ``unparseable_command``: a documentation line carrying a
-heredoc, a trailing-backslash continuation or a `<placeholder>` (which `shlex`
-reads as a redirect) says nothing about whether a seat may run the real command. Filtering to
-``git_*`` reasons keeps every assertion about the thing under test.
+asserts none of the rest trips a **git** rule. It asks the admissibility question directly — ``_bash_exec_hazard(...) is not
+None`` — with no filter. An earlier revision tested ``hazard.startswith("git_")``
+as a proxy for "is this a git rule"; that silently excluded
+``worktree_outside_fence``, which ``_git_hazard`` itself returns, and a live
+corpus offender passed because of it.
 
 **What it does NOT check.** #461's shape — `AGENTS.md:64` mandating `gh api`, which
 no seat is *granted* — is a capability-lookup question, not a hazard question, and
@@ -29,6 +29,7 @@ here. That remains #461's own AC-4, and this module is not evidence for it.
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -107,11 +108,8 @@ def _seat_commands(text: str) -> list[str]:
 _PLACEHOLDER = re.compile(r"<[^<>\s]{1,40}>")
 _HEREDOC = re.compile(r"<<-?\s*'?[A-Za-z_][A-Za-z_0-9]*'?")
 
-#: Shell separators a documentation line may chain commands with. Each side is
-#: its own command and must be classified on its own; before this split,
-#: `git -C /etc status && echo done` was dropped as `shell_operator` and the
-#: denied `git -C` was never reached.
-_SEPARATORS = re.compile(r"(?:&&|\|\||\||;)")
+#: Shell operators that end one command and begin another.
+_OPERATORS = frozenset({"&&", "||", "|", ";", ";;", "&"})
 
 
 def _substituted(command: str) -> str:
@@ -122,8 +120,38 @@ def _substituted(command: str) -> str:
 
 
 def _segments(command: str) -> list[str]:
-    """The command and any commands chained onto it, each stripped."""
-    return [part.strip() for part in _SEPARATORS.split(command) if part.strip()]
+    """The command and any commands chained onto it, split QUOTE-AWARE.
+
+    A regex split is wrong in the expensive direction. `\\s`-anchored, it missed
+    `git status; git -C /etc status`; unanchored, it false-denied
+    `gh pr list --jq '.[] | .number'` and `git commit -m 'fix: a; then b'` — the
+    gate allows all three, and a denied-but-legitimate command is how fences get
+    switched off (AGENTS.md, v0.45.1 record).
+
+    `shlex` knows about quoting, so operators inside a quoted string are ordinary
+    characters. Segments are re-joined with `shlex.join`, which re-quotes, so the
+    hazard stage re-parses what the author actually wrote.
+    """
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        # Unbalanced quotes: cannot be reasoned about, so hand the raw line to
+        # the hazard stage and let IT say so, rather than inventing a split.
+        return [command]
+    out: list[str] = []
+    current: list[str] = []
+    for token in tokens:
+        if token in _OPERATORS:
+            if current:
+                out.append(shlex.join(current))
+                current = []
+        else:
+            current.append(token)
+    if current:
+        out.append(shlex.join(current))
+    return out or [command]
 
 
 def _inadmissible_reason(command: str) -> str | None:
@@ -156,6 +184,24 @@ def _all_seat_commands() -> list[tuple[str, str]]:
     ]
 
 
+def _command_shaped(line: str) -> list[str]:
+    """Command-shaped substrings of a fence line — backticked or bare.
+
+    Anchoring at line start missed the defect's real shape: the original fence
+    read "no leading cd — use absolute paths or `git -C <path>`", where the
+    denied command sits mid-sentence. Backticks are typography, so the bare
+    spelling must be found too.
+    """
+    found = [span.strip() for span in re.findall(r"`([^`\n]+)`", line)]
+    for match in re.finditer(r"\b(?:git|gh|uv run|python3)\b[^,;.`]*", line):
+        found.append(match.group(0).strip())
+    # " / " is prose enumeration, never a command: the fence's own first line
+    # lists the granted prefixes as "(git / gh / uv run / python3)". Excluding
+    # the shape rather than the line, so a real command is never exempted by
+    # sitting on a line that also enumerates.
+    return [f for f in found if GRANTED_PREFIX.match(f) and " / " not in f]
+
+
 def test_no_seat_facing_playbook_command_uses_a_denied_git_form() -> None:
     """The regression #470 fixed: a playbook prescribing a refused git form."""
     offenders = [
@@ -176,7 +222,7 @@ def test_the_extractor_finds_the_known_commands() -> None:
     turn the check above into a vacuous pass.
     """
     commands = _all_seat_commands()
-    # 25 commands across 7 files at the time of writing. A `>= 15` floor let the
+    # 24 commands across 7 files, measured at the tree that ships. A `>= 15` floor let the
     # corpus lose 44% of itself and still read as clean — a partial measurement
     # that looks complete. Both floors sit just under the measured values, so a
     # real regression trips them while an ordinary playbook edit does not.
@@ -238,31 +284,27 @@ def test_the_rendered_mission_fence_prescribes_no_denied_command() -> None:
 
     This is the surface the first revision of #470 missed. `mission-authoring.md`
     *documents* the fence; `maw/templates.py:_GATE_BEHAVIOR` **is** the fence —
-    `render()` emits it into every mission preamble for all three roles, and
-    `bst-maw-drive` dispatches it. Rewriting the playbook while leaving the tuple
-    alone left every dispatched seat still reading "use `git -C <path>`", with the
-    playbook and the code then contradicting each other.
+    `render()` emits it into every mission preamble for all three roles.
 
-    So this asserts against `render()` output, invoking the renderer rather than
-    reading the constant — the AGENTS.md rule that a shipped command is verified
-    by invoking it.
+    Two earlier versions of this test were vacuous and are pinned against here.
+    It read only backticked spans, so the identical advice without backticks was
+    invisible; and its positive control counted candidates from the whole render,
+    so **emptying `_GATE_BEHAVIOR` outright left it green**. It now asserts every
+    fence entry reaches the render, and scans each entry for command-shaped text
+    anywhere in the line, not only at its start.
     """
-    from bst_coffee.maw.templates import render, template_for
+    from bst_coffee.maw.templates import _GATE_BEHAVIOR, render, template_for
 
-    checked = 0
+    assert _GATE_BEHAVIOR, "the fence is empty — nothing is being asserted"
+
     for role in ("architect", "engineer", "reviewer"):
         rendered = render(template_for(role, issue=470, pr=None))
-        spans = re.findall(r"`([^`\n]+)`", rendered)
-        # Raw lines too. Backticks are typography: the same denied advice
-        # written without them was invisible to a backtick-only scan.
-        raw = [ln.strip().lstrip("-*").strip() for ln in rendered.splitlines()]
-        for candidate in (s.strip() for s in spans + raw):
-            if not GRANTED_PREFIX.match(candidate):
-                continue
-            checked += 1
-            reason = _inadmissible_reason(candidate)
-            assert reason is None, (
-                f"{role} mission fence prescribes {candidate!r} -> {reason}"
-            )
-    # Positive control: an empty sweep must not read as a clean one.
-    assert checked >= 3, f"only {checked} commands read out of the rendered fences"
+        for entry in _GATE_BEHAVIOR:
+            # Emptying or dropping a fence line must fail HERE, not silently
+            # reduce what the loop below has to look at.
+            assert entry in rendered, f"{role} render is missing fence line {entry!r}"
+            for candidate in _command_shaped(entry):
+                reason = _inadmissible_reason(candidate)
+                assert reason is None, (
+                    f"{role} mission fence prescribes {candidate!r} -> {reason}"
+                )
