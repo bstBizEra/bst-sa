@@ -55,6 +55,26 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioni
   allowed with zero false denies, each ALLOW paired with a twin that must DENY.
   Reverting the walk turns 16 of 33 assertions red.
 
+  **The table is pinned to the shipped git by a harvested probe.** CI pins no
+  git version, so `test_the_worktree_valued_option_table_matches_the_shipped_git`
+  re-probes at BUILD time every option the shipped git **advertises**, rather
+  than a hand-listed set: 8 long options on git 2.34.1 and 10 on git 2.54, both
+  returning the same answer — `--reason`, `-b`, `-B`. Two parsing details are
+  load-bearing. git ≥ 2.43 renders negatable options as `--[no-]force`, so a
+  pattern requiring a letter after the dashes silently harvests only the
+  synopsis line — **5 of 12 on git 2.54**, a domain that shrinks on newer git
+  while appearing to work. And `requires a value` is a translated gettext
+  string, so the probe pins `LC_ALL=C`. Both drift directions redden on
+  purpose: dropping `--reason` from the table (fail-open — the walk reads a
+  value as the path) and adding a boolean `--force` to it (over-skip onto the
+  commit-ish).
+
+  **What the guard does not cover, stated plainly:** an option git does not
+  advertise is invisible to it — the `--shallow-file` shape that let #483
+  through. Seeing those needs the 692-candidate string-table sweep the table
+  was derived with, which costs thousands of process spawns and stays a
+  derivation-time method. That residue has no test.
+
   **Not closed here:** `git worktree move` is the same escape under a different
   verb and remains open (#486) — the guard's condition is `tokens[2] != "add"`.
 

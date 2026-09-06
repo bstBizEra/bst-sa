@@ -1797,8 +1797,17 @@ def _git_config_hazard(tokens: list[str]) -> str | None:
 #: RESIDUE: **CI pins no git version** (`ci.yml` installs only `uv`), so this
 #: table ships against a git it was not derived from. That drift is detected
 #: at BUILD time by `test_the_worktree_valued_option_table_matches_the_shipped_git`,
-#: which probes the git actually present — not at gate time, because
+#: which re-probes every option this git ADVERTISES — not at gate time, because
 #: refusing at CI beats refusing a seat over a version nobody could probe.
+#:
+#: That guard is **not** this derivation re-run, and the difference matters. Its
+#: domain is git's own help output — 8 long options on 2.34.1, 10 on 2.54,
+#: against the 6 a hand-listed set carried — so it widens as git grows and it
+#: catches an advertised option changing arity in either direction. But an
+#: option git does NOT advertise is invisible to it: the `--shallow-file` shape
+#: that let #483 through. Closing that needs the string-table sweep above, whose
+#: 692 candidates cost thousands of process spawns, so it stays a derivation-time
+#: method and the unadvertised residue is **not covered by any test**.
 _WORKTREE_ADD_VALUED_LONG = frozenset({"--reason"})
 _WORKTREE_ADD_VALUED_SHORT = frozenset({"b", "B"})
 

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -3005,37 +3006,130 @@ def test_the_documented_cluster_forms_are_still_allowed(
         assert _bash_exec_hazard(twin, roots) is not None, f"twin allows: {twin}"
 
 
-@pytest.mark.skipif(shutil.which("git") is None, reason="git absent")
-def test_the_worktree_valued_option_table_matches_the_shipped_git() -> None:
-    """Anti-drift: the table was derived from git 2.34.1 by behavioural probe.
+def _probe_worktree_add_valued_options(repo: Path) -> tuple[set[str], list[str]]:
+    """Ask the SHIPPED git which `worktree add` options consume a value.
 
-    CI pins no git version, so this is the drift detector the plan promised and
-    the first revision did not ship. It probes the git actually present rather
-    than reading `-h`, because `repair` is absent from `git worktree -h` while
-    being a real verb (#486) — a help-derived table is incomplete by
-    construction.
+    The candidate domain is harvested from git's own advertised surface rather
+    than hand-listed, so it widens as git grows: 8 long options on git 2.34.1,
+    10 on git 2.54, against the 6 a fixed list carried.
 
-    Control: the probe must classify at least one option, so a git whose output
-    this cannot parse fails loudly instead of asserting nothing.
+    Two details are load-bearing and both were learned by getting them wrong:
+
+    * **`--[no-]` rendering.** git >= 2.43 prints negatable long options as
+      `--[no-]force`, so a pattern requiring a letter straight after the dashes
+      matches none of them and silently falls back to the five names in the
+      hand-written synopsis line. That is a domain which SHRINKS on newer git
+      while still looking like it works — measured: 5 of 12 advertised options
+      on git 2.54. The pattern accepts the `[no-]` infix explicitly.
+    * **Locale.** "requires a value" is a gettext string and IS translated, so
+      the probe pins `LC_ALL=C`. Without it a contributor on a non-English
+      locale gets a red suite whose message blames the option table.
+
+    Short candidates include the digits: git has an `OPTION_NUMBER` option type,
+    so `-1` is a legal short-option shape even though `worktree add` has none.
+
+    RESIDUE, stated rather than hidden: **an option git does not advertise is
+    invisible here.** That is exactly the `--shallow-file` shape that let #483
+    through, and this guard does not close it. The tables themselves were
+    derived by probing the binary's own string table — 692 candidates — which
+    does see unadvertised options; re-running that per build costs thousands of
+    process spawns, so the build-time guard covers the advertised surface and
+    the unadvertised residue stays with the derivation.
+
+    Probing is side-effect free: every call passes one option and no path, so
+    `parse-options` refuses before any worktree can be created. It runs in a
+    throwaway repo because it must run inside SOME repository — outside one,
+    git reports "not a git repository" before it reaches option parsing — and a
+    scratch repo carries no blast radius.
     """
-    valued: set[str] = set()
-    for option in ("--reason", "-b", "-B", "--force", "--detach", "--lock"):
-        probe = subprocess.run(
-            ["git", "worktree", "add", option],
+    env = {**os.environ, "LC_ALL": "C", "LC_MESSAGES": "C", "LANGUAGE": ""}
+
+    def _probe(*args: str) -> str:
+        run = subprocess.run(
+            ["git", *args],
             capture_output=True,
             text=True,
             check=False,
+            cwd=repo,
+            env=env,
         )
-        blob = probe.stdout + probe.stderr
+        return run.stdout + run.stderr
+
+    advertised = sorted(
+        {
+            f"--{name}"
+            for name in re.findall(
+                r"--(?:\[no-\])?([a-z][a-z0-9-]*)", _probe("worktree", "add", "-h")
+            )
+        }
+    )
+    candidates = advertised + [
+        f"-{char}" for char in string.ascii_letters + string.digits
+    ]
+    valued: set[str] = set()
+    for option in candidates:
+        blob = _probe("worktree", "add", option)
         if "requires a value" in blob or "requires an argument" in blob:
             valued.add(option)
-    assert valued, "the probe classified nothing — it cannot detect drift"
-    unexpected = {
-        option
-        for option in valued
-        if option.lstrip("-") not in _WORKTREE_ADD_VALUED_SHORT
-        and option not in _WORKTREE_ADD_VALUED_LONG
-    }
+    return valued, candidates
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git absent")
+def test_the_worktree_valued_option_table_matches_the_shipped_git(
+    tmp_path: Path,
+) -> None:
+    """Anti-drift: the tables were derived from git 2.34.1 by behavioural probe.
+
+    CI pins no git version (`ci.yml` installs only `uv`), so the tables ship
+    against a git they were not derived from. This re-probes git's advertised
+    `worktree add` surface at BUILD time and fails there on disagreement —
+    refusing at CI beats refusing a seat over a version nobody could probe.
+    Verified against git 2.34.1 and git 2.54.0, which return the same answer:
+    `--reason`, `-b`, `-B`.
+
+    What it does not do is see an option git does not advertise; the helper's
+    RESIDUE note says why, and #483 is the standing example of that shape.
+
+    Both drift directions are asserted, because #482 measured that they fail in
+    opposite and both-harmful ways. An OMITTED valued option leaves the walk
+    reading that option's value as the worktree path — the #482 fail-open. A
+    table entry this git does NOT treat as valued makes the walk over-skip onto
+    the commit-ish, which in this repo is routinely a branch resolving inside
+    the fence, and scored worse than no fix at all.
+    """
+    repo = tmp_path / "probe"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "init", "-q", "."], cwd=repo, check=True, capture_output=True
+    )
+    valued, candidates = _probe_worktree_add_valued_options(repo)
+
+    expected_long = set(_WORKTREE_ADD_VALUED_LONG)
+    expected = expected_long | {f"-{letter}" for letter in _WORKTREE_ADD_VALUED_SHORT}
+
+    missing_from_domain = expected_long - set(candidates)
+    assert not missing_from_domain, (
+        f"this git does not advertise {sorted(missing_from_domain)} in "
+        "`worktree add -h`, so the probe never put them to the binary — the "
+        "harvest pattern no longer matches this git's help format, or this git "
+        "predates the option"
+    )
+
+    assert valued, (
+        "the probe classified no option as valued — this git's error wording is "
+        "not `requires a value`/`requires an argument`, or the locale pin "
+        "failed. This is not evidence that no option takes a value"
+    )
+
+    unconfirmed = expected - valued
+    assert not unconfirmed, (
+        f"this git does not treat {sorted(unconfirmed)} as valued, but the table "
+        "says it does — the walk would over-skip that option's argument and land "
+        "on the commit-ish, which for a seat resolves inside its own fence"
+    )
+
+    unexpected = valued - expected
     assert not unexpected, (
-        f"this git reports valued options the table omits: {sorted(unexpected)}"
+        f"this git reports valued options the table omits: {sorted(unexpected)} — "
+        "the walk would read that option's value as the worktree path"
     )
