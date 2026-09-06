@@ -724,8 +724,22 @@ class ToolShim:
             return result
 
         normalized = _normalize_target(target)
+        # #481: set when a pattern matched lexically but the target resolved
+        # outside it, so the refusal can say WHY rather than looking identical
+        # to "no pattern matched". The audit ``event_type`` is derived from the
+        # verdict and stays ``capability_denied`` — the 17-subtype set is
+        # unchanged.
+        resolution_escaped = False
         for pattern in granted_targets:
             if fnmatch.fnmatch(normalized, _normalize_target(pattern)):
+                if tool == "file_write" and _file_write_escapes_resolved_root(
+                    target, pattern
+                ):
+                    # #481: matched lexically, resolves outside the grant. Try
+                    # the remaining patterns — a seat may hold several, and one
+                    # of them may legitimately grant the resolved location.
+                    resolution_escaped = True
+                    continue
                 # G2-R2-#13: check for an overrun lease before issuing a new one.
                 # An active lease past 2× its window means the prior wrapper
                 # crashed — the agent is in an unsafe state.
@@ -775,10 +789,15 @@ class ToolShim:
                 )
                 return result
 
-        # Capability granted but target didn't match any pattern (or list empty).
+        # Capability granted but target didn't match any pattern (or list empty),
+        # or every pattern it matched resolved outside its own grant (#481).
         result = ShimResult(
             verdict=Verdict.DENY,
-            reason="capability_denied",
+            reason=(
+                "file_write_outside_resolved_root"
+                if resolution_escaped
+                else "capability_denied"
+            ),
         )
         self._log_call(tool=tool, target=target, result=result)
         return result
@@ -1553,6 +1572,88 @@ _ALLOWED_DELEGATES = frozenset(
 #: allowlist consumes no depth — it is a basename test on tokens the walk has
 #: already reached — so #455 did not move this bound.
 _MAX_DELEGATE_DEPTH = 6
+
+
+def _resolved_prefix(pattern: str) -> str | None:
+    """A grant pattern's resolvable head, or None when it has no prefix.
+
+    Reduces a glob to the text before its first ``*`` — the same rule
+    ``_write_roots_of`` already applies — then resolves it. The reduction is
+    **total**: it is defined for every pattern including one with a mid-path
+    ``*``, and the head is weaker than the glob it came from **for a pattern
+    whose ``*`` begins a path segment** — the only shape this repo mints
+    (``<S>/*/sub/*`` reduces to ``<S>/``, which constrains less). For those, a
+    containment test on the head cannot contradict the glob; it can only remove
+    matches whose RESOLUTION escapes.
+
+    **The limit, measured rather than assumed away:** for a MID-SEGMENT ``*``
+    the implication does not hold. ``<root>1*`` matches ``<root>10/x.py``, whose
+    resolution does not escape, yet the head ``<root>1`` does not contain it, so
+    the stage refuses. That is fail-CLOSED, and the corpus has zero mid-segment
+    globs — but ``mint-manifest.py`` validates nothing, so the shape is
+    operator-mintable and the limit is stated rather than hidden.
+
+    A pattern with no head at all (``*``) returns None, making the caller a
+    no-op rather than a deny-all.
+    """
+    head = pattern.split("*", 1)[0]
+    if not head:
+        return None
+    return os.path.realpath(head)
+
+
+def _inside_resolved_root(target: str, root: str) -> bool:
+    """Whether ``target`` resolves inside ``root``, both fully resolved.
+
+    Symmetric by construction: a grant written through a symlink and a target
+    written through one must agree, or a fix for the escape becomes an
+    asymmetric false-DENY — the failure #478's own criteria exist to prevent.
+
+    Case is folded with `_normalize_target`, the same function the lexical
+    matcher before this one uses, so this stage is never stricter in the case
+    dimension than the stage it follows. `windows-latest` is in the CI matrix
+    and depends on that.
+    """
+    candidate = _normalize_target(os.path.realpath(target))
+    resolved_root = _normalize_target(root)
+    return candidate == resolved_root or candidate.startswith(
+        resolved_root.rstrip("/") + os.sep
+    )
+
+
+def _file_write_escapes_resolved_root(target: str, pattern: str) -> bool:
+    """Whether a lexically-matched `file_write` target resolves out of its grant.
+
+    `file_write` grants are matched with `fnmatch`, which is purely lexical, and
+    `*` crosses `/`. So a path routed through a symlink under a granted root
+    matched the grant while the bytes landed elsewhere (#481):
+
+        grant <S>/root/*   target <S>/root/link/x   ->  matched, resolved <S>/outside/x
+
+    This runs only AFTER a pattern matches lexically, and only for `file_write`,
+    so the DENY path does no filesystem I/O and a denied caller gains no timing
+    probe. An unresolvable path is a refusal, not an admission — the
+    `unparseable_command` precedent in this file: "I could not read it" is not
+    "it is safe."
+
+    What this does NOT do, and the residue note above says why at length:
+    `file_write` cannot constrain a CHILD process, so this does not contain a
+    seat. It makes the grants mean what they say for the calls this stage does
+    govern. Resolution is also at GATE time, not write time — `hook_gate` is a
+    PreToolUse advisor that exits, and the write happens in another process, so
+    there is no handle to carry across. That race is strictly smaller than the
+    residue already documented.
+    """
+    try:
+        root = _resolved_prefix(pattern)
+        if root is None:
+            return False  # no resolvable prefix: this stage asserts nothing
+        return not _inside_resolved_root(target, root)
+    except OSError:
+        # Both resolutions are inside the guard: an unreadable PATTERN is as
+        # unreasonable-about as an unreadable target, and letting either raise
+        # would turn a refusal into a crash on the enforcement path.
+        return True  # unreadable is not safe
 
 
 def _is_python_name(name: str) -> bool:

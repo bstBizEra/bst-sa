@@ -3,6 +3,71 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.7] — 2026-09-04
+
+### Fixed
+
+- **`file_write` grants were matched lexically, so a symlink under a granted
+  root was admitted** (#481). `_normalize_target` is `strip().casefold()` with
+  no path resolution, and `fnmatch`'s `*` crosses `/`. A path routed through a
+  symlink under a granted root matched the grant while the bytes landed
+  elsewhere:
+
+  ```
+  grant <S>/root/*
+  <S>/root/x        matched, resolves <S>/root/x        ALLOW   (control)
+  <S>/root/link/x   matched, resolves <S>/outside/x     ALLOW   <- the hole
+  <S>/outside/x     no match                            DENY    (control)
+  ```
+
+  `fnmatch` **stays** the primary matcher. A second stage is AND-ed after it,
+  for `file_write` only and only once a pattern has matched: reduce the pattern
+  to its head before the first `*` — the rule `_write_roots_of` already applies
+  — then `realpath` **both** head and target and require containment.
+
+  **Why that is well-defined where "resolve the pattern" is not.** The head
+  reduction is **total** — defined for every pattern including a mid-path `*` —
+  and weaker than the glob it came from **for a pattern whose `*` begins a path segment** (`<S>/*/sub/*` reduces to
+  `<S>/`, which constrains less). So the added stage can never contradict the
+  glob; it can only remove matches whose *resolution* escapes. **The limit:** for a **mid-segment** `*` the implication does not hold — `<root>1*` matches `<root>10/x.py`, whose resolution does not escape, yet the head `<root>1` does not contain it, so the stage refuses. Fail-**closed**, measured, and the corpus has zero such patterns — but `mint-manifest.py` validates nothing, so the shape is operator-mintable. The corpus makes
+  it moot in practice: **zero mid-path globs** across all tracked files, and all
+  three live manifests carry exactly `/opt/bst-sa/agents/N/*`.
+
+  **Two rejected designs are pinned by tests, because both are regressions.**
+  Replacing `fnmatch` with prefix containment **widens** every literal-path
+  grant — including the two the p6 playbook mints for ENGIN — from "this exact
+  path" to "this whole subtree": a fail-open shipped as a security fix. Running
+  the stage for every capability denies `git status`, `gh pr *` and
+  `mcp__gitea__*`, because their heads are not paths — it passes every
+  `file_write` unit test and takes all three seats down in deployment, the
+  #68-B3 shape.
+
+  Resolution is **lazy**: nothing runs until a pattern matches lexically, so the
+  DENY path does no filesystem I/O and gives a denied caller no timing probe. A
+  failed containment `continue`s to the remaining patterns — a seat may hold
+  several, and the p6 playbook mints two — and DENY is reached only when all
+  fail, carrying the distinct reason `file_write_outside_resolved_root`. The
+  audit `event_type` is derived from the verdict and stays `capability_denied`;
+  the 17-subtype set is unchanged.
+
+  An `OSError` from **either** resolution is a refusal, not an admission — the
+  `unparseable_command` precedent. Both resolutions sit inside the guard: an
+  unreadable *pattern* is as unreasonable-about as an unreadable target, and
+  letting either raise would turn a refusal into a crash on the enforcement
+  path.
+
+  The containment predicate is extracted as `_inside_resolved_root` so #478 can
+  call it rather than deriving the comparison a third time. Without that, #478's
+  `realpath` fix would silently cover `git worktree add` only, and neither PR's
+  tests could detect it.
+
+  **What this does not do.** `file_write` cannot constrain a child process — see
+  the residue note in `shim.py` — so this does not contain a seat; it makes the
+  grants mean what they say for the calls this stage governs. Resolution is at
+  **gate** time, not write time: `hook_gate` is a `PreToolUse` advisor that
+  exits, and the write happens in another process, so no handle can be carried
+  across. That race is strictly smaller than the residue already documented.
+
 ## [0.45.4] — 2026-09-03
 
 ### Fixed
