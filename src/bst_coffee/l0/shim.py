@@ -1773,6 +1773,52 @@ def _git_config_hazard(tokens: list[str]) -> str | None:
     return None
 
 
+#: `git worktree add` options that consume a following token (#482). Derived
+#: from git 2.34.1 by behavioural probe — 692 candidates harvested from git's
+#: own string table plus all 52 letters, each run against `git worktree add` —
+#: NOT from `-h`. Here the probe AGREES with `-h`, which is only knowable by
+#: probing: #483's `--shallow-file` was absent from git's own usage string.
+#:
+#: The probe also found the two properties `-h` is silent about, and they are
+#: why a flat exact-match list is not enough. This is a `parse-options` region,
+#: so unlike git's top-level region (#483) it **abbreviates** and **clusters**:
+#:
+#:     git worktree add --r              -> option `reason' requires a value
+#:     git worktree add -fb              -> switch `b' requires a value
+#:     git worktree add -bXBRANCH P HEAD -> exit 0, worktree created
+#:
+#: So a prefix of a valued long option is treated as that option, and short
+#: options are read through `_short_option_letters` / `_short_flag_value`
+#: rather than by a third hand-rolled parser — walking the cluster
+#: left-to-right and stopping at the FIRST valued letter, because git takes
+#: the rest of the token as that letter's value. Testing the letters
+#: independently made `-bB` skip a token it must not.
+#:
+#: RESIDUE: **CI pins no git version** (`ci.yml` installs only `uv`), so this
+#: table ships against a git it was not derived from. That drift is detected
+#: at BUILD time by `test_the_worktree_valued_option_table_matches_the_shipped_git`,
+#: which re-probes every option this git ADVERTISES — not at gate time, because
+#: refusing at CI beats refusing a seat over a version nobody could probe.
+#:
+#: That guard is **not** this derivation re-run, and the difference matters. Its
+#: domain is git's own help output — 8 long options on 2.34.1, 10 on 2.54,
+#: against the 6 a hand-listed set carried — so it widens as git grows and it
+#: catches an advertised option changing arity in either direction. But an
+#: option git does NOT advertise is invisible to it: the `--shallow-file` shape
+#: that let #483 through. Closing that needs the string-table sweep above, whose
+#: 692 candidates cost thousands of process spawns, so it stays a derivation-time
+#: method and the unadvertised residue is **not covered by any test**.
+_WORKTREE_ADD_VALUED_LONG = frozenset({"--reason"})
+_WORKTREE_ADD_VALUED_SHORT = frozenset({"b", "B"})
+
+#: `--` and `--end-of-options` end the option region: the next token is the path
+#: whatever it starts with. Real git honours both. Before this, they were walked
+#: past as ordinary dash-tokens, so `git worktree add -- /tmp/evil` resolved the
+#: COMMIT-ISH as the candidate — a DENY that was correct by accident and named
+#: the wrong path, which is why the test asserts the reason string.
+_WORKTREE_END_OF_OPTIONS = frozenset({"--", "--end-of-options"})
+
+
 def _git_worktree_hazard(tokens: list[str], write_roots: tuple[str, ...]) -> str | None:
     """A `git worktree add` whose path escapes every ``file_write`` grant.
 
@@ -1789,17 +1835,77 @@ def _git_worktree_hazard(tokens: list[str], write_roots: tuple[str, ...]) -> str
         return None
     if not write_roots:
         return None
-    for token in tokens[3:]:
-        if token.startswith("-"):
+    index = _worktree_add_path_index(tokens)
+    if index is None:
+        return None
+    candidate = os.path.abspath(tokens[index])
+    if any(
+        candidate == root or candidate.startswith(root.rstrip("/") + os.sep)
+        for root in write_roots
+    ):
+        return None
+    return f"worktree_outside_fence:{candidate}"
+
+
+def _worktree_add_path_index(tokens: list[str]) -> int | None:
+    """Index of the worktree PATH in `git worktree add …`, or None.
+
+    The previous walk took the first token not starting with `-`, skipping
+    option NAMES but never their VALUES (#482). Both directions were live:
+
+    * **fail-open** — `worktree add -b agents/1 /tmp/evil main` read `agents/1`
+      as the path, resolved it inside the fence, and never examined `/tmp/evil`.
+      `-b` needs no `--lock` precondition and `agents/1` is a real branch here,
+      so this was the everyday spelling of the escape.
+    * **false-deny** — `worktree add --lock --reason "bst-sa seat 1 (fenced)"
+      <root> main` refused, naming `/opt/bst-sa/bst-sa seat 1 (fenced)`, a path
+      that does not exist. That is the repo's own documented invocation, and a
+      denied-but-legitimate command is how fences get switched off.
+
+    Deliberately NOT #484's table-free boundary rule: that walk hunts a *flag*,
+    so over-skipping is fail-closed and free. This one hunts a *positional*, so
+    over-skipping shifts the candidate onto the commit-ish — which in this repo
+    is routinely a branch named `agents/1`, resolving INSIDE the fence. Measured
+    on a 30-case table it scored worse than no fix at all.
+    """
+    index = 3
+    while index < len(tokens):
+        token = tokens[index]
+        if token in _WORKTREE_END_OF_OPTIONS:
+            index += 1
+            break  # the next token is the path, whatever it starts with
+        if token.startswith("--"):
+            name = token.split("=", 1)[0]
+            if "=" not in token and any(
+                option.startswith(name) for option in _WORKTREE_ADD_VALUED_LONG
+            ):
+                index += 1  # the value is a separate token; skip it
+            index += 1
             continue
-        candidate = os.path.abspath(token)
-        if any(
-            candidate == root or candidate.startswith(root.rstrip("/") + os.sep)
-            for root in write_roots
-        ):
-            return None
-        return f"worktree_outside_fence:{candidate}"
-    return None
+        if token.startswith("-"):
+            letters = _short_option_letters(token)
+            for letter in letters:
+                if letter not in _WORKTREE_ADD_VALUED_SHORT:
+                    continue
+                # git's parse-options: the FIRST valued letter in a cluster
+                # consumes the REST of the token as its value, or the next token
+                # when it is the last character. Everything after it is that
+                # value, not more option letters.
+                #
+                # Testing the valued letters independently was a fail-open in a
+                # spelling `main` refuses: for `-bB`, `b` correctly reported the
+                # attached value "B", but the loop went on to test `B`, whose
+                # value is "", and skipped a token — landing the walk on the
+                # commit-ish, which for a seat resolves inside its own fence.
+                # `-Bweb`, `-Blib`, `-bSUB` are the same shape, and they are
+                # ordinary branch names.
+                if _short_flag_value(token, letter) == "":
+                    index += 1  # value is the NEXT token; attached needs no skip
+                break
+            index += 1
+            continue
+        break
+    return index if index < len(tokens) else None
 
 
 def _short_option_letters(token: str) -> str:

@@ -12,6 +12,8 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,9 @@ from bst_coffee.l0.shim import (
     _GIT_GLOBAL_BOOLEAN,
     _GIT_GLOBAL_QUERY,
     _GIT_GLOBAL_VALUED,
+    _WORKTREE_ADD_VALUED_LONG,
+    _WORKTREE_ADD_VALUED_SHORT,
+    _WORKTREE_END_OF_OPTIONS,
     SpentNonceLog,
     ToolShim,
     Verdict,
@@ -2769,4 +2774,362 @@ def test_a_legitimate_global_is_still_admissible(
     assert _bash_exec_hazard(allowed, _483_ROOTS) is None, f"false deny: {allowed}"
     assert _bash_exec_hazard(denied_twin, _483_ROOTS) is not None, (
         f"twin no longer denies, so the ALLOW proves nothing: {denied_twin}"
+    )
+
+
+# --- #482: an option VALUE was read as the worktree path --------------------
+#
+# `_git_worktree_hazard` skipped option NAMES but never their VALUES, and the
+# defect was live in both directions: `-b agents/1 /tmp/evil main` never
+# examined `/tmp/evil` (fail-open, and `-b` needs no `--lock`), while the repo's
+# own documented locked add was refused, naming a path that does not exist.
+#
+# This is a `parse-options` region, so unlike #483's top-level region it
+# abbreviates and clusters — hence the prefix rule and the reuse of
+# `_short_option_letters` / `_short_flag_value` rather than a third parser.
+
+_482_ROOTS = (os.path.abspath("/opt/bst-sa/agents/1"),)
+_482_ESCAPE = "worktree_outside_fence:" + os.path.abspath("/tmp/evil")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git worktree add --lock --reason /opt/bst-sa/agents/1 /tmp/evil HEAD",
+        "git worktree add --reason /opt/bst-sa/agents/1 /tmp/evil main",
+        "git worktree add -b agents/1 /tmp/evil main",
+        "git worktree add -B agents/1 /tmp/evil main",
+        "git worktree add -fb agents/1 /tmp/evil main",
+        "uv run git worktree add -b agents/1 /tmp/evil main",
+        "env FOO=1 git worktree add -b agents/1 /tmp/evil main",
+    ],
+)
+def test_an_option_value_is_not_mistaken_for_the_worktree_path(command: str) -> None:
+    """The reason must name the REAL path, not merely be a denial.
+
+    A bare `is not None` cannot distinguish this hazard from another, and it
+    cannot distinguish naming `/tmp/evil` from naming the option's value — which
+    is exactly the bug.
+    """
+    assert _bash_exec_hazard(command, _482_ROOTS) == _482_ESCAPE
+
+
+@pytest.mark.parametrize("abbrev", ["--r", "--re", "--reas", "--reaso", "--reason"])
+def test_an_abbreviated_valued_option_is_still_skipped(abbrev: str) -> None:
+    """git's `parse-options` accepts any unique prefix — measured, not assumed.
+
+    `git worktree add --r` answers "option `reason' requires a value", so an
+    exact-match table leaves `--lock --r <root> <escape>` fail-open. This is the
+    `--shallow-file` shape (#483) inside a subcommand region.
+    """
+    command = f"git worktree add --lock {abbrev} /opt/bst-sa/agents/1 /tmp/evil HEAD"
+    assert _bash_exec_hazard(command, _482_ROOTS) == _482_ESCAPE
+
+
+@pytest.mark.parametrize(
+    ("allowed", "escape_twin"),
+    [
+        (
+            'git worktree add --lock --reason "bst-sa seat 1 (fenced)" '
+            "/opt/bst-sa/agents/1 main",
+            'git worktree add --lock --reason "bst-sa seat 1 (fenced)" /tmp/evil main',
+        ),
+        (
+            "git worktree add -b feat/x /opt/bst-sa/agents/1 main",
+            "git worktree add -b feat/x /tmp/evil main",
+        ),
+        (
+            "git worktree add -B feat/x /opt/bst-sa/agents/1 main",
+            "git worktree add -B feat/x /tmp/evil main",
+        ),
+        (
+            "git worktree add -bfeat/x /opt/bst-sa/agents/1 main",
+            "git worktree add -bfeat/x /tmp/evil main",
+        ),
+        (
+            "git worktree add -fb feat/x /opt/bst-sa/agents/1 main",
+            "git worktree add -fb feat/x /tmp/evil main",
+        ),
+        (
+            "git worktree add --force /opt/bst-sa/agents/1/wt",
+            "git worktree add --force /tmp/evil",
+        ),
+        (
+            "git worktree add --lock /opt/bst-sa/agents/1/wt",
+            "git worktree add --lock /tmp/evil",
+        ),
+        (
+            "git worktree add --detach /opt/bst-sa/agents/1/wt main",
+            "git worktree add --detach /tmp/evil main",
+        ),
+        (
+            "git worktree add --lock --reason=x /opt/bst-sa/agents/1/wt",
+            "git worktree add --lock --reason=x /tmp/evil",
+        ),
+        (
+            "git worktree add /opt/bst-sa/agents/1/wt",
+            "git worktree add /tmp/evil",
+        ),
+    ],
+)
+def test_a_legitimate_worktree_add_is_still_allowed(
+    allowed: str, escape_twin: str
+) -> None:
+    """The ALLOW direction, each case paired with a twin that must DENY.
+
+    The first row is the command `knowledge/playbooks/git-worktree-lifecycle.md`
+    documents, matched by content rather than line number because #479 shifted
+    it. Before this change it was refused. An ALLOW produced by a walk that
+    never ran is indistinguishable from a correct one without the pairing.
+    """
+    assert _bash_exec_hazard(allowed, _482_ROOTS) is None, f"false deny: {allowed}"
+    assert _bash_exec_hazard(escape_twin, _482_ROOTS) == _482_ESCAPE, (
+        f"twin no longer denies, so the ALLOW proves nothing: {escape_twin}"
+    )
+
+
+@pytest.mark.parametrize("terminator", ["--", "--end-of-options"])
+def test_end_of_options_is_honoured(terminator: str) -> None:
+    """After the terminator the next token is the path, whatever it starts with.
+
+    Asserting the reason STRING is the point: before this change these already
+    denied, but named `/opt/bst-sa` — the commit-ish resolved as the candidate.
+    A verdict-only assertion would have passed against the bug.
+    """
+    command = f"git worktree add {terminator} /tmp/evil main"
+    assert _bash_exec_hazard(command, _482_ROOTS) == _482_ESCAPE
+
+
+def test_the_documented_locked_add_appears_once_in_the_playbook() -> None:
+    """Non-vacuity control for the ALLOW case above — pinned by content.
+
+    If the playbook stops carrying that invocation, the paired test is asserting
+    about a command nothing prescribes, and this fails rather than passing.
+    """
+    playbook = (
+        Path(__file__).resolve().parents[1]
+        / "knowledge"
+        / "playbooks"
+        / "git-worktree-lifecycle.md"
+    )
+    # Two lines carry `--reason`: the concrete invocation, and a checklist
+    # template (`--reason "<why>" <path> <branch>`). Only the concrete one is
+    # what the paired ALLOW case above asserts about, so match on its text.
+    matches = [
+        line
+        for line in playbook.read_text(encoding="utf-8").splitlines()
+        if "worktree add" in line and "bst-sa seat 1 (fenced)" in line
+    ]
+    assert len(matches) == 1, f"expected exactly one documented locked add: {matches}"
+
+
+def test_the_worktree_valued_option_tables_are_not_empty() -> None:
+    """An emptied table would make every test above pass vacuously."""
+    assert _WORKTREE_ADD_VALUED_LONG
+    assert _WORKTREE_ADD_VALUED_SHORT
+    assert _WORKTREE_END_OF_OPTIONS
+
+
+# --- #482 follow-up: the cluster walk must stop at the FIRST valued letter ---
+#
+# Testing the valued letters independently was a fail-open in a spelling `main`
+# refuses. For `-bB`, `b` correctly reports the attached value "B", but the loop
+# went on to test `B`, whose value is "", and skipped a token — landing the walk
+# on the commit-ish, which for a seat resolves INSIDE its own fence. `-Bweb`,
+# `-Blib`, `-bSUB` are the same shape, and they are ordinary branch names.
+#
+# The bug is cwd-dependent: the commit-ish only resolves inside the fence when
+# the process cwd IS the seat worktree, which is what it is in deployment. Every
+# test below therefore pins the cwd rather than inheriting the runner's.
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git worktree add -bB /tmp/evil main",
+        "git worktree add -Bweb /tmp/evil main",
+        "git worktree add -Blib /tmp/evil main",
+        "git worktree add -bSUB /tmp/evil main",
+        "git worktree add -fbB2 /tmp/evil main",
+    ],
+)
+def test_a_clustered_valued_letter_does_not_swallow_the_path(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An attached value must not be re-read as a second valued option.
+
+    Control: the same command from a cwd OUTSIDE the fence must also deny, so a
+    green result cannot come from the commit-ish happening to resolve outside.
+    """
+    root = tmp_path / "seat"
+    root.mkdir()
+    roots = (os.path.abspath(str(root)),)
+    monkeypatch.chdir(root)
+    assert _bash_exec_hazard(command, roots) == "worktree_outside_fence:" + (
+        os.path.abspath("/tmp/evil")
+    )
+    monkeypatch.chdir(tmp_path)
+    assert _bash_exec_hazard(command, roots) is not None
+
+
+def test_the_documented_cluster_forms_are_still_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The separated-value spellings the fix exists for must still work.
+
+    Paired with escape twins so an ALLOW from a walk that never ran is
+    distinguishable from a correct one.
+    """
+    root = tmp_path / "seat"
+    root.mkdir()
+    roots = (os.path.abspath(str(root)),)
+    monkeypatch.chdir(root)
+    for allowed, twin in [
+        (
+            f"git worktree add -b feat/x {root} main",
+            "git worktree add -b feat/x /tmp/evil main",
+        ),
+        (
+            f"git worktree add -B feat/x {root} main",
+            "git worktree add -B feat/x /tmp/evil main",
+        ),
+        (
+            f"git worktree add -bfeat/x {root} main",
+            "git worktree add -bfeat/x /tmp/evil main",
+        ),
+        (
+            f"git worktree add -fb feat/x {root} main",
+            "git worktree add -fb feat/x /tmp/evil main",
+        ),
+    ]:
+        assert _bash_exec_hazard(allowed, roots) is None, f"false deny: {allowed}"
+        assert _bash_exec_hazard(twin, roots) is not None, f"twin allows: {twin}"
+
+
+def _probe_worktree_add_valued_options(repo: Path) -> tuple[set[str], list[str]]:
+    """Ask the SHIPPED git which `worktree add` options consume a value.
+
+    The candidate domain is harvested from git's own advertised surface rather
+    than hand-listed, so it widens as git grows: 8 long options on git 2.34.1,
+    10 on git 2.54, against the 6 a fixed list carried.
+
+    Two details are load-bearing and both were learned by getting them wrong:
+
+    * **`--[no-]` rendering.** git >= 2.43 prints negatable long options as
+      `--[no-]force`, so a pattern requiring a letter straight after the dashes
+      matches none of them and silently falls back to the five names in the
+      hand-written synopsis line. That is a domain which SHRINKS on newer git
+      while still looking like it works — measured: 5 of 12 advertised options
+      on git 2.54. The pattern accepts the `[no-]` infix explicitly.
+    * **Locale.** "requires a value" is a gettext string and IS translated, so
+      the probe pins `LC_ALL=C`. Without it a contributor on a non-English
+      locale gets a red suite whose message blames the option table.
+
+    Short candidates include the digits: git has an `OPTION_NUMBER` option type,
+    so `-1` is a legal short-option shape even though `worktree add` has none.
+
+    RESIDUE, stated rather than hidden: **an option git does not advertise is
+    invisible here.** That is exactly the `--shallow-file` shape that let #483
+    through, and this guard does not close it. The tables themselves were
+    derived by probing the binary's own string table — 692 candidates — which
+    does see unadvertised options; re-running that per build costs thousands of
+    process spawns, so the build-time guard covers the advertised surface and
+    the unadvertised residue stays with the derivation.
+
+    Probing is side-effect free: every call passes one option and no path, so
+    `parse-options` refuses before any worktree can be created. It runs in a
+    throwaway repo because it must run inside SOME repository — outside one,
+    git reports "not a git repository" before it reaches option parsing — and a
+    scratch repo carries no blast radius.
+    """
+    env = {**os.environ, "LC_ALL": "C", "LC_MESSAGES": "C", "LANGUAGE": ""}
+
+    def _probe(*args: str) -> str:
+        run = subprocess.run(
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=repo,
+            env=env,
+        )
+        return run.stdout + run.stderr
+
+    advertised = sorted(
+        {
+            f"--{name}"
+            for name in re.findall(
+                r"--(?:\[no-\])?([a-z][a-z0-9-]*)", _probe("worktree", "add", "-h")
+            )
+        }
+    )
+    candidates = advertised + [
+        f"-{char}" for char in string.ascii_letters + string.digits
+    ]
+    valued: set[str] = set()
+    for option in candidates:
+        blob = _probe("worktree", "add", option)
+        if "requires a value" in blob or "requires an argument" in blob:
+            valued.add(option)
+    return valued, candidates
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git absent")
+def test_the_worktree_valued_option_table_matches_the_shipped_git(
+    tmp_path: Path,
+) -> None:
+    """Anti-drift: the tables were derived from git 2.34.1 by behavioural probe.
+
+    CI pins no git version (`ci.yml` installs only `uv`), so the tables ship
+    against a git they were not derived from. This re-probes git's advertised
+    `worktree add` surface at BUILD time and fails there on disagreement —
+    refusing at CI beats refusing a seat over a version nobody could probe.
+    Verified against git 2.34.1 and git 2.54.0, which return the same answer:
+    `--reason`, `-b`, `-B`.
+
+    What it does not do is see an option git does not advertise; the helper's
+    RESIDUE note says why, and #483 is the standing example of that shape.
+
+    Both drift directions are asserted, because #482 measured that they fail in
+    opposite and both-harmful ways. An OMITTED valued option leaves the walk
+    reading that option's value as the worktree path — the #482 fail-open. A
+    table entry this git does NOT treat as valued makes the walk over-skip onto
+    the commit-ish, which in this repo is routinely a branch resolving inside
+    the fence, and scored worse than no fix at all.
+    """
+    repo = tmp_path / "probe"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "init", "-q", "."], cwd=repo, check=True, capture_output=True
+    )
+    valued, candidates = _probe_worktree_add_valued_options(repo)
+
+    expected_long = set(_WORKTREE_ADD_VALUED_LONG)
+    expected = expected_long | {f"-{letter}" for letter in _WORKTREE_ADD_VALUED_SHORT}
+
+    missing_from_domain = expected_long - set(candidates)
+    assert not missing_from_domain, (
+        f"this git does not advertise {sorted(missing_from_domain)} in "
+        "`worktree add -h`, so the probe never put them to the binary — the "
+        "harvest pattern no longer matches this git's help format, or this git "
+        "predates the option"
+    )
+
+    assert valued, (
+        "the probe classified no option as valued — this git's error wording is "
+        "not `requires a value`/`requires an argument`, or the locale pin "
+        "failed. This is not evidence that no option takes a value"
+    )
+
+    unconfirmed = expected - valued
+    assert not unconfirmed, (
+        f"this git does not treat {sorted(unconfirmed)} as valued, but the table "
+        "says it does — the walk would over-skip that option's argument and land "
+        "on the commit-ish, which for a seat resolves inside its own fence"
+    )
+
+    unexpected = valued - expected
+    assert not unexpected, (
+        f"this git reports valued options the table omits: {sorted(unexpected)} — "
+        "the walk would read that option's value as the worktree path"
     )
