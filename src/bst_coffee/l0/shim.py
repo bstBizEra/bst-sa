@@ -1589,7 +1589,12 @@ def _interpreter_hazard(tokens: list[str], name: str) -> str | None:
     entry = _interpreter_flags(name)
     if entry is None:
         return None
-    text_flags, valued_flags = entry
+    # `valued_flags` is no longer read: the candidate-boundary rule below steps
+    # over any value without needing to know which flags take one, which is the
+    # whole point of it (no table has to be complete for the walk to be safe).
+    # The column stays in `_INTERPRETER_FLAGS` because perl's `-m` entry is what
+    # keeps the python-scoped terminator above from mis-handling perl.
+    text_flags, _valued_flags = entry
     #: Clustered short options are the same flag: `bash -lc 'x'` and
     #: `python3 -Bc 'x'` are `-c`. Only single-dash tokens cluster — `--config`
     #: contains a "c" and must never match.
@@ -1601,25 +1606,87 @@ def _interpreter_hazard(tokens: list[str], name: str) -> str | None:
     #: grammars — is more machinery than a false DENY on a command nobody runs.
     text_letters = {flag[1] for flag in text_flags if len(flag) == 2}
 
+    # #484: the walk used to end at the first bare token, and to step over a
+    # value only for flags in `valued_flags`. An UNLISTED valued flag therefore
+    # ended it early — `python3 --check-hash-based-pycs always -c '<prog>'` read
+    # `always` as the script and never reached `-c`, and real python ran the
+    # body. `bash -O extglob -c` and `sh +o errexit -c` did the same.
+    #
+    # A row per missing flag does not close the class, and here it cannot even
+    # reach it: `+O`/`+o` are valid VALUED bash options, and the old walk exited
+    # at `token.startswith("-")` before any table lookup. Measured over nine
+    # attack forms, rows closed 3; this closes 9.
+    #
+    # #483's remedy — classify the region exhaustively — is unsafe here and the
+    # difference is measured, not assumed: python's option region CLUSTERS and
+    # takes ATTACHED values (`-BEs`, `-Bc`, `-Xdev`, `-Wignore`, `-BXdev`), git's
+    # top level does neither; bash/dash carry a second `+` sign prefix; `-P` is
+    # boolean on 3.13 and unknown on 3.10, both answering to `python3` here; and
+    # 8 of the 16 interpreters listed in `_INTERPRETER_FLAGS` are not installed,
+    # so half the table could only ever be completed from help text — the exact
+    # method that let #483 through.
+    #
+    # So this takes `_delegate_starts`' shape instead: refuse to resolve the
+    # ambiguity. A bare token ends the region only when it CANNOT be the value
+    # of the option-like token before it. `valued_flags` stops being
+    # load-bearing, which is the point — no table has to be complete for the
+    # walk to be safe.
+    #
+    # Accepted residual, named rather than hidden: `<interp> <bool-opt> <script>
+    # … <text-flag>` — a script path directly after an option-like token, with a
+    # `-c` later among the SCRIPT's own arguments — is refused. Zero occurrences
+    # across the 1039 interpreter-headed commands in this repo. It errs CLOSED.
     index = 1
     while index < len(tokens):
         token = tokens[index]
-        if not token.startswith("-"):
-            break  # the script path / first operand — options end here
+        if not _is_option_like(token):
+            # Could this bare token be the value of the token before it? If the
+            # predecessor was not option-like, no — the operand region began.
+            if index == 1 or not _is_option_like(tokens[index - 1]):
+                break
+            index += 1
+            continue
         if token in ("-", "--"):
             # `-` is "read the program from stdin" and `--` ends the options.
             # The stdin form is a real hazard and a live seat procedure; see the
-            # "DELIBERATELY NOT CLOSED HERE" note above.
+            # "DELIBERATELY NOT CLOSED HERE" note above (#454 owns it).
             break
         flag = token.split("=", 1)[0]
+        if flag == "-m" and _is_python_name(name):
+            # PYTHON ONLY. Everything after `-m <module>` provably belongs to the
+            # module, so `python3 -m pytest -c setup.cfg` must stay admissible;
+            # without the terminator the boundary rule denies it, and it is the
+            # shim's own docstring example plus a live assertion in two test
+            # modules.
+            #
+            # Scoped because `-m` is NOT python-specific. It is a boolean option
+            # of bash and dash (job control) and a VALUED option of perl — which
+            # this table already lists. Unscoped, `bash -m -c '<prog>'` and
+            # `sh -m -c '<prog>'` went from DENY to ALLOW, and real bash executes
+            # the body. `bash -m -O extglob -c` even defeated this rule's own
+            # headline fix with a two-character prefix.
+            #
+            # Not reachable under today's manifests (no seat is granted `bash *`,
+            # and `uv run bash` is `unlisted_delegate:bash`), but this stage runs
+            # BEFORE the capability lookup precisely so a mis-minted manifest
+            # cannot buy an escape — it must hold regardless of grant breadth.
+            break
         if flag in text_flags:
             return f"inline_program_text:{name}:{flag}"
         if not token.startswith("--") and text_letters & set(token[1:]):
             return f"inline_program_text:{name}:{token}"
-        if flag in valued_flags and "=" not in token:
-            index += 1  # step over the value so it is not read as the operand
         index += 1
     return None
+
+
+def _is_option_like(token: str) -> bool:
+    """Whether a token belongs to an interpreter's option region.
+
+    `+` is a real option prefix for bash and dash — `bash +O extglob` and
+    `sh +o errexit` are valid and were measured executing a `-c` body past the
+    gate, because the walk tested `startswith("-")` only.
+    """
+    return token.startswith("-") or token.startswith("+")
 
 
 def _delegate_starts(tail: list[str], positionals: int = 0) -> list[int]:

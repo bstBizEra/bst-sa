@@ -3,6 +3,64 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.6] — 2026-09-04
+
+### Fixed
+
+- **An unlisted valued interpreter flag hid `-c` from the gate** (#484). The
+  walk ended at the first bare token and stepped over a value only for flags in
+  the per-interpreter `valued_flags` set, so an **unlisted** valued flag ended it
+  early and the `-c` after it was never reached:
+
+  ```
+  $ python3 --check-hash-based-pycs always -c 'print("PY_BODY_EXECUTED")'
+  PY_BODY_EXECUTED
+  ```
+
+  Reachable under the `python3 *` grant agents 2 and 3 hold, and through
+  `uv run python3 …`, which every manifest grants. `bash -O extglob -c` and
+  `sh +o errexit -c` did the same.
+
+  **A row per missing flag could not close it, and for two forms could not even
+  reach it.** `+O` and `+o` are valid *valued* bash options, and the walk exited
+  at `token.startswith("-")` before any table lookup. Measured over nine attack
+  forms, rows closed **3**; this closes **9**.
+
+  **#483's remedy is unsafe here, and the difference is measured.** That fix
+  classified git's top-level region exhaustively because it is exact-match and
+  does not cluster. Python's option region **clusters** and takes **attached
+  values** (`-BEs`, `-Bc`, `-Xdev`, `-Wignore`, `-BXdev`); bash and dash carry a
+  second `+` sign prefix; `-P` is boolean on CPython 3.13 and unknown on 3.10,
+  both answering to `python3` on this box; and **8 of the 16 interpreters listed
+  in `_INTERPRETER_FLAGS` are not installed**, so half the table could only ever
+  be completed from help text — the exact method that let #483 through.
+
+  So this takes `_delegate_starts`' shape instead: **refuse to resolve the
+  ambiguity.** A bare token ends the option region only when it *cannot* be the
+  value of the option-like token before it, `+` counts as an option prefix, and
+  `-`, `--` and `-m` remain hard terminators. The `valued_flags` sets stop being
+  load-bearing — which is the point: **no table has to be complete for the walk
+  to be safe.**
+
+  `-m` is a terminator deliberately: everything after `-m <module>` belongs to
+  the module, and without it the boundary rule denies
+  `python3 -m pytest -c setup.cfg` — the shim's own docstring example and a live
+  assertion in two test modules.
+
+  **Accepted residual, named rather than hidden:** `<interp> <boolean-opt>
+  <script> … <text-flag>` — a script path directly after an option-like token,
+  with a `-c` later among the *script's* own arguments — is refused. Zero
+  occurrences across the 1039 interpreter-headed commands in this repo. It errs
+  **closed**.
+
+  Measured: 8 attack forms refused with the reason string the un-prefixed form
+  emits; 12 legitimate invocations allowed with zero false denies, each paired
+  with a twin that must DENY. Reverting the boundary turns 15 of 23 assertions
+  red. `#454`'s stdin form (`python -`) is deliberately untouched.
+
+  **Not closed here:** `python3 -m pdb -c '<stmt>'` reaches arbitrary code
+  through a *module*, not a flag — ALLOW before and after this change (#485).
+
 ## [0.45.4] — 2026-09-03
 
 ### Fixed

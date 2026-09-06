@@ -1605,3 +1605,130 @@ def test_no_unrelated_modifications() -> None:
         )
     extra = files - expected
     assert not extra, f"unexpected files in diff: {sorted(extra)}"
+
+
+# ---------------------------------------------------------------------------
+# #484: the interpreter option-walk bypass, proved closed at the boundary
+# ---------------------------------------------------------------------------
+
+
+#: The string unique to the thing under test. Exit codes alone do not
+#: discriminate: a gate refusing on any unrelated property yields the same
+#: five numbers while leaving #484 open. Demonstrated, not assumed.
+_INLINE_C_REASON = "inline_program_text:python3:-c"
+
+
+def test_an_unlisted_valued_interpreter_flag_is_refused_at_the_hook_boundary(
+    tmp_path: Path,
+) -> None:
+    """#484 at the real deployment boundary: subprocess, exit codes, nonce-log.
+
+    `AGENTS.md`'s M6 gate is `test_m6_enforcement_e2e` above, which this branch
+    already passes. This is the additional subprocess sibling #484's own test
+    list asked for, and it earns its place on one axis no in-process test can
+    reach: the **exit code**. The same refusal exits 2 under `BST_L0_ENFORCE=1`
+    and 1 without it — exactly the #65 shape, a denied verdict that exited
+    audit-only and so blocked nothing.
+
+    Every refusal asserts the REASON STRING, not merely the exit code. Exit
+    codes alone are satisfiable by a gate with NO inline-program detection at
+    all: one refusing on some unrelated property yields the same five numbers
+    while leaving #484 wide open. `inline_program_text:python3:-c` is the
+    string unique to the thing under test.
+
+    All five calls share ONE manifest and ONE nonce-log. Note what that does
+    and does not buy: no verdict path reads the nonce log (#5 was demoted to
+    audit-only in PR #75), and no latch survives a call, because each is a
+    fresh process. What call 5 uniquely covers is an ALLOW issued **after the
+    nonce-log file exists on disk** — call 1 runs before it is created and
+    calls 2-4 expect DENY, so a bricked log would be masked everywhere else.
+    That is the #68-B3 shape.
+    """
+    priv, pub = _gen_keypair()
+    manifest_path = tmp_path / "manifest.json"
+    pubkey_path = tmp_path / "operator.pub.pem"
+    nonce_log = tmp_path / "nonce.json"
+
+    _write_pubkey(pub, pubkey_path)
+    _write_manifest(
+        priv=priv,
+        path=manifest_path,
+        capabilities={
+            # Broad enough to reach the walk, plus the `uv run` wrapper.
+            # Deliberately NOT asserted to mirror a real seat manifest: those
+            # are gitignored, so the claim could not be checked from the tree
+            # and would rot silently. It does not matter for the refusals
+            # either — `_bash_exec_hazard` runs BEFORE the capability lookup,
+            # so calls 2-4 refuse under any manifest including an empty one.
+            # The grant is load-bearing only for the two ALLOWs.
+            "bash_exec": ["python3 *", "uv run *"],
+        },
+        nonce="nonce-484-e2e",
+    )
+
+    env = {
+        "BST_MANIFEST_PATH": str(manifest_path),
+        "BST_OPERATOR_PUBKEY_PATH": str(pubkey_path),
+        "BST_L0_ENFORCE": "1",
+    }
+
+    def run(command: str) -> subprocess.CompletedProcess:
+        return _run_hook(
+            tool_name="Bash",
+            tool_input={"command": command},
+            env=env,
+            nonce_log_path=nonce_log,
+        )
+
+    # 1. POSITIVE CONTROL. An admissible interpreter call must exit 0. If this
+    #    fails, the harness is broken and every refusal below means nothing.
+    r1 = run("python3 script.py")
+    assert r1.returncode == 0, (
+        f"control: a plain script invocation must ALLOW at the boundary; "
+        f"got {r1.returncode} stderr={r1.stderr!r}"
+    )
+
+    # 2. BASELINE. The spelling the gate has always refused.
+    r2 = run("python3 -c 'print(1)'")
+    assert r2.returncode == 2, (
+        f"baseline: inline program text must exit 2 under BST_L0_ENFORCE=1; "
+        f"got {r2.returncode} stderr={r2.stderr!r}"
+    )
+    assert _INLINE_C_REASON in r2.stderr, (
+        f"the baseline must be refused AS inline program text, not for some "
+        f"other property; stderr={r2.stderr!r}"
+    )
+
+    # 3. THE BYPASS (#484). An unlisted VALUED flag ended the walk before `-c`
+    #    was ever examined, and real python executed the body.
+    r3 = run("python3 --check-hash-based-pycs always -c 'print(1)'")
+    assert r3.returncode == 2, (
+        f"#484: an unlisted valued flag must not hide -c at the boundary; "
+        f"got {r3.returncode} stderr={r3.stderr!r}"
+    )
+    assert _INLINE_C_REASON in r3.stderr, (
+        f"#484: the refusal must carry the SAME reason as the un-prefixed "
+        f"baseline. A different reason means the flag still hides `-c` and "
+        f"something unrelated refused the command; stderr={r3.stderr!r}"
+    )
+
+    # 4. The same bypass through the wrapper recursion every manifest grants.
+    r4 = run("uv run python3 --check-hash-based-pycs always -c 'print(1)'")
+    assert r4.returncode == 2, (
+        f"#484: the bypass must stay closed through `uv run`; "
+        f"got {r4.returncode} stderr={r4.stderr!r}"
+    )
+    assert _INLINE_C_REASON in r4.stderr, (
+        f"#484: the wrapper recursion must reach the same refusal; stderr={r4.stderr!r}"
+    )
+
+    # 5. The #68-B3 control: the only ALLOW issued AFTER the nonce-log file
+    #    exists on disk. Call 1 runs before it is created and calls 2-4 expect
+    #    DENY, so a file-backed nonce that bricks the session is masked
+    #    everywhere except here. NOT a "latch" control — no verdict path reads
+    #    the nonce log, and each call is a fresh process, so none could latch.
+    r5 = run("python3 -m pytest --version")
+    assert r5.returncode == 0, (
+        f"#68-B3: an admissible call must still ALLOW once the nonce-log file "
+        f"exists on disk; got {r5.returncode} stderr={r5.stderr!r}"
+    )
