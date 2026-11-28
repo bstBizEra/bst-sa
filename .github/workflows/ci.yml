@@ -2,16 +2,17 @@ name: CI
 
 # The fitness function. Tests green or red — no opinions needed.
 #
-# This used to claim "a PR cannot merge into main with red CI (enforced by branch
-# protection)". Branch protection is NOT in force: the API returns 403 —
-# "Upgrade to GitHub Pro or make this repository public to enable this feature."
-# Red CI is therefore visible, not blocking; what actually stops a bad merge is
-# the human gate (AGENTS.md: a human merges, never an agent) plus REV's verdict.
+# Branch protection on main is IN FORCE (since 2026-11-28, when the repository
+# went public): the three jobs below — `pytest (ubuntu-latest)`,
+# `pytest (windows-latest)` and `lint + format + types` — are required checks,
+# admins included, so red CI blocks a merge. Renaming a job or the matrix
+# changes its check name and silently drops it from the required set: update
+# the branch protection rule in the same change.
 #
-# AGENTS.md carried the same false claim and was corrected on 2026-08-03 under
-# issue #407, on explicit operator approval — AGENTS.md:106 otherwise reserves
-# rule edits for an rrr. The two documents now agree. If the plan is ever
-# upgraded and protection enabled, both this note and that rule revert together.
+# From 2026-08-03 (issue #407) to 2026-11-28 this note said protection was NOT
+# in force (the private plan returned 403), and AGENTS.md said the same. Both
+# were reverted together on operator approval. If protection is ever removed,
+# revert this note and that AGENTS.md rule together again.
 
 on:
   push:
