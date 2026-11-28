@@ -23,21 +23,22 @@ from bst_coffee.maw.status import render_rrr_advisory, rrr_coverage
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def _author_for(body: str) -> str:
-    """The expected author login for a marker body (#205 identity-gating).
+def _author_for(body: str) -> dict:
+    """The expected author for a marker body (#205 identity-gating, BL-2 ids).
 
-    The reader's real output always carries `author.login`, and `build_state` now
-    requires the marker to be authored by the expected identity. Infer it from the
-    marker so these fixtures mirror production (an archi-authored plan, an
-    operator-authored +1, a REV-authored verdict) and the signals still count.
+    The reader's real output carries the REST author (login, numeric id, type),
+    and `build_state` requires the marker to be authored by the expected
+    identity. Infer it from the marker so these fixtures mirror production (an
+    archi-authored plan, an operator-authored +1, a REV-authored verdict) and the
+    signals still count.
     """
     if "<!-- agent: architect -->" in body:
-        return "bst-sa-archi"
+        return {"login": "bst-sa-archi[bot]", "id": 293273031, "type": "Bot"}
     if "<!-- founder/operator approval -->" in body:
-        return "BizEraERP"
+        return {"login": "bstBizEra", "id": 230689381, "type": "User"}
     if "<!-- agent: reviewer -->" in body:
-        return "bst-sa-rev"
-    return "someone"
+        return {"login": "bst-sa-rev[bot]", "id": 293419281, "type": "Bot"}
+    return {"login": "someone"}
 
 
 def _raw(
@@ -54,9 +55,7 @@ def _raw(
             "number": number,
             "title": title,
             "state": state,
-            "comments": [
-                {"body": b, "author": {"login": _author_for(b)}} for b in comments
-            ],
+            "comments": [{"body": b, "author": _author_for(b)} for b in comments],
         },
         "pr": pr,
     }

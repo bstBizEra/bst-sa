@@ -49,6 +49,27 @@ from bst_coffee.maw.interrupts import (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
+# BL-2: trust is by numeric id + account type. Fixtures carry the REST-shaped
+# author of the real accounts; an unknown login gets no id, which is what a
+# login-only (`gh --json`) payload or a squatter's comment looks like.
+_IDS: dict[str, tuple[int, str]] = {
+    "bst-sa-archi": (293273031, "Bot"),
+    "bst-sa-rev": (293419281, "Bot"),
+    "bst-sa-engin": (293418287, "Bot"),
+    "bstBizEra": (230689381, "User"),
+}
+
+
+def _who(login: str | None) -> dict | None:
+    """REST-shaped author for ``login``: known accounts get their real id + type."""
+    if login is None:
+        return None
+    known = _IDS.get(login.removesuffix("[bot]"))
+    if known is None:
+        return {"login": login}
+    return {"login": login, "id": known[0], "type": known[1]}
+
+
 class RecordingDispatcher:
     """A :class:`Dispatcher` that records every ``(pane, text)`` it is sent.
 
@@ -130,7 +151,7 @@ PLAN_POSTED_RAW = {
         "comments": [
             {
                 "body": "plan <!-- agent: architect -->",
-                "author": {"login": "bst-sa-archi"},
+                "author": _who("bst-sa-archi"),
             },
         ],
     },
@@ -396,11 +417,11 @@ AWAIT_CI_RAW = {
         "comments": [
             {
                 "body": "plan <!-- agent: architect -->",
-                "author": {"login": "bst-sa-archi"},
+                "author": _who("bst-sa-archi"),
             },
             {
                 "body": "<!-- founder/operator approval -->",
-                "author": {"login": "BizEraERP"},
+                "author": _who("bstBizEra"),
             },
         ],
     },
@@ -1036,7 +1057,7 @@ def _commented(body: str, *, author: str = "bst-sa-rev") -> dict:
     Carries the REV bot author by default so identity-gating (#205) counts it; an
     explicit ``author`` overrides it to exercise the wrong-actor fail-safe.
     """
-    return {"state": "COMMENTED", "body": body, "author": {"login": author}}
+    return {"state": "COMMENTED", "body": body, "author": _who(author)}
 
 
 def test_verdict_commented_marker_lgtm_approved() -> None:
@@ -1063,11 +1084,7 @@ def test_verdict_commented_marker_request_changes() -> None:
 
 def test_verdict_approved_state_unchanged() -> None:
     """AC3: an explicit APPROVED state (no body) → approved (no regression)."""
-    pr = {
-        "reviews": [
-            {"state": "APPROVED", "body": "", "author": {"login": "bst-sa-rev"}}
-        ]
-    }
+    pr = {"reviews": [{"state": "APPROVED", "body": "", "author": _who("bst-sa-rev")}]}
     assert orchestrator_mod._verdict_of(pr) == "approved"
 
 
@@ -1078,7 +1095,7 @@ def test_verdict_changes_state_unchanged() -> None:
             {
                 "state": "CHANGES_REQUESTED",
                 "body": "",
-                "author": {"login": "bst-sa-rev"},
+                "author": _who("bst-sa-rev"),
             }
         ]
     }
@@ -1132,7 +1149,7 @@ def test_verdict_state_precedence_over_body() -> None:
             {
                 "state": "APPROVED",
                 "body": f"REQUEST-CHANGES\n\n{_REV_MARKER}",
-                "author": {"login": "bst-sa-rev"},
+                "author": _who("bst-sa-rev"),
             }
         ]
     }
@@ -1152,11 +1169,11 @@ def test_build_state_commented_lgtm_reaches_await_merge() -> None:
             "comments": [
                 {
                     "body": "ARCHI plan ...\n<!-- agent: architect -->",
-                    "author": {"login": "bst-sa-archi"},
+                    "author": _who("bst-sa-archi"),
                 },
                 {
                     "body": "Operator +1.\n<!-- founder/operator approval -->",
-                    "author": {"login": "BizEraERP"},
+                    "author": _who("bstBizEra"),
                 },
             ],
         },
@@ -1191,7 +1208,7 @@ def _comment(body: str, *, author: str | None = "bst-sa-rev") -> dict:
     """An issue comment with the given body + author login (``None`` → no author key)."""
     if author is None:
         return {"body": body}
-    return {"body": body, "author": {"login": author}}
+    return {"body": body, "author": _who(author)}
 
 
 def _issue_with_comments(*comments: dict) -> dict:
@@ -1202,11 +1219,10 @@ def _issue_with_comments(*comments: dict) -> dict:
 def test_author_of_normalizes_bot_suffix() -> None:
     """``_author_of`` strips a trailing ``[bot]`` and fails safe on a missing author."""
     assert (
-        orchestrator_mod._author_of({"author": {"login": "bst-sa-archi"}})
-        == "bst-sa-archi"
+        orchestrator_mod._author_of({"author": _who("bst-sa-archi")}) == "bst-sa-archi"
     )
     assert (
-        orchestrator_mod._author_of({"author": {"login": "bst-sa-archi[bot]"}})
+        orchestrator_mod._author_of({"author": _who("bst-sa-archi[bot]")})
         == "bst-sa-archi"
     )
     assert orchestrator_mod._author_of({}) == ""
@@ -1235,7 +1251,7 @@ def test_archi_plan_ignored_from_wrong_or_missing_author() -> None:
 
 def test_human_approved_counts_from_operator() -> None:
     """The +1 marker counts only when authored by the operator (`BizEraERP`)."""
-    raw = _issue_with_comments(_comment(f"+1\n{_APPROVAL_MARKER}", author="BizEraERP"))
+    raw = _issue_with_comments(_comment(f"+1\n{_APPROVAL_MARKER}", author="bstBizEra"))
     assert build_state(raw).human_approved is True
 
 
@@ -1258,12 +1274,12 @@ def test_rev_verdict_counts_from_rev_bot_both_forms() -> None:
     """An APPROVED/CHANGES_REQUESTED review counts from the REV bot in both login forms."""
     for login in ("bst-sa-rev", "bst-sa-rev[bot]"):
         approved = {
-            "reviews": [{"state": "APPROVED", "body": "", "author": {"login": login}}]
+            "reviews": [{"state": "APPROVED", "body": "", "author": _who(login)}]
         }
         assert orchestrator_mod._verdict_of(approved) == "approved", login
         changes = {
             "reviews": [
-                {"state": "CHANGES_REQUESTED", "body": "", "author": {"login": login}}
+                {"state": "CHANGES_REQUESTED", "body": "", "author": _who(login)}
             ]
         }
         assert orchestrator_mod._verdict_of(changes) == "changes", login
@@ -1272,9 +1288,7 @@ def test_rev_verdict_counts_from_rev_bot_both_forms() -> None:
 def test_rev_verdict_ignored_from_non_rev_author() -> None:
     """A non-REV APPROVED review (e.g. an ENGIN self-approval) is ignored → ``none``."""
     for login in ("bst-sa-engin", "bst-sa-engin[bot]", "randomuser"):
-        pr = {
-            "reviews": [{"state": "APPROVED", "body": "", "author": {"login": login}}]
-        }
+        pr = {"reviews": [{"state": "APPROVED", "body": "", "author": _who(login)}]}
         assert orchestrator_mod._verdict_of(pr) == "none", login
     # A review with no author at all also fails safe.
     assert (
@@ -1292,7 +1306,7 @@ def test_build_state_rev_verdict_gated_end_to_end() -> None:
             "state": "OPEN",
             "statusCheckRollup": [{"conclusion": "SUCCESS"}],
             "reviews": [
-                {"state": "APPROVED", "body": "", "author": {"login": "bst-sa-engin"}}
+                {"state": "APPROVED", "body": "", "author": _who("bst-sa-engin")}
             ],
         },
     }
@@ -1300,30 +1314,166 @@ def test_build_state_rev_verdict_gated_end_to_end() -> None:
 
 
 def test_build_state_injects_identities() -> None:
-    """Custom ``operator_login`` / ``role_bots`` are honored — the rename-resilience seam.
+    """Custom ``operator`` / ``role_bots`` are honored — the rename-resilience seam.
 
-    Inject non-default logins and assert each signal follows the INJECTED identity:
-    the matching author counts, the module-default login no longer does.
+    Inject non-default identities and assert each signal follows the INJECTED
+    identity: the matching author counts, the module-default accounts no longer do.
     """
-    role_bots = {"architect": "other-archi", "reviewer": "other-rev"}
+    ident = orchestrator_mod.Identity
+    archi = ident("other-archi[bot]", 111, "Bot")
+    operator = ident("other-operator", 222, "User")
+    role_bots = {"architect": archi, "reviewer": ident("other-rev[bot]", 333, "Bot")}
     raw = _issue_with_comments(
-        _comment(f"plan\n{_ARCHI_MARKER}", author="other-archi"),
-        _comment(f"+1\n{_APPROVAL_MARKER}", author="other-operator"),
+        {
+            "body": f"plan\n{_ARCHI_MARKER}",
+            "author": {"login": "x", "id": 111, "type": "Bot"},
+        },
+        {
+            "body": f"+1\n{_APPROVAL_MARKER}",
+            "author": {"login": "y", "id": 222, "type": "User"},
+        },
     )
-    state = build_state(raw, operator_login="other-operator", role_bots=role_bots)
+    state = build_state(raw, operator=operator, role_bots=role_bots)
     assert state.archi_plan_posted is True
     assert state.human_approved is True
 
-    # The module-DEFAULT logins must NOT count under the injected identities.
+    # The module-DEFAULT accounts must NOT count under the injected identities.
     raw_default = _issue_with_comments(
         _comment(f"plan\n{_ARCHI_MARKER}", author="bst-sa-archi"),
-        _comment(f"+1\n{_APPROVAL_MARKER}", author="BizEraERP"),
+        _comment(f"+1\n{_APPROVAL_MARKER}", author="bstBizEra"),
     )
-    state_default = build_state(
-        raw_default, operator_login="other-operator", role_bots=role_bots
-    )
+    state_default = build_state(raw_default, operator=operator, role_bots=role_bots)
     assert state_default.archi_plan_posted is False
     assert state_default.human_approved is False
+
+
+# --- BL-2 (pre-publication review): trust by numeric id, never by login -------
+
+
+def test_trusted_identities_are_owned_accounts_by_id() -> None:
+    """The defaults name the real accounts by immutable id + type.
+
+    `BizEraERP`, `bst-sa-archi` and `bst-sa-rev` were unclaimed USER logins on
+    GitHub (checked 2026-11-28), so a bare-login check was registrable by anyone.
+    """
+    assert orchestrator_mod.OPERATOR == ("bstBizEra", 230689381, "User")
+    assert orchestrator_mod.ROLE_BOTS["architect"][1:] == (293273031, "Bot")
+    assert orchestrator_mod.ROLE_BOTS["reviewer"][1:] == (293419281, "Bot")
+    for who in (orchestrator_mod.OPERATOR, *orchestrator_mod.ROLE_BOTS.values()):
+        assert type(who.id) is int and who.id > 0
+
+
+def test_login_squatter_does_not_count() -> None:
+    """A user who registers a trusted LOGIN gets nothing: same login, other id."""
+    squat_archi = {"login": "bst-sa-archi", "id": 999001, "type": "User"}
+    squat_operator = {"login": "bstBizEra", "id": 999002, "type": "User"}
+    squat_old_operator = {"login": "BizEraERP", "id": 999003, "type": "User"}
+    raw = _issue_with_comments(
+        {"body": f"plan\n{_ARCHI_MARKER}", "author": squat_archi},
+        {"body": f"+1\n{_APPROVAL_MARKER}", "author": squat_operator},
+        {"body": f"+1\n{_APPROVAL_MARKER}", "author": squat_old_operator},
+    )
+    state = build_state(raw)
+    assert state.archi_plan_posted is False
+    assert state.human_approved is False
+    squat_rev = {"login": "bst-sa-rev", "id": 999004, "type": "User"}
+    pr = {"reviews": [{"state": "APPROVED", "body": "", "author": squat_rev}]}
+    assert orchestrator_mod._verdict_of(pr) == "none"
+
+
+def test_identity_needs_matching_type_and_integer_id() -> None:
+    """Right id with the wrong type, a string id, a bool id or no id: all fail closed."""
+    is_author = orchestrator_mod._is_author
+    archi = orchestrator_mod.ROLE_BOTS["architect"]
+    assert is_author({"author": {"login": "a", "id": 293273031, "type": "Bot"}}, archi)
+    for author in (
+        {"login": "a", "id": 293273031, "type": "User"},  # wrong type
+        {"login": "a", "id": "293273031", "type": "Bot"},  # string id
+        {"login": "bst-sa-archi[bot]"},  # login-only (`gh --json`) payload
+        {},
+        None,
+    ):
+        assert not is_author({"author": author}, archi), author
+    one = orchestrator_mod.Identity("one", 1, "User")
+    assert not is_author({"author": {"login": "b", "id": True, "type": "User"}}, one)
+
+
+def test_github_reader_takes_authors_from_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """fetch reads comments and reviews over REST (with ids), page by page.
+
+    `--paginate` prints one array per page back to back; both pages must land,
+    each author keeping its numeric id and type for build_state to gate on.
+    """
+    calls: list[list[str]] = []
+    issue_json = json.dumps({"state": "OPEN", "title": "t", "number": 188})
+    graphql_json = json.dumps(
+        {
+            "data": {
+                "repository": {
+                    "issue": {
+                        "closedByPullRequestsReferences": {
+                            "nodes": [{"number": 194, "state": "OPEN"}]
+                        }
+                    }
+                }
+            }
+        }
+    )
+    pr_json = json.dumps(
+        {"number": 194, "state": "OPEN", "statusCheckRollup": [], "reviews": []}
+    )
+    archi_user = {"login": "bst-sa-archi[bot]", "id": 293273031, "type": "Bot"}
+    rev_user = {"login": "bst-sa-rev[bot]", "id": 293419281, "type": "Bot"}
+    comments_pages = (
+        json.dumps([{"body": f"plan\n{_ARCHI_MARKER}", "user": archi_user}])
+        + "\n"
+        + json.dumps(
+            [{"body": "second page", "user": {"login": "z", "id": 5, "type": "User"}}]
+        )
+    )
+    reviews_page = json.dumps([{"state": "APPROVED", "body": "", "user": rev_user}])
+    routes = [
+        (
+            lambda a: a[:3] == ["git", "remote", "get-url"],
+            "git@github.com:bstBizEra/bst-sa.git",
+        ),
+        (lambda a: a[:3] == ["gh", "api", "graphql"], graphql_json),
+        (lambda a: a[:3] == ["gh", "issue", "view"], issue_json),
+        (lambda a: a[:3] == ["gh", "pr", "view"], pr_json),
+        (
+            lambda a: a[-1] == "repos/bstBizEra/bst-sa/issues/188/comments",
+            comments_pages,
+        ),
+        (lambda a: a[-1] == "repos/bstBizEra/bst-sa/pulls/194/reviews", reviews_page),
+    ]
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess, "run", _argv_dispatch(routes, calls)
+    )
+
+    raw = orchestrator_mod.GitHubReader().fetch(188)
+
+    comments = raw["issue"]["comments"]
+    assert [c["author"]["id"] for c in comments] == [293273031, 5]
+    assert raw["pr"]["reviews"][0]["author"] == rev_user
+    state = build_state(raw)
+    assert state.archi_plan_posted is True
+    assert state.rev_verdict == "approved"
+    issue_view = next(a for a in calls if a[:3] == ["gh", "issue", "view"])
+    assert "comments" not in issue_view[-1]  # login-only `--json` comments unused
+
+
+def test_rest_items_fails_closed_on_bad_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Malformed REST output yields no items, so no authority signal can count."""
+    calls: list[list[str]] = []
+    routes = [(lambda a: a[:3] == ["gh", "api", "--paginate"], "[{}] not-json")]
+    monkeypatch.setattr(
+        orchestrator_mod.subprocess, "run", _argv_dispatch(routes, calls)
+    )
+    assert orchestrator_mod._rest_items("repos/o/r/issues/1/comments") == []
 
 
 # --- P6 (#346): HMAC-SHA256 X-BST-Sig header --------------------------------
@@ -2125,20 +2275,20 @@ def test_no_unrelated_modifications() -> None:
 
 # --- M-GATE-1: typed interrupts wired into the shell (bstGitea issue 2) --------
 
-_TRUSTED = frozenset({"BizEraERP"})
+_TRUSTED = frozenset({"bstBizEra"})
 
 
 def _interrupt_comment(**ctx: int) -> tuple[dict, str]:
     interrupt = interrupt_for(Action("await_approval"), GateContext(issue=7, **ctx))
     assert interrupt is not None
     return (
-        {"body": render_comment(interrupt), "author": {"login": "bst-sa-archi"}},
+        {"body": render_comment(interrupt), "author": _who("bst-sa-archi")},
         interrupt.id,
     )
 
 
 def _resolution_comment(
-    interrupt_id: str, kind: str, author: str = "BizEraERP", **payload: object
+    interrupt_id: str, kind: str, author: str = "bstBizEra", **payload: object
 ) -> dict:
     data = {
         "interrupt_id": interrupt_id,
@@ -2150,13 +2300,13 @@ def _resolution_comment(
         "resolution\n\n```json\n" + canonical_json(data) + "\n```\n\n"
         f"<!-- maw:resolution v1 id={interrupt_id} -->"
     )
-    return {"body": body, "author": {"login": author}}
+    return {"body": body, "author": _who(author)}
 
 
 def _typed_raw(*comments: dict) -> dict:
     plan = {
         "body": "plan\n<!-- agent: architect -->",
-        "author": {"login": "bst-sa-archi"},
+        "author": _who("bst-sa-archi"),
     }
     return {"issue": {"state": "OPEN", "comments": [plan, *comments]}, "pr": None}
 
@@ -2211,7 +2361,7 @@ def test_legacy_fallback_forbidden_once_typed_interrupt_exists() -> None:
     comment, _ = _interrupt_comment()
     legacy = {
         "body": "<!-- founder/operator approval -->",
-        "author": {"login": "BizEraERP"},
+        "author": _who("bstBizEra"),
     }
     raw = _typed_raw(comment, legacy)
     assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is False
@@ -2220,7 +2370,7 @@ def test_legacy_fallback_forbidden_once_typed_interrupt_exists() -> None:
 def test_legacy_plus_one_still_works_without_typed_interrupt() -> None:
     legacy = {
         "body": "<!-- founder/operator approval -->",
-        "author": {"login": "BizEraERP"},
+        "author": _who("bstBizEra"),
     }
     raw = _typed_raw(legacy)
     assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is True
@@ -2243,7 +2393,7 @@ def test_malformed_resolution_is_loud_and_gate_stays_open(
     comment, interrupt_id = _interrupt_comment()
     broken = {
         "body": f"```json\nnot json\n```\n<!-- maw:resolution v1 id={interrupt_id} -->",
-        "author": {"login": "BizEraERP"},
+        "author": _who("bstBizEra"),
     }
     raw = _typed_raw(comment, broken)
     assert build_state(raw, trusted_resolvers=_TRUSTED).human_approved is False
