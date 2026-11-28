@@ -399,23 +399,39 @@ def test_the_release_workflow_requests_issues_read() -> None:
     jobs = workflow.get("jobs") or {}
     assert jobs, "release.yml declares no jobs"
 
-    for job_name in jobs:
+    publishers = 0
+    for job_name, job in jobs.items():
         permissions = _effective_permissions(workflow, job_name)
         assert isinstance(permissions, dict), (
             f"release.yml job '{job_name}' has no `permissions:` mapping in scope "
-            f"(found {permissions!r}). It needs an explicit one granting "
-            "issues: read alongside contents: write."
+            f"(found {permissions!r}). Every release job needs an explicit one."
         )
-        assert permissions.get("issues") in {"read", "write"}, (
-            f"release.yml job '{job_name}' does not request issues:read "
-            f"(permissions: {permissions}). Its Test gate runs "
-            "test_roadmap_truthfulness.py, which reads open-issue state."
-        )
-        assert permissions.get("contents") == "write", (
-            f"release.yml job '{job_name}' must keep contents:write — that is what "
-            f"`gh release create` needs (permissions: {permissions}). Adding "
-            "issues:read must not displace it."
-        )
+        steps = job.get("steps") or []
+        runs = " ".join(str(step.get("run", "")) for step in steps)
+        uses = " ".join(str(step.get("uses", "")) for step in steps)
+        if "pytest" in runs:
+            assert permissions.get("issues") in {"read", "write"}, (
+                f"release.yml job '{job_name}' runs pytest but does not request "
+                f"issues:read (permissions: {permissions}). Its Test gate runs "
+                "test_roadmap_truthfulness.py, which reads open-issue state."
+            )
+        if "gh release create" in runs:
+            publishers += 1
+            assert permissions.get("contents") == "write", (
+                f"release.yml job '{job_name}' runs `gh release create`, which needs "
+                f"contents:write (permissions: {permissions})."
+            )
+        if "actions/checkout" in uses or "pytest" in runs:
+            # The job that runs repository code must not hold the write token:
+            # that is why build and publish are separate jobs.
+            assert permissions.get("contents") != "write", (
+                f"release.yml job '{job_name}' checks out or runs repository code "
+                f"with contents:write (permissions: {permissions}). Keep the write "
+                "token in a publish job that runs no repository code."
+            )
+    assert publishers == 1, (
+        f"release.yml should have exactly one job running `gh release create`, found {publishers}."
+    )
 
 
 def _requires_python() -> SpecifierSet:

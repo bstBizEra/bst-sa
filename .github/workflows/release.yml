@@ -1,10 +1,15 @@
 name: Release
 
 # On a SemVer tag push (vX.Y.Z), build the wheel + sdist and publish them as a
-# PRIVATE GitHub Release (the repo is private → the Release inherits private
-# visibility, collaborators only). SAFETY: no PyPI, no external registry, no
-# third-party publish action, no `secrets.*` — only `gh release create` with the
-# built-in GITHUB_TOKEN. Merging to main does NOT release; only a vX.Y.Z tag does.
+# GitHub Release. The Release takes the repository's visibility: collaborators
+# only while the repo is private, everyone once it is public. SAFETY: no PyPI,
+# no external registry, no third-party publish action, no `secrets.*`: only
+# `gh release create` with the built-in GITHUB_TOKEN. Merging to main does NOT
+# release; only a vX.Y.Z tag does.
+#
+# Two jobs so the write token never meets repository code: `build` checks out,
+# tests and builds with a read-only token; `publish` holds `contents: write`,
+# never checks out, and only uploads what `build` produced.
 
 on:
   push:
@@ -15,21 +20,26 @@ on:
         description: 'Existing vX.Y.Z tag to (re)release'
         required: true
 
-permissions:
-  contents: write          # minimal — only to create the Release; nothing else
-  issues: read             # the Test gate below runs test_roadmap_truthfulness.py,
-                           # which asks GitHub whether the issues roadmap.html calls
-                           # "live" are open. #408 granted this to ci.yml only.
+# No token permissions unless a job asks for them.
+permissions: {}
 
 jobs:
-  release:
-    name: build + publish private release
+  build:
+    name: build + test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read             # the Test gate below runs test_roadmap_truthfulness.py,
+                               # which asks GitHub whether the issues roadmap.html calls
+                               # "live" are open. #408 granted this to ci.yml only.
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
@@ -46,9 +56,24 @@ jobs:
       - name: Sync dependencies
         run: uv sync --all-extras --dev
 
-      - name: Resolve tag
+      - name: Resolve and validate tag
         # push → the pushed tag ref; workflow_dispatch → the provided input.
-        run: echo "TAG=${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}" >> "$GITHUB_ENV"
+        # The value arrives through env, never as `${{ }}` inside the script, so a
+        # crafted tag or input cannot become shell source; it is then checked
+        # against SemVer before anything uses it.
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then TAG="$INPUT_TAG"; else TAG="$REF_NAME"; fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Not a SemVer tag: refusing to release."
+            exit 1
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Test gate
         # Tag pushes don't run ci.yml (branch/PR-scoped), so verify green here
@@ -71,7 +96,31 @@ jobs:
       - name: Extract release notes
         run: uv run python -m bst_coffee.release --notes "${TAG#v}" > notes.md
 
-      - name: Publish private GitHub Release
+      - name: Hand the build to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: |
+            dist/
+            notes.md
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # the only job that can write; it runs no repository code
+    steps:
+      - name: Fetch the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: gh release create "$TAG" dist/* --notes-file notes.md

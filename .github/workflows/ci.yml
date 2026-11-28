@@ -36,7 +36,11 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+          # GitHub-hosted only. This job runs pull-request code, and a public
+          # repo takes PRs from forks: a self-hosted runner here (the old
+          # `vars.CI_RUNNER` fallback) would run a stranger's code on the dev
+          # host that holds keys/. Re-adding one needs a separate trust decision.
+          - ubuntu-latest
           - windows-latest
     defaults:
       run:
@@ -51,6 +55,8 @@ jobs:
         with:
           # Depth 0: the scope-guard tests diff against origin/main.
           fetch-depth: 0
+          # No later step pushes or fetches, so don't leave the token in .git/config.
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
@@ -120,12 +126,17 @@ jobs:
   quality:
     # Static-analysis gate (#246): ruff lint + ruff format-check + mypy, parallel to pytest.
     name: lint + format + types
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # GitHub-hosted only, for the same fork-PR reason as the test job.
+    runs-on: ubuntu-latest
+    # Explicit, so the job never inherits wider repository/organization defaults.
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
