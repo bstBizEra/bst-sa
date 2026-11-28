@@ -7,8 +7,10 @@ changes → missions.
 
 ## Intake
 
-- **Label:** `feedback` on `bst-sa/bst-sa` (Gitea).
-- **Template:** `.gitea/ISSUE_TEMPLATE/feedback.md` — required fields:
+- **Label:** `feedback` on `bstBizEra/bst-sa` (GitHub). Until 2026-11 this was
+  a Gitea label; the local Gitea and its issues were lost in the October 2026
+  machine reinstall, and ADR-0007 keeps GitHub as the platform.
+- **Template:** `.github/ISSUE_TEMPLATE/feedback.md` — required fields:
   observation (what happened, product not process), source
   (`operator | user | bpro-operations | production`), date, impact, evidence
   link. bPro operating experience via M-BPRO-1 explicitly qualifies as a

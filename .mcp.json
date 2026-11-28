@@ -8,17 +8,6 @@
         "src/bst_coffee/memory/mcp_server.py"
       ],
       "type": "stdio"
-    },
-    "gitea": {
-      "command": "gitea-mcp",
-      "args": [
-        "stdio"
-      ],
-      "env": {
-        "GITEA_HOST": "http://localhost:3030",
-        "GITEA_ACCESS_TOKEN_FILE": "/opt/bst-sa/keys/gitea-pat-agent"
-      },
-      "type": "stdio"
     }
   }
 }
