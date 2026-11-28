@@ -3,6 +3,27 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.5] — 2026-11-28
+
+### Fixed
+
+- **Authority signals trusted bare GitHub logins that anyone could register**
+  (BL-2, pre-publication review). The human +1, the architect plan and the
+  reviewer verdict were gated on `OPERATOR_LOGIN = "BizEraERP"` and the role
+  bots `bst-sa-archi` / `bst-sa-rev`. `gh --json` returns bot logins without
+  `[bot]`, and none of those three user logins existed on GitHub, so a person
+  who registered one passed the gate.
+
+  Identity is now the immutable numeric account id plus the account type:
+  `OPERATOR = bstBizEra (230689381, User)`, `ROLE_BOTS` = `bst-sa-archi[bot]`
+  (293273031, Bot) and `bst-sa-rev[bot]` (293419281, Bot). A login-only,
+  string, `bool` or missing id fails closed. `GitHubReader` reads comments and
+  reviews over REST (`gh api --paginate`), which carries `user.id` and
+  `user.type`. `build_state` takes `operator=` (an `Identity`) instead of
+  `operator_login=`.
+
+  Not changed: the `BST_TRUSTED_RESOLVERS` allowlist is still a list of logins.
+
 ## [0.45.4] — 2026-09-03
 
 ### Fixed
