@@ -63,6 +63,9 @@ def test_no_unrelated_modifications() -> None:
         pytest.skip("git diff against origin/main unavailable")
     files = {line.strip() for line in result.stdout.splitlines() if line.strip()}
     expected = {
+        # docs: LICENSE (all rights reserved) + SECURITY.md for the public repo.
+        "LICENSE",
+        "SECURITY.md",
         # docs(adr): #271 context-compression-gateway — roadmap ADR + token rule.
         "docs/adr/0002-context-compression-gateway.md",
         "docs/adr/0003-ico-differential-default.md",
