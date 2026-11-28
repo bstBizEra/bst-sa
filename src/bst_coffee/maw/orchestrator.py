@@ -88,23 +88,34 @@ _ROLE_OF: dict[int, str] = {1: "architect", 2: "engineer", 3: "reviewer"}
 # Default kill-switch sentinel; presence halts drive() at the next iteration top.
 HALT_PATH = Path(".maw/HALT")
 
-# P6 (#205) — identity-gated authority. Each authority signal now requires the
-# expected *author identity*, not merely the self-asserted marker text, closing
-# the forged-authority surface the capstone hit 3× (forged +1, forged pick,
-# shared-bot attribution). These are the default expected logins; build_state
-# takes them as keyword-only params so tests inject and a future rename is one
-# edit. The operator GitHub login whose comment alone counts as the human +1:
-OPERATOR_LOGIN = "BizEraERP"
-# Per-role bot logins whose authorship validates each role's authority signal.
-# BARE logins, NO `[bot]` suffix: GitHubReader reads via `gh … --json` (GraphQL),
-# which returns `author.login` WITHOUT the suffix (REST `gh api` keeps it; we
-# don't use REST here) — verified live on #205. _author_of normalizes both forms
-# anyway, so a future gh/version that returns the suffix still matches. Engineer
-# is intentionally ABSENT: its work is detected structurally (the PR it opens),
-# never by a marker, so it has no authority signal to gate.
-ROLE_BOTS: dict[str, str] = {
-    "architect": "bst-sa-archi",
-    "reviewer": "bst-sa-rev",
+# P6 (#205) — identity-gated authority. Each authority signal requires the
+# expected *author identity*, not merely the self-asserted marker text.
+#
+# BL-2 (pre-publication review): identity is the immutable numeric GitHub
+# account id plus the account type, never the login. Logins are reusable:
+# `gh … --json` returns bot logins WITHOUT `[bot]`, so a person who registers
+# the user account `bst-sa-rev` was indistinguishable from the App bot, and the
+# old operator login `BizEraERP` no longer existed at all. An author with no
+# integer id (a login-only payload) matches nothing — fail closed.
+
+
+class Identity(NamedTuple):
+    """A trusted GitHub account. ``id``/``type`` are the authority; ``login`` is a label."""
+
+    login: str
+    id: int
+    type: str  # "User" | "Bot", as REST `user.type` reports it
+
+
+# The operator account whose comment alone counts as the human +1.
+OPERATOR = Identity("bstBizEra", 230689381, "User")
+OPERATOR_LOGIN = OPERATOR.login  # display only; never compared
+# Per-role App bots whose authorship validates each role's authority signal.
+# Engineer is intentionally ABSENT: its work is detected structurally (the PR it
+# opens), never by a marker, so it has no authority signal to gate.
+ROLE_BOTS: dict[str, Identity] = {
+    "architect": Identity("bst-sa-archi[bot]", 293273031, "Bot"),
+    "reviewer": Identity("bst-sa-rev[bot]", 293419281, "Bot"),
 }
 
 
@@ -154,6 +165,22 @@ def _author_of(item: dict) -> str:
     """
     login = str(((item.get("author") or {}).get("login")) or "")
     return login.removesuffix("[bot]")
+
+
+def _is_author(item: dict, who: Identity) -> bool:
+    """True only when the item's author has ``who``'s numeric id AND account type.
+
+    Fail closed (never raises): a missing author, a login-only author, a
+    non-integer id (``bool`` included, since ``True == 1``) or a type mismatch
+    is not ``who``.
+    """
+    author = item.get("author") or {}
+    author_id = author.get("id")
+    return (
+        type(author_id) is int
+        and author_id == who.id
+        and author.get("type") == who.type
+    )
 
 
 # --- OS-2 (#234): network-retry resilience + drive() fail-safe halts ---------
@@ -329,8 +356,8 @@ def _typed_approval(
 def build_state(
     raw: dict,
     *,
-    operator_login: str = OPERATOR_LOGIN,
-    role_bots: Mapping[str, str] | None = None,
+    operator: Identity = OPERATOR,
+    role_bots: Mapping[str, Identity] | None = None,
     trusted_resolvers: frozenset[str] | None = None,
 ) -> MawState:
     """Map raw ``gh`` JSON (:class:`Reader` output) into a P1 :class:`MawState`.
@@ -339,21 +366,22 @@ def build_state(
 
         {
           "issue": {"state": "OPEN"|"CLOSED",
-                    "comments": [{"body": str, "author": {"login": str}}, ...]},
+                    "comments": [{"body": str, "author": AUTHOR}, ...]},
           "pr": None | {"number": int, "state": "OPEN"|"MERGED"|"CLOSED",
                         "statusCheckRollup": [{"conclusion"|"state": str}, ...],
-                        "reviews": [{"state": ..., "author": {"login": str}}, ...]},
+                        "reviews": [{"state": ..., "author": AUTHOR}, ...]},
         }
 
-    **P6 identity-gating (#205):** each authority signal now requires both the
-    marker text AND the expected author identity — a forged marker by any other
-    actor no longer counts (fail-safe: wrong/unknown/missing author → the signal
-    does NOT count). ``operator_login`` / ``role_bots`` are keyword-only with the
-    module defaults (:data:`OPERATOR_LOGIN` / :data:`ROLE_BOTS`); a ``None``
-    ``role_bots`` sentinel resolves to :data:`ROLE_BOTS` (no mutable default).
-    Tests inject custom logins to prove the gating follows them. Expected logins
-    are normalized (trailing ``[bot]`` stripped) before compare, matching
-    :func:`_author_of`, so either serialization works.
+    where ``AUTHOR`` is ``{"login": str, "id": int, "type": "User"|"Bot"}``.
+
+    **P6 identity-gating (#205), by numeric id (BL-2):** each authority signal
+    requires both the marker text AND the expected author identity, matched by
+    :func:`_is_author` (numeric id + account type, never the login). Wrong,
+    unknown, missing or login-only author → the signal does NOT count.
+    ``operator`` / ``role_bots`` are keyword-only with the module defaults
+    (:data:`OPERATOR` / :data:`ROLE_BOTS`); a ``None`` ``role_bots`` sentinel
+    resolves to :data:`ROLE_BOTS` (no mutable default). Tests inject custom
+    identities to prove the gating follows them.
 
     *Manual-verify gap (v1):* the live ``gh`` IO around this mapping is **not**
     unit-covered (no live ``gh`` in tests) — acceptable for a supervised,
@@ -361,9 +389,8 @@ def build_state(
     itself (including the new identity gating) IS unit-covered.
     """
     role_bots = role_bots if role_bots is not None else ROLE_BOTS
-    architect_login = role_bots["architect"].removesuffix("[bot]")
-    reviewer_login = role_bots["reviewer"].removesuffix("[bot]")
-    operator_login = operator_login.removesuffix("[bot]")
+    architect = role_bots["architect"]
+    reviewer = role_bots["reviewer"]
 
     issue = raw.get("issue") or {}
     pr = raw.get("pr") or {}
@@ -374,7 +401,7 @@ def build_state(
     # authored by the expected role/operator. Fail-safe — any other author → False.
     archi_plan_posted = any(
         "<!-- agent: architect -->" in str(c.get("body", ""))
-        and _author_of(c) == architect_login
+        and _is_author(c, architect)
         for c in comments
     )
     # M-GATE-1: a typed interrupt, once emitted, OWNS the gate — the legacy
@@ -387,7 +414,7 @@ def build_state(
     else:
         human_approved = any(
             "<!-- founder/operator approval -->" in str(c.get("body", ""))
-            and _author_of(c) == operator_login
+            and _is_author(c, operator)
             for c in comments
         )
 
@@ -407,7 +434,7 @@ def build_state(
         human_approved=human_approved,
         pr_open=pr_open,
         ci=_ci_of(pr),
-        rev_verdict=_verdict_of(pr, reviewer_login=reviewer_login),
+        rev_verdict=_verdict_of(pr, reviewer=reviewer),
         merged=merged,
     )
 
@@ -467,14 +494,13 @@ def _comment_verdict(body: str) -> str | None:
     return None
 
 
-def _verdict_of(pr: dict, *, reviewer_login: str = ROLE_BOTS["reviewer"]) -> str:
+def _verdict_of(pr: dict, *, reviewer: Identity = ROLE_BOTS["reviewer"]) -> str:
     """Reduce a PR's ``reviews`` to one of none/approved/changes (latest wins).
 
-    **P6 identity-gating (#205):** only reviews authored by ``reviewer_login`` (the
-    REV bot) carry authority — any other author is skipped, so a forged/wrong-actor
-    review never contributes a verdict (fail-safe). ``reviewer_login`` is normalized
-    (trailing ``[bot]`` stripped) and compared against the normalized
-    :func:`_author_of`, so either serialization matches. With REV now a *distinct*
+    **P6 identity-gating (#205), by numeric id (BL-2):** only reviews authored by
+    ``reviewer`` (the REV bot, matched on id + type via :func:`_is_author`) carry
+    authority — any other author, including a user account that took the bot's
+    login, is skipped (fail-safe). With REV now a *distinct*
     actor from the ENGIN PR-author (#205 Part 2), its real ``--approve`` /
     ``--request-changes`` review fires the explicit-``state`` path below.
 
@@ -487,11 +513,10 @@ def _verdict_of(pr: dict, *, reviewer_login: str = ROLE_BOTS["reviewer"]) -> str
     reviews change nothing (no regression vs the prior state-only behavior). Across
     the REV-authored reviews, the latest *contributing* one wins.
     """
-    reviewer_login = reviewer_login.removesuffix("[bot]")
     reviews = pr.get("reviews") or []
     verdict = "none"
     for review in reviews:
-        if _author_of(review) != reviewer_login:
+        if not _is_author(review, reviewer):
             continue  # fail-safe: only the REV bot's reviews carry authority (#205)
         state = str(review.get("state", "")).upper()
         if state == "APPROVED":
@@ -785,7 +810,9 @@ class GitHubReader:
                     "view",
                     str(issue),
                     "--json",
-                    "state,comments,title,number",
+                    # comments come from REST below (BL-2): `--json` authors are
+                    # login-only, with no numeric id to gate authority on.
+                    "state,title,number",
                 ],
                 capture_output=True,
                 text=True,
@@ -864,7 +891,66 @@ class GitHubReader:
                 )
                 if pr_raw.stdout.strip():
                     pr = json.loads(pr_raw.stdout)
-        return {"issue": json.loads(issue_raw.stdout), "pr": pr}
+                    pr["reviews"] = [
+                        {
+                            "state": str(r.get("state") or ""),
+                            "body": str(r.get("body") or ""),
+                            "author": _rest_author(r.get("user")),
+                        }
+                        for r in _rest_items(
+                            f"repos/{owner}/{repo}/pulls/{pr_number}/reviews"
+                        )
+                    ]
+        issue_doc = json.loads(issue_raw.stdout)
+        issue_doc["comments"] = [
+            {"body": str(c.get("body") or ""), "author": _rest_author(c.get("user"))}
+            for c in _rest_items(f"repos/{owner}/{repo}/issues/{issue}/comments")
+        ]
+        return {"issue": issue_doc, "pr": pr}
+
+
+def _rest_author(user: object) -> dict:
+    """Map a REST ``user`` object to the ``AUTHOR`` shape :func:`build_state` gates on."""
+    user = user if isinstance(user, dict) else {}
+    return {
+        "login": str(user.get("login") or ""),
+        "id": user.get("id"),
+        "type": user.get("type"),
+    }
+
+
+def _rest_items(path: str) -> list[dict]:
+    """GET every page of a REST list via ``gh api --paginate``.
+
+    Fail-soft to ``[]`` (a gh error, empty output or malformed JSON). For
+    authority that is fail-closed: no comments/reviews means no signal counts.
+    ``--paginate`` prints one JSON array per page back to back, so the pages
+    are decoded in sequence rather than with a single ``json.loads``.
+    """
+    import json
+
+    text = (
+        subprocess.run(
+            ["gh", "api", "--paginate", path],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        or ""
+    ).strip()
+    items: list[dict] = []
+    decoder = json.JSONDecoder()
+    pos = 0
+    while pos < len(text):
+        try:
+            page, pos = decoder.raw_decode(text, pos)
+        except ValueError:
+            return []
+        if isinstance(page, list):
+            items.extend(p for p in page if isinstance(p, dict))
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+    return items
 
 
 def list_closed_issues(limit: int = 30) -> list[int]:
