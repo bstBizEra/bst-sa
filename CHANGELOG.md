@@ -3,6 +3,27 @@
 All notable changes to `bst_coffee` are documented here.
 Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning: AGENTS.md § Version Policy (SemVer, pre-1.0).
 
+## [0.45.6] — 2026-11-28
+
+### Fixed
+
+- **Shell expansion passed the L0 `bash_exec` hazard stage** (pre-publication
+  review, M-02). The stage tokenized with `shlex` and refused only operator
+  TOKENS, while grants match the whole string with `fnmatch`. Under a `git *`
+  grant these were allowed and each ran a second command or smuggled an
+  argument: `git status<LF>id` (also CR and NUL), ``git log `id` ``,
+  `git log "$(id)"`, `git log ${IFS}id`, and `git $IFS-c alias.x=!id x`
+  (word-splitting hands git a global `-c` the token check never saw).
+
+  `_expansion_hazard` now runs on the raw string before tokenizing: LF/CR/NUL
+  are refused anywhere (`control_character`), backticks anywhere
+  (`command_substitution`), unquoted `$` and `$(` inside double quotes
+  (`shell_expansion`). `$` inside single quotes and a plain `"$NAME"` inside
+  double quotes stay allowed: neither is word-split nor runs anything.
+
+  Seat impact: multi-line commands are refused, so a multi-line commit message
+  needs repeated `-m` or `-F <file>`.
+
 ## [0.45.5] — 2026-11-28
 
 ### Fixed

@@ -1965,6 +1965,44 @@ def _write_roots_of(capabilities: dict[str, list[str]]) -> tuple[str, ...]:
     return tuple(roots)
 
 
+def _expansion_hazard(target: str) -> str | None:
+    """Shell behaviour the token check below cannot see, or None.
+
+    shlex yields no operator TOKEN for a newline, a backtick, `$(...)` inside
+    double quotes or `${IFS}`, yet bash runs a second command for each, and
+    fnmatch("git *") matches the whole string. So these are checked on the raw
+    string first:
+
+    - LF/CR/NUL and backticks: denied anywhere. A seat never needs them, and
+      "it is inside quotes" is exactly the reasoning they would defeat.
+    - Unquoted `$`: denied. Expansion is word-split there, so `git $IFS-c ...`
+      hands git a `-c` the token check never saw.
+    - `$(` inside double quotes: denied; double quotes still run it.
+    - `$NAME` inside double quotes, and any `$` inside single quotes: allowed.
+      They are not word-split and run nothing (`--check-tag "$TAG"`, jq
+      variables, regex anchors).
+    """
+    if any(ch in target for ch in "\n\r\x00"):
+        return "control_character"
+    if "`" in target:
+        return "command_substitution"
+    in_single = in_double = escaped = False
+    for index, ch in enumerate(target):
+        if escaped:
+            escaped = False
+        elif in_single:
+            in_single = ch != "'"
+        elif ch == "\\":
+            escaped = True
+        elif ch == "'" and not in_double:
+            in_single = True
+        elif ch == '"':
+            in_double = not in_double
+        elif ch == "$" and (not in_double or target[index + 1 : index + 2] == "("):
+            return "shell_expansion"
+    return None
+
+
 def _bash_exec_hazard(target: str, write_roots: tuple[str, ...] = ()) -> str | None:
     """Reason this shell command may not run, or None.
 
@@ -1972,6 +2010,9 @@ def _bash_exec_hazard(target: str, write_roots: tuple[str, ...] = ()) -> str | N
     Returns a short machine-readable reason so the sink event says WHICH hazard
     fired rather than a generic denial.
     """
+    expansion = _expansion_hazard(target)
+    if expansion is not None:
+        return expansion
     try:
         lexer = shlex.shlex(target, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True

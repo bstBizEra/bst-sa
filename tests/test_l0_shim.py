@@ -681,6 +681,22 @@ def _hazard_shim(
         ("git status; rm -rf /", "shell_operator"),
         ("git log > /etc/passwd", "shell_operator"),
         ("git commit -m 'unbalanced", "unparseable_command"),
+        # Shell expansion the tokenizer cannot see: none of these yields an
+        # operator TOKEN, and fnmatch("git *") matches each whole string.
+        ("git status\nid", "control_character"),
+        ("git status\rid", "control_character"),
+        ("git status\x00id", "control_character"),
+        ("git commit -m 'two\nlines'", "control_character"),  # LF denied even quoted
+        ("git log `id`", "command_substitution"),
+        ("git log '`id`'", "command_substitution"),  # backtick denied anywhere
+        ("git log $(id)", "shell_expansion"),
+        ('git log "$(id)"', "shell_expansion"),  # double quotes still expand
+        ("git log ${IFS}id", "shell_expansion"),
+        ("git log $HOME", "shell_expansion"),
+        (
+            'git log "a\\"$(id)"',
+            "shell_expansion",
+        ),  # escaped quote keeps the string open
     ],
 )
 def test_hazardous_bash_exec_is_denied_under_the_widest_grant(
@@ -739,6 +755,13 @@ def test_hazardous_bash_exec_is_denied_under_the_widest_grant(
         # over-match has to be fixed rather than named.
         "git rebase -S abcxdef origin/main",
         "git difftool -O fix HEAD",
+        # `$` inside SINGLE quotes is literal to bash, so the expansion check
+        # must not deny it: jq variables and regex anchors are routine.
+        "gh pr view 420 --json comments --jq '.comments[] as $c | $c.body'",
+        "git grep -n 'x$'",
+        "git log --format='%H' -- 'a$b'",
+        # A plain variable inside double quotes is one argument and runs nothing.
+        'uv run python -m bst_coffee.release --check-tag "$TAG"',
     ],
 )
 def test_ordinary_commands_still_allowed(
@@ -1796,9 +1819,11 @@ def test_shell_variable_and_glob_delegates_are_denied(
     result = shim.check_call(tool="bash_exec", target=command)
     assert result.verdict is Verdict.DENY, f"{command!r} was not denied"
     assert result.reason is not None
-    assert result.reason.startswith("bash_exec_hazard:unlisted_delegate:"), (
-        result.reason
-    )
+    # An unquoted `$` is now refused one stage earlier, before the delegate is
+    # read; either refusal satisfies R3.
+    assert result.reason.startswith(
+        ("bash_exec_hazard:unlisted_delegate:", "bash_exec_hazard:shell_expansion")
+    ), result.reason
 
 
 @pytest.mark.parametrize(
@@ -2037,6 +2062,19 @@ def test_no_currently_allowed_seat_command_becomes_denied() -> None:
     #: any seat can run, and the hazard stage is not applied to grants.
     grant_patterns = {"uv run *", "uv run pytest*", "uvx *"}
 
+    #: Deliberate tightening (expansion check before tokenizing). The corpus is
+    #: every quoted literal in the L0 tests, so it also holds docstrings, prose
+    #: with backticks and fragments of multi-line source; those are refused now
+    #: on purpose. Only values NOT shaped like a seat command are excused: a real
+    #: `git`/`gh`/`uv`/`python3` command refused for these reasons still fails.
+    expansion_reasons = {"control_character", "command_substitution", "shell_expansion"}
+    seat_prefixes = ("git ", "gh ", "uv ", "uvx ", "python3 ")
+
+    def _excused(value: str, reason: str) -> bool:
+        return reason in expansion_reasons and not value.lstrip().startswith(
+            seat_prefixes
+        )
+
     roots = ("/opt/bst-sa/agents/1",)
     regressions = [
         (value, shim_reason)
@@ -2044,6 +2082,7 @@ def test_no_currently_allowed_seat_command_becomes_denied() -> None:
         if value not in grant_patterns
         and main_shim._bash_exec_hazard(value, roots) is None
         and (shim_reason := _bash_exec_hazard(value, roots)) is not None
+        and not _excused(value, shim_reason)
     ]
     assert not regressions, (
         f"{len(regressions)} string(s) allowed on origin/main are refused here:\n"
